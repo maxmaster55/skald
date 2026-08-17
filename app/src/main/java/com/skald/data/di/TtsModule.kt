@@ -7,6 +7,7 @@
 
 package com.skald.data.di
 
+import com.skald.data.tts.KittenTtsEngine
 import com.skald.data.tts.KokoroTtsEngine
 import com.skald.data.tts.MatchaTtsEngine
 import com.skald.data.tts.PiperTtsEngine
@@ -37,10 +38,12 @@ object TtsModule {
     fun provideTtsEngines(
         kokoro: KokoroTtsEngine,
         matcha: MatchaTtsEngine,
-        piper: PiperTtsEngine
+        piper: PiperTtsEngine,
+        kitten: KittenTtsEngine
     ): Map<TtsEngineId, TtsEngine> = mapOf(
         TtsEngineId.KOKORO to kokoro,
         TtsEngineId.MATCHA to matcha,
-        TtsEngineId.PIPER to piper
+        TtsEngineId.PIPER to piper,
+        TtsEngineId.KITTEN to kitten
     )
 }

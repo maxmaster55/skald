@@ -30,8 +30,12 @@ P40 (Kirin 990)**, not taken from vendor claims.
 | Model | Real-time factor | Voices | First audio | Download | License |
 |---|---|---|---|---|---|
 | **Matcha LJSpeech** | **0.14x** | 1 | 1.0 s | 80 MB | Apache-2.0 |
-| **Piper LibriTTS-R** *(default)* | **0.30x** | 904 | 1.7 s | 23 MB | MIT / CC-BY-4.0 |
-| **Kokoro 82M** | 1.60–1.90x | 103 | 11.2 s | 147 MB | Apache-2.0 |
+| **Piper LibriTTS-R** *(default)* | **0.32x** | 904 | 2.0 s | 23 MB | MIT / CC-BY-4.0 |
+| **Kitten Nano** | **0.43x** | 8 | 3.3 s | 31 MB | Apache-2.0 |
+| **Kokoro 82M** | 1.59–1.90x | 103 | 8.7 s | 147 MB | Apache-2.0 |
+
+Kitten is the smallest and lightest on memory; Matcha the fastest; Piper the
+most versatile. All four but Kokoro keep ahead of playback on a 2019 phone.
 
 Real-time factor is seconds of compute per second of audio. **Below 1.0 means
 generation outruns playback**, which is what makes listening while a book
@@ -57,7 +61,7 @@ Requires JDK 17+ and Android SDK 36. `minSdk` is 26.
 ## Roadmap
 
 - [x] Fork, rebrand, EPUB/PDF/TXT/FB2/HTML/MD parsing with chapter detection
-- [x] Pluggable `TtsEngine` abstraction with three on-device backends
+- [x] Pluggable `TtsEngine` abstraction with four on-device backends
 - [x] On-demand model downloads with a foreground service and progress notification
 - [x] Model / voice / speed settings
 - [ ] Media3 playback service — background playback, notification controls

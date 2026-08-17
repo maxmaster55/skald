@@ -16,7 +16,8 @@ package com.skald.domain.tts
 enum class TtsEngineId {
     KOKORO,
     MATCHA,
-    PIPER
+    PIPER,
+    KITTEN
 }
 
 /** A single file fetched alongside the main archive. */

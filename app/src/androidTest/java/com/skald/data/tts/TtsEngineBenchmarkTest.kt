@@ -44,7 +44,8 @@ class TtsEngineBenchmarkTest {
         val candidates = listOf<Pair<String, () -> SherpaTtsEngine>>(
             "kokoro-int8-multi-lang-v1_1" to { KokoroTtsEngine() },
             "vits-piper-en_US-libritts_r-medium" to { PiperTtsEngine() },
-            "matcha-icefall-en_US-ljspeech" to { MatchaTtsEngine() }
+            "matcha-icefall-en_US-ljspeech" to { MatchaTtsEngine() },
+            "kitten-nano-en-v0_8-int8" to { KittenTtsEngine() }
         )
 
         for ((dirName, factory) in candidates) {
