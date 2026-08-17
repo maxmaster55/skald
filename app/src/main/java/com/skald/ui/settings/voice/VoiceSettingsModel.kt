@@ -1,0 +1,124 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.ui.settings.voice
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.skald.data.tts.TtsEngineProvider
+import com.skald.data.tts.TtsModelInstaller
+import com.skald.data.tts.TtsPreferences
+import com.skald.data.tts.service.TtsDownloadService
+import com.skald.domain.tts.TtsEngineId
+import com.skald.domain.tts.TtsModel
+import com.skald.domain.tts.TtsVoice
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** One row in the narration-model list. */
+data class TtsModelRow(
+    val model: TtsModel,
+    val installed: Boolean,
+    val selected: Boolean
+)
+
+data class VoiceSettingsState(
+    val models: List<TtsModelRow> = emptyList(),
+    val voices: List<TtsVoice> = emptyList(),
+    val selectedVoiceId: Int = 0,
+    val speed: Float = 1.0f,
+    val sleepTimerMinutes: Int = 0,
+    /** True while the selected engine's weights are being loaded into memory. */
+    val loadingVoices: Boolean = false
+)
+
+@HiltViewModel
+class VoiceSettingsModel @Inject constructor(
+    private val engines: TtsEngineProvider,
+    private val installer: TtsModelInstaller,
+    private val preferences: TtsPreferences
+) : ViewModel() {
+
+    private val refresh = MutableStateFlow(0)
+    private val local = MutableStateFlow(VoiceSettingsState())
+
+    /**
+     * Combines stored preferences with what is actually on disk. [refresh] is
+     * bumped after an install or delete, since the filesystem cannot be observed.
+     */
+    val state: StateFlow<VoiceSettingsState> = combine(
+        preferences.engineId,
+        preferences.voiceId,
+        preferences.speed,
+        preferences.sleepTimerMinutes,
+        combine(refresh, local) { _, localState -> localState }
+    ) { engineId, voiceId, speed, sleepTimer, localState ->
+        localState.copy(
+            models = engines.available.map { model ->
+                TtsModelRow(
+                    model = model,
+                    installed = installer.isInstalled(model),
+                    selected = model.engineId == engineId
+                )
+            },
+            selectedVoiceId = voiceId,
+            speed = speed,
+            sleepTimerMinutes = sleepTimer
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VoiceSettingsState())
+
+    /** Progress of any running download, mirrored from the foreground service. */
+    val download = TtsDownloadService.state
+
+    fun selectEngine(id: TtsEngineId) = viewModelScope.launch {
+        preferences.setEngine(id)
+        loadVoices(id)
+    }
+
+    fun setVoice(id: Int) = viewModelScope.launch { preferences.setVoice(id) }
+
+    fun setSpeed(value: Float) = viewModelScope.launch { preferences.setSpeed(value) }
+
+    fun setSleepTimer(minutes: Int) = viewModelScope.launch {
+        preferences.setSleepTimerMinutes(minutes)
+    }
+
+    fun deleteModel(id: TtsEngineId) = viewModelScope.launch {
+        val engine = engines.engine(id)
+        engine.release()
+        installer.uninstall(engine.model)
+        local.update { it.copy(voices = emptyList()) }
+        refresh.update { it + 1 }
+    }
+
+    /** Called after a download finishes so the list stops showing "Download". */
+    fun onInstallFinished() {
+        refresh.update { it + 1 }
+    }
+
+    /**
+     * Voices live inside the model files, so listing them means loading the
+     * engine — a few seconds and a few hundred megabytes. Done only on demand.
+     */
+    fun loadVoices(id: TtsEngineId) = viewModelScope.launch {
+        if (!engines.isInstalled(id)) {
+            local.update { it.copy(voices = emptyList()) }
+            return@launch
+        }
+        local.update { it.copy(loadingVoices = true) }
+        val voices = engines.loaded(id).map { it.voices() }.getOrDefault(emptyList())
+        local.update { it.copy(voices = voices, loadingVoices = false) }
+    }
+}

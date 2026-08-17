@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -10,19 +12,27 @@ plugins {
 }
 
 android {
-    namespace = "ua.acclorite.book_story"
+    namespace = "com.skald"
     compileSdk = 36
 
     // Default configuration
     defaultConfig {
-        applicationId = "ua.acclorite.book_story"
+        applicationId = "com.skald"
         minSdk = 26
         targetSdk = 36
         versionCode = 14
         versionName = "1.8.0"
 
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
         vectorDrawables {
             useSupportLibrary = true
+        }
+
+        // sherpa-onnx ships native libs for these ABIs. Dropping x86 keeps the
+        // APK from carrying an emulator-only 40 MB.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
@@ -87,6 +97,31 @@ aboutLibraries {
     filterVariants = arrayOf("debug", "release", "release-debug")
     excludeFields = arrayOf("generated", "funding", "description")
 }
+
+// The sherpa-onnx Android runtime is published as a prebuilt AAR on GitHub
+// releases, not to Maven Central, so it is fetched on demand rather than
+// committed — it is 47 MB of native libraries.
+val sherpaOnnxVersion = "1.13.5"
+val sherpaOnnxAar = layout.projectDirectory.file("libs/sherpa-onnx-$sherpaOnnxVersion.aar")
+
+val downloadSherpaOnnx by tasks.registering {
+    val target = sherpaOnnxAar.asFile
+    // Only plain values may cross into the execution phase; capturing `logger`
+    // or `uri()` here would break Gradle's configuration cache.
+    val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
+        "v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
+    outputs.file(target)
+    onlyIf { !target.exists() }
+    doLast {
+        target.parentFile.mkdirs()
+        println("Downloading sherpa-onnx from $url")
+        URI(url).toURL().openStream().use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(downloadSherpaOnnx) }
 
 dependencies {
     // Core
@@ -164,4 +199,15 @@ dependencies {
 
     // Json
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+
+    // On-device neural TTS runtime (Kokoro / Piper / Matcha / VITS).
+    // Distributed as a prebuilt AAR from GitHub releases, not Maven Central.
+    implementation(files(sherpaOnnxAar))
+
+    // tar.bz2 extraction for downloaded voice models
+    implementation("org.apache.commons:commons-compress:1.28.0")
+
+    // On-device instrumentation (TTS has to be measured on real hardware)
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

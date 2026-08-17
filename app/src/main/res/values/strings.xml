@@ -6,7 +6,7 @@
 
 <resources>
     <!-- Basic Strings -->
-    <string name="app_name" translatable="false">Book\'s Story</string>
+    <string name="app_name" translatable="false">Skald</string>
     <string name="default_string">Default</string>
 
     <!-- Screens -->
@@ -508,4 +508,23 @@
     <string name="remove_content_desc">Remove</string>
     <string name="note_content_desc">Note</string>
 
+
+    <!-- Text-to-speech -->
+    <string name="tts_settings">Voice</string>
+    <string name="tts_settings_desc">Narration model, voice and speed</string>
+    <string name="tts_model">Narration model</string>
+    <string name="tts_download_channel">Voice model downloads</string>
+    <string name="tts_download_starting">Starting download…</string>
+    <string name="tts_download_progress">Downloading… %1$d%%</string>
+    <string name="tts_download_extracting">Extracting…</string>
+    <string name="tts_download">Download</string>
+    <string name="tts_delete_model">Delete</string>
+    <string name="tts_installed">Installed</string>
+    <string name="tts_realtime_ok">Fast enough for live playback</string>
+    <string name="tts_realtime_slow">Convert ahead only — slower than playback</string>
+    <string name="tts_voice">Voice</string>
+    <string name="tts_speed">Speed</string>
+    <string name="tts_sleep_timer">Sleep timer</string>
+    <string name="tts_download_failed">Download failed</string>
+    <string name="off">Off</string>
 </resources>

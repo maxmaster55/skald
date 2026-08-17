@@ -1,0 +1,206 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.data.tts.service
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.skald.R
+import com.skald.data.tts.TtsEngineProvider
+import com.skald.data.tts.TtsInstallState
+import com.skald.data.tts.TtsModelInstaller
+import com.skald.domain.tts.TtsEngineId
+import com.skald.domain.tts.TtsModel
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * Downloads a voice model in the foreground so a 150 MB fetch is not killed the
+ * moment the user leaves the app, and shows its progress in the shade.
+ *
+ * Progress is mirrored into [state] so the settings screen can render the same
+ * information inline while it happens to be open. The service is the owner; the
+ * UI is only an observer, which is why navigating away cannot cancel a download.
+ */
+@AndroidEntryPoint
+class TtsDownloadService : Service() {
+
+    @Inject
+    lateinit var installer: TtsModelInstaller
+
+    @Inject
+    lateinit var engines: TtsEngineProvider
+
+    private val scope = CoroutineScope(SupervisorJob())
+    private var job: Job? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_CANCEL -> {
+                job?.cancel()
+                finish()
+                return START_NOT_STICKY
+            }
+        }
+
+        val engineId = intent?.getStringExtra(EXTRA_ENGINE_ID)
+            ?.let { runCatching { TtsEngineId.valueOf(it) }.getOrNull() }
+            ?: return START_NOT_STICKY.also { finish() }
+
+        // A second request while one is running is ignored rather than queued:
+        // two concurrent 150 MB downloads on a phone help nobody.
+        if (job?.isActive == true) return START_STICKY
+
+        val model = engines.engine(engineId).model
+        startForegroundWith(notification(model, indeterminate = true, percent = 0))
+
+        job = scope.launch {
+            installer.install(model).collect { install ->
+                _state.value = TtsDownloadState(engineId, install)
+                when (install) {
+                    is TtsInstallState.Downloading -> notify(
+                        notification(
+                            model,
+                            indeterminate = false,
+                            percent = (install.fraction * 100).toInt()
+                        )
+                    )
+
+                    is TtsInstallState.Extracting -> notify(
+                        notification(model, indeterminate = true, percent = 0, extracting = true)
+                    )
+
+                    is TtsInstallState.Installed,
+                    is TtsInstallState.Failed -> finish()
+                }
+            }
+        }
+
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startForegroundWith(notification: android.app.Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun notify(notification: android.app.Notification) {
+        // Posting is best-effort: on Android 13+ the user may have refused the
+        // notification permission, and the download should continue regardless.
+        runCatching {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun notification(
+        model: TtsModel,
+        indeterminate: Boolean,
+        percent: Int,
+        extracting: Boolean = false
+    ): android.app.Notification {
+        val cancel = PendingIntent.getService(
+            this,
+            0,
+            Intent(this, TtsDownloadService::class.java).setAction(ACTION_CANCEL),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val status = when {
+            extracting -> getString(R.string.tts_download_extracting)
+            indeterminate -> getString(R.string.tts_download_starting)
+            else -> getString(R.string.tts_download_progress, percent)
+        }
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(model.displayName)
+            .setContentText(status)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(100, percent, indeterminate)
+            .addAction(0, getString(R.string.cancel), cancel)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.tts_download_channel),
+            NotificationManager.IMPORTANCE_LOW
+        )
+        NotificationManagerCompat.from(this).createNotificationChannel(channel)
+    }
+
+    private fun finish() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    /** Snapshot of the running download, or null when idle. */
+    data class TtsDownloadState(val engineId: TtsEngineId, val install: TtsInstallState)
+
+    companion object {
+        private const val CHANNEL_ID = "tts_model_download"
+        private const val NOTIFICATION_ID = 4021
+        private const val ACTION_CANCEL = "com.skald.action.CANCEL_TTS_DOWNLOAD"
+        private const val EXTRA_ENGINE_ID = "engine_id"
+
+        private val _state = MutableStateFlow<TtsDownloadState?>(null)
+
+        /** Observed by settings to show progress inline. */
+        val state = _state.asStateFlow()
+
+        fun start(context: Context, engineId: TtsEngineId) {
+            val intent = Intent(context, TtsDownloadService::class.java)
+                .putExtra(EXTRA_ENGINE_ID, engineId.name)
+            context.startForegroundService(intent)
+        }
+
+        fun cancel(context: Context) {
+            val intent = Intent(context, TtsDownloadService::class.java)
+                .setAction(ACTION_CANCEL)
+            context.startService(intent)
+        }
+    }
+}

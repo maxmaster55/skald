@@ -14,3 +14,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Fetched by the downloadSherpaOnnx Gradle task
+/app/libs/*.aar
