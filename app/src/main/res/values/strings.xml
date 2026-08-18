@@ -554,6 +554,37 @@
     <string name="tts_voices_available">%1$d voices available</string>
     <string name="tts_no_voices_match">No voices match \"%1$s\"</string>
 
+    <string name="novel_search_cast">Characters</string>
+    <string name="novel_search_character_mentions">%1$d mentions</string>
+    <string name="novel_search_character_first_chapter">from ch. %1$d</string>
+
+    <string name="analysis_stage_metadata">Book details</string>
+    <string name="ai_online_metadata">Book details online</string>
+    <string name="ai_online_metadata_desc">Look up a cover and description from Open Library when a book is missing them. Never replaces a cover or text you already have.</string>
+
+    <!-- Character page -->
+    <string name="character_voice">Voice: %1$s</string>
+    <string name="character_image_source">Image from %1$s</string>
+    <string name="character_find_image">Find image</string>
+    <string name="character_replace_image">Replace image</string>
+    <string name="character_remove_image">Remove image</string>
+    <string name="character_pick_image">Pick an image</string>
+    <string name="ai_character_images">Character images</string>
+    <string name="ai_character_images_desc">Look up a representative picture for main characters online. Off by default; only main and important characters are searched.</string>
+
+    <!-- Model browser -->
+    <string name="model_browser">Add model</string>
+    <string name="model_browser_hint">Search Hugging Face for a GGUF model.</string>
+    <string name="model_browser_no_results">No GGUF repositories match that search.</string>
+    <string name="model_browser_no_files">No single-file GGUF models in this repository.</string>
+    <string name="model_browser_unknown_size">Size unknown</string>
+    <string name="model_browser_add">Add</string>
+    <string name="model_browser_added">Added</string>
+    <string name="model_backend">Compute</string>
+    <string name="model_backend_gpu">Running on GPU (%1$s)</string>
+    <string name="model_backend_cpu">Running on CPU</string>
+    <string name="model_backend_unavailable">Native runtime unavailable</string>
+
     <!-- AI settings -->
     <string name="ai_settings">AI</string>
     <string name="ai_settings_desc">On-device models for characters, search and images</string>

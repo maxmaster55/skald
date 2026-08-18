@@ -28,7 +28,7 @@ class HeuristicCharacterAnalyzer(
 
     override suspend fun analyze(
         utterances: List<Utterance>,
-        onProgress: (Float) -> Unit
+        onProgress: suspend (Float) -> Unit
     ): List<CharacterProfile> {
         // Gather each character's lines plus the narration immediately around
         // them, which is where the revealing pronouns tend to live.

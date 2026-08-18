@@ -17,6 +17,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import com.skald.presentation.model_browser.ModelBrowserScreen
+import com.skald.ui.navigator.LocalNavigator
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ fun AiSettingsContent(
     scrollBehavior: TopAppBarScrollBehavior,
     navigateBack: () -> Unit
 ) {
+    val navigator = LocalNavigator.current
     val model: AiSettingsModel = hiltViewModel()
     val state by model.state.collectAsStateWithLifecycle()
     val characterModelDownload by model.characterModelDownload.collectAsStateWithLifecycle()
@@ -69,10 +72,14 @@ fun AiSettingsContent(
             characterModelDownload = characterModelDownload,
             searchModelDownload = searchModelDownload,
             onDeepScanChange = model::setDeepScan,
-            onDownloadCharacterModel = {
-                TtsDownloadService.downloadDeepScanModel(context)
+            onSelectModel = model::selectModel,
+            onDownloadModel = { id ->
+                TtsDownloadService.downloadDeepScanModel(context, id)
             },
-            onDeleteCharacterModel = model::deleteCharacterModel,
+            onDeleteModel = model::deleteModel,
+            onBrowseModels = { navigator.push(ModelBrowserScreen) },
+            onCharacterImagesChange = model::setCharacterImages,
+            onOnlineMetadataChange = model::setOnlineMetadata,
             onDownloadSearchModel = {
                 TtsDownloadService.downloadSearchModel(context)
             },

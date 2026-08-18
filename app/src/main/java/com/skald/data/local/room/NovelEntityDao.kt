@@ -40,6 +40,44 @@ interface NovelEntityDao {
     @Query("DELETE FROM NovelEntityEntity WHERE bookId = :bookId")
     suspend fun deleteEntities(bookId: Int)
 
+    @Query("SELECT * FROM NovelEntityEntity WHERE id = :id")
+    suspend fun getEntity(id: Long): NovelEntityEntity?
+
+    @Query("SELECT * FROM NovelEntityEntity WHERE id = :id")
+    fun observeEntity(id: Long): Flow<NovelEntityEntity?>
+
+    @Query("UPDATE NovelEntityEntity SET importance = :importance WHERE id = :id")
+    suspend fun setImportance(id: Long, importance: String)
+
+    /**
+     * Characters worth an image search: important enough to have one, not
+     * already searched, and never overwriting a picture the user chose.
+     * FAILED is included so a network failure retries on the next run.
+     */
+    @Query(
+        "SELECT * FROM NovelEntityEntity WHERE bookId = :bookId AND type = 'CHARACTER' " +
+            "AND importance IN ('MAIN', 'IMPORTANT') AND imageUserSelected = 0 " +
+            "AND imageStatus IN ('PENDING', 'FAILED') ORDER BY mentionCount DESC"
+    )
+    suspend fun getCharactersNeedingImages(bookId: Int): List<NovelEntityEntity>
+
+    @Query(
+        "UPDATE NovelEntityEntity SET imageUrl = :imageUrl, imageSourceUrl = :sourceUrl, " +
+            "imageSourceName = :sourceName, imageThumbnailUrl = :thumbnailUrl, " +
+            "imageSearchedAt = :searchedAt, imageStatus = :status, " +
+            "imageUserSelected = :userSelected WHERE id = :id"
+    )
+    suspend fun setImage(
+        id: Long,
+        imageUrl: String?,
+        sourceUrl: String?,
+        sourceName: String?,
+        thumbnailUrl: String?,
+        searchedAt: Long,
+        status: String,
+        userSelected: Boolean
+    )
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMentions(mentions: List<EntityMentionEntity>)
 

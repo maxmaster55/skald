@@ -18,6 +18,14 @@ package com.skald.domain.model.analysis
  */
 enum class AnalysisStage {
     IMPORT,
+
+    /**
+     * Cover and blurb looked up online. Placed here because it needs only the
+     * title and author, so it fills the library card in before the slow work of
+     * reading the book even starts.
+     */
+    METADATA_LOOKUP,
+
     TEXT_EXTRACTION,
     CHAPTER_DETECTION,
     CHARACTER_EXTRACTION,

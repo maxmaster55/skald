@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.skald.data.search.NovelRagService
 import com.skald.data.search.NovelSearchEngine
+import com.skald.domain.model.analysis.EntityType
 import com.skald.domain.repository.AnalysisRepository
 import com.skald.domain.use_case.book.GetBookUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -82,6 +83,10 @@ class NovelSearchModel @Inject constructor(
                 launch {
                     analysisRepository.observeProgress(bookId).collectLatest { progress ->
                         _state.update { it.copy(progress = progress) }
+                        // Reloaded on each progress change so the cast fills in
+                        // as character extraction runs, rather than staying
+                        // empty until the screen is reopened.
+                        loadCharacters(bookId)
                     }
                 }
 
@@ -115,6 +120,13 @@ class NovelSearchModel @Inject constructor(
             is NovelSearchEvent.OnDownloadSemanticModel ->
                 analysisRepository.downloadSemanticSearchModel()
         }
+    }
+
+    private suspend fun loadCharacters(bookId: Int) {
+        val characters = analysisRepository.getEntities(bookId)
+            .filter { it.type == EntityType.CHARACTER }
+            .sortedByDescending { it.mentionCount }
+        _state.update { it.copy(characters = characters) }
     }
 
     private fun search(bookId: Int, query: String) {

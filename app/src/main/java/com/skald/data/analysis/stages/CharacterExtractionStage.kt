@@ -7,6 +7,7 @@
 
 package com.skald.data.analysis.stages
 
+import com.skald.core.log.logD
 import com.skald.data.analysis.AnalysisContext
 import com.skald.data.local.dto.EntityMentionEntity
 import com.skald.data.local.dto.NovelEntityEntity
@@ -15,10 +16,13 @@ import com.skald.data.tts.TtsPreferences
 import com.skald.domain.analysis.AnalysisStageRunner
 import com.skald.domain.analysis.StageProgress
 import com.skald.domain.model.analysis.AnalysisStage
+import com.skald.domain.model.analysis.CharacterImportance
 import com.skald.domain.model.analysis.EntityType
 import com.skald.domain.tts.narration.NarrationBlock
 import com.skald.domain.tts.narration.NarrationSegmenter
+import com.skald.domain.tts.narration.Gender
 import com.skald.domain.tts.narration.Speaker
+import com.skald.domain.tts.narration.analysis.CharacterCandidate
 import com.skald.domain.tts.narration.analysis.CharacterProfile
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -73,18 +77,63 @@ class CharacterExtractionStage(
             .groupingBy { it }
             .eachCount()
 
+        /** First line each name speaks, as evidence for the verification prompt. */
+        val firstLineBySpeaker = HashMap<String, String>()
+        utterances.forEach { utterance ->
+            val name = (utterance.speaker as? Speaker.Character)?.name ?: return@forEach
+            firstLineBySpeaker.putIfAbsent(name, utterance.text)
+        }
+
         val deepScanWanted = runCatching { preferences.deepCharacterScan.first() }.getOrDefault(false)
+        logD("CharacterExtraction", "deepScanWanted=$deepScanWanted")
         if (deepScanWanted) {
             analyzers.deepScanAnalyzer()?.let { deep ->
-                runCatching { deep.analyze(utterances) }
-                    .onSuccess { modelProfiles ->
-                        // The model's view wins on gender, but a character it
-                        // missed is not evidence of absence — keep both casts.
-                        val merged = LinkedHashMap<String, CharacterProfile>()
-                        profiles.forEach { merged[it.name] = it }
-                        modelProfiles.forEach { merged[it.name] = it }
-                        profiles = merged.values.toList()
+                // The model judges the heuristic's shortlist; it does not re-read
+                // the book. Finding candidates across a million sentences is
+                // pattern matching and already done — only "is this a person"
+                // needs a model, and that is a few prompts rather than thousands.
+                val shortlist = profiles
+                    .filter { (linesSpoken[it.name] ?: 0) >= MIN_SPOKEN_LINES }
+                    .sortedByDescending { linesSpoken[it.name] ?: 0 }
+                    .take(MAX_VERIFIED_CANDIDATES)
+                    .map { profile ->
+                        CharacterCandidate(
+                            name = profile.name,
+                            linesSpoken = linesSpoken[profile.name] ?: 0,
+                            sample = firstLineBySpeaker[profile.name].orEmpty()
+                        )
                     }
+
+                logD("CharacterExtraction", "verifying ${shortlist.size} candidates")
+                try {
+                    runCatching {
+                        deep.verify(shortlist) { fraction ->
+                            report(
+                                StageProgress(
+                                    (fraction * 100).toInt().coerceIn(0, 99),
+                                    100,
+                                    "Verifying characters"
+                                )
+                            )
+                        }
+                    }.onSuccess { verified ->
+                        // Empty means the model answered nothing usable — a
+                        // failed load, a garbled response, an unparseable format.
+                        // Treating that as "none of them are real" would wipe the
+                        // entire cast on one bad generation, so an empty result
+                        // means verification did not happen, not that everyone
+                        // was rejected.
+                        profiles = applyVerification(
+                            profiles = profiles,
+                            judged = shortlist.mapTo(mutableSetOf()) { it.name },
+                            verified = verified.orEmpty()
+                        )
+                    }.onFailure {
+                        logD("CharacterExtraction", "verify failed, keeping heuristic: ${it.message}")
+                    }
+                } finally {
+                    deep.close()
+                }
             }
         }
 
@@ -184,6 +233,19 @@ class CharacterExtractionStage(
             }
         )
 
+        // Importance decides who is worth an image search later, and it is pure
+        // arithmetic over data already in the table — no model call, because
+        // "how central is this character" is answered well enough by how often
+        // they appear and how much of the book they appear across.
+        val totalChapters = context.database.analysisDao.countChapters(context.bookId)
+        val topMentions = stored.values.maxOfOrNull { it.mentionCount } ?: 0
+        stored.values.forEach { entity ->
+            entityDao.setImportance(
+                entity.id,
+                importanceOf(entity.mentionCount, topMentions, entity.spanIn(totalChapters)).name
+            )
+        }
+
         report(StageProgress(chunks.size, chunks.size, "${stored.size} characters"))
     }
 }
@@ -228,3 +290,75 @@ private fun String.indexOfWord(word: String): Int {
 
 /** Sentences a name must speak before it is stored as a character. */
 private const val MIN_SPOKEN_LINES = 2
+
+/**
+ * How many names the model is asked to judge. Beyond the busiest few dozen
+ * speakers the tail is walk-on parts, and each batch of 15 costs a prompt.
+ */
+private const val MAX_VERIFIED_CANDIDATES = 60
+
+/**
+ * Merge a verification result back into the heuristic cast.
+ *
+ * Three rules, and the first is the one that matters most:
+ *
+ *  - An empty [verified] means verification did not happen — a failed model
+ *    load, a garbled response, an unparseable format. Treating that as "nobody
+ *    is real" would wipe the whole cast on one bad generation, so the heuristic
+ *    result stands.
+ *  - A name that was judged and not confirmed is dropped; that is the entire
+ *    point of asking.
+ *  - A name outside the shortlist keeps its heuristic result rather than being
+ *    punished for not making the cut.
+ *
+ * Gender falls back to the heuristic's answer, because the model is far better
+ * at "is this a person" than at guessing gender, and UNKNOWN from the model is
+ * an absence of opinion rather than a correction.
+ */
+internal fun applyVerification(
+    profiles: List<CharacterProfile>,
+    judged: Set<String>,
+    verified: List<CharacterProfile>
+): List<CharacterProfile> {
+    if (verified.isEmpty()) return profiles
+
+    val confirmed = verified.associateBy { it.name }
+    return profiles.mapNotNull { profile ->
+        if (profile.name !in judged) return@mapNotNull profile
+        val model = confirmed[profile.name] ?: return@mapNotNull null
+        if (model.gender == Gender.UNKNOWN) model.copy(gender = profile.gender) else model
+    }
+}
+
+/** How much of the book a character appears across, 0..1. */
+private fun NovelEntityEntity.spanIn(totalChapters: Int): Float {
+    if (totalChapters <= 0 || firstChapterIndex < 0 || lastChapterIndex < 0) return 0f
+    return ((lastChapterIndex - firstChapterIndex + 1).toFloat() / totalChapters).coerceIn(0f, 1f)
+}
+
+/**
+ * Rank a character against the book's most-mentioned one.
+ *
+ * Relative rather than absolute: a novella's lead may be mentioned forty times
+ * and an epic's four thousand, so a fixed threshold would call every character
+ * in a short book minor. Presence across the book separates a lead from someone
+ * who dominates one chapter and then leaves.
+ */
+internal fun importanceOf(
+    mentions: Int,
+    topMentions: Int,
+    span: Float
+): CharacterImportance = when {
+    mentions <= 0 || topMentions <= 0 -> CharacterImportance.UNKNOWN
+    mentions >= topMentions * MAIN_SHARE && span >= MAIN_SPAN -> CharacterImportance.MAIN
+    mentions >= topMentions * IMPORTANT_SHARE -> CharacterImportance.IMPORTANT
+    else -> CharacterImportance.MINOR
+}
+
+/** Share of the lead's mentions needed to count as a main character. */
+private const val MAIN_SHARE = 0.35f
+
+/** ...and how much of the book they must span, so a one-arc figure is not a lead. */
+private const val MAIN_SPAN = 0.25f
+
+private const val IMPORTANT_SHARE = 0.08f

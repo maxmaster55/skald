@@ -7,6 +7,7 @@
 
 package com.skald.data.search
 
+import com.skald.core.log.logD
 import com.skald.data.llm.OnDeviceLlm
 import com.skald.data.local.room.BookDatabase
 import com.skald.domain.model.analysis.RagAnswer
@@ -88,11 +89,21 @@ class NovelRagService @Inject constructor(
         val mentionedCharacters = charactersIn(bookId, passages.map { it.chunk.id })
         val prompt = llm.chatPrompt(
             system = SYSTEM_PROMPT,
-            user = buildContext(bookTitle, question, sources, mentionedCharacters)
+            user = example() + buildContext(bookTitle, question, sources, mentionedCharacters)
         )
 
         val response = llm.generate(prompt).getOrNull()?.trim()
-        val answer = response?.takeIf { it.isNotBlank() } ?: NOT_FOUND
+        logD(
+            TAG,
+            "rag: passages=${sources.size} promptChars=${prompt.length} " +
+                "responseChars=${response?.length ?: -1}"
+        )
+
+        // An empty generation is a runtime failure, not an answer. Saying "I
+        // could not find anything" would blame the novel for what is actually a
+        // prompt that did not fit, or a model that failed to load — and the
+        // retrieved passages are still worth showing either way.
+        val answer = response?.takeIf { it.isNotBlank() } ?: GENERATION_FAILED
 
         RagAnswer(
             question = question,
@@ -147,26 +158,54 @@ class NovelRagService @Inject constructor(
         }
 
         append("Question: ").append(question).append('\n')
-        append(
-            "Answer using only the passages above. If they do not contain the answer, " +
-                "reply exactly \"$NOT_IN_TEXT_MARKER\"."
-        )
+        append("Answer:")
+    }
+
+    /**
+     * A worked example, prepended to every question.
+     *
+     * A 0.5B model given an instruction and an escape hatch takes the escape
+     * hatch — the previous prompt ended with `if they do not contain the answer,
+     * reply exactly "..."`, and the model replied exactly that to almost
+     * everything. Showing it one short passage and one short answer pins the
+     * behaviour far more reliably than telling it what to do, which is the same
+     * lesson the character-extraction prompt already learned.
+     */
+    private fun example(): String = buildString {
+        append("Example\n")
+        append("Passages from the novel:\n")
+        append("[1] Chapter 2: \"You promised me it would be finished by winter,\" ")
+        append("Mira said. Elias did not look up from the gears.\n\n")
+        append("Question: What did Elias promise Mira?\n")
+        append("Answer: He promised her it would be finished by winter.\n\n")
+        append("Now the real one.\n\n")
     }
 
     private companion object {
-        const val MAX_PASSAGES = 5
-        const val MAX_PASSAGE_CHARS = 700
+        const val TAG = "NovelRag"
+
+        /**
+         * Four short passages, not five long ones.
+         *
+         * A 0.5B model tracking 3,500 characters of prose loses the question by
+         * the time it reaches the end; the retrieval is better than the model's
+         * ability to read all of it, so the cheaper win is handing it less.
+         */
+        const val MAX_PASSAGES = 4
+        const val MAX_PASSAGE_CHARS = 450
         const val MAX_CHARACTERS = 8
 
         const val NOT_IN_TEXT_MARKER = "Not in the retrieved text"
 
         val SYSTEM_PROMPT =
-            "You answer questions about a novel using only the passages you are given. " +
-                "Never use outside knowledge and never invent events, names or details. " +
-                "Be concise."
+            "You answer questions about a novel using the passages you are given. " +
+                "Answer in one or two sentences, using only what the passages say. " +
+                "Never invent events, names or details that are not there."
 
         const val NOT_FOUND =
             "I could not find anything in this novel that answers that."
+        const val GENERATION_FAILED =
+            "The model could not produce an answer. The most relevant passages are below."
         const val NO_MODEL =
             "The on-device AI model is not installed, so I cannot summarise. " +
                 "The most relevant passages are below."

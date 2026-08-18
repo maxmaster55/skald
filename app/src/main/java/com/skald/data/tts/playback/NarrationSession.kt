@@ -266,7 +266,11 @@ class NarrationSession @Inject constructor(
         val analyzer = analyzers.deepScanAnalyzer() ?: return
         scanJob?.cancel()
         scanJob = scanScope.launch {
-            val profiles = runCatching { analyzer.analyze(utterances) }.getOrNull() ?: return@launch
+            val profiles = try {
+                runCatching { analyzer.analyze(utterances) }.getOrNull() ?: return@launch
+            } finally {
+                analyzer.close()
+            }
             val pools = VoiceGenderPools(voices, narratorVoiceId)
             val known = registry.assignments().keys
             profiles.forEach { profile ->

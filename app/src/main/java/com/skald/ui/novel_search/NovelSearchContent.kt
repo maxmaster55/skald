@@ -50,8 +50,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import com.skald.R
 import com.skald.domain.model.analysis.AnalysisStatus
+import com.skald.domain.model.analysis.NovelEntity
 import com.skald.domain.model.analysis.SearchFilter
 import com.skald.domain.model.analysis.SearchResult
 import com.skald.domain.model.analysis.SearchResultType
@@ -73,6 +79,7 @@ fun NovelSearchContent(
     initialQuery: String,
     onEvent: (NovelSearchEvent) -> Unit,
     onOpenResult: (SearchResult) -> Unit,
+    onOpenCharacter: (NovelEntity) -> Unit,
     onBack: () -> Unit
 ) {
     Scaffold(
@@ -236,7 +243,27 @@ fun NovelSearchContent(
             }
 
             if (state.query.isBlank()) {
-                item { Hint(stringResource(R.string.novel_search_empty)) }
+                if (state.characters.isEmpty()) {
+                    item(key = "hint") { Hint(stringResource(R.string.novel_search_empty)) }
+                } else {
+                    item(key = "cast-header") {
+                        StyledText(
+                            text = stringResource(R.string.novel_search_cast),
+                            modifier = Modifier.padding(
+                                start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp
+                            ),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                    items(state.characters, key = { it.id }) { character ->
+                        CharacterRow(
+                            character = character,
+                            onClick = { onOpenCharacter(character) }
+                        )
+                    }
+                }
             } else if (state.results.isEmpty() && !state.searching) {
                 item { Hint(stringResource(R.string.novel_search_no_results, state.query)) }
             }
@@ -360,4 +387,81 @@ private fun SearchResultType.icon(): ImageVector = when (this) {
     SearchResultType.EVENT -> Icons.Outlined.Timeline
     SearchResultType.QUOTE -> Icons.Outlined.FormatQuote
     SearchResultType.LOCATION -> Icons.Outlined.Place
+}
+
+/**
+ * A cast entry: initial, name, and how present they are in the book.
+ *
+ * The circle is a deliberate placeholder shape rather than a blank — it is the
+ * same slot a discovered portrait drops into, so the list does not re-flow when
+ * images arrive.
+ */
+@Composable
+private fun CharacterRow(character: NovelEntity, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            val thumbnail = character.image.thumbnailUrl ?: character.image.imageUrl
+            if (thumbnail != null) {
+                AsyncImage(
+                    model = thumbnail,
+                    contentDescription = character.name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                StyledText(
+                    text = character.name.take(1).uppercase(),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                )
+            }
+        }
+
+        Column(Modifier.weight(1f)) {
+            StyledText(
+                text = character.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1
+            )
+            StyledText(
+                text = buildList {
+                    add(
+                        stringResource(
+                            R.string.novel_search_character_mentions,
+                            character.mentionCount
+                        )
+                    )
+                    character.gender
+                        ?.takeIf { !it.equals("UNKNOWN", ignoreCase = true) }
+                        ?.let { add(it.lowercase()) }
+                    if (character.firstChapterIndex >= 0) {
+                        add(
+                            stringResource(
+                                R.string.novel_search_character_first_chapter,
+                                character.firstChapterIndex + 1
+                            )
+                        )
+                    }
+                }.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                maxLines = 1
+            )
+        }
+    }
 }

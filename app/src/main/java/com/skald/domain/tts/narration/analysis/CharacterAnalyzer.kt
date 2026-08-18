@@ -21,6 +21,19 @@ data class CharacterProfile(
 )
 
 /**
+ * A name the heuristic proposed, with the evidence behind it.
+ *
+ * [sample] is one line the name is credited with speaking. A model judging
+ * whether "Gu Master" is a person does far better with a sentence in front of it
+ * than with the bare string.
+ */
+data class CharacterCandidate(
+    val name: String,
+    val linesSpoken: Int,
+    val sample: String
+)
+
+/**
  * Works out the cast of a book: who the characters are and what gender they are.
  *
  * Two implementations sit behind this, and the split is the whole point of the
@@ -45,6 +58,31 @@ interface CharacterAnalyzer {
      */
     suspend fun analyze(
         utterances: List<Utterance>,
-        onProgress: (Float) -> Unit = {}
+        onProgress: suspend (Float) -> Unit = {}
     ): List<CharacterProfile>
+
+    /**
+     * Confirm which of [candidates] are real people, and give their gender.
+     *
+     * This is the cheap path and the one the pipeline uses. [analyze] reads the
+     * whole book, which on a million-word novel is thousands of prompts and
+     * hours of inference for a result the heuristic already has to 76 names.
+     * Verifying that shortlist instead is a handful of prompts, because the
+     * expensive half of the work — finding candidates in a million sentences —
+     * is pattern matching, and only the judgement call needs a model.
+     *
+     * Returns null when the analyzer has nothing to add to the caller's own
+     * list, which is the honest answer for the heuristic verifying itself.
+     */
+    suspend fun verify(
+        candidates: List<CharacterCandidate>,
+        onProgress: suspend (Float) -> Unit = {}
+    ): List<CharacterProfile>? = null
+
+    /**
+     * Release any native resources (e.g. a loaded model). Default no-op; the
+     * model-backed analyzers override it. Called by the analysis service once a
+     * scan finishes or is cancelled, not by the analyzer itself.
+     */
+    fun close() {}
 }

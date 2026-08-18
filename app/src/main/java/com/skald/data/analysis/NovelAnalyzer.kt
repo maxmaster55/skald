@@ -12,6 +12,8 @@ import com.skald.core.log.logI
 import com.skald.data.analysis.stages.ChapterDetectionStage
 import com.skald.data.analysis.stages.CharacterExtractionStage
 import com.skald.data.analysis.stages.EmbeddingStage
+import com.skald.data.analysis.stages.ImageDiscoveryStage
+import com.skald.data.analysis.stages.MetadataStage
 import com.skald.data.analysis.stages.RelationshipExtractionStage
 import com.skald.data.analysis.stages.TextExtractionStage
 import com.skald.data.local.dto.AnalysisStageEntity
@@ -59,7 +61,10 @@ class NovelAnalyzer @Inject constructor(
     private val bookRepository: BookRepository,
     private val embeddings: EmbeddingEngineProvider,
     private val analyzers: CharacterAnalyzerProvider,
-    private val ttsPreferences: TtsPreferences
+    private val ttsPreferences: TtsPreferences,
+    private val imageSearch: com.skald.data.images.CharacterImageSearch,
+    private val metadataSearch: com.skald.data.metadata.BookMetadataSearch,
+    private val coverImageHandler: com.skald.domain.service.CoverImageHandler
 ) {
 
     private val _progress = MutableStateFlow<AnalysisProgress?>(null)
@@ -75,11 +80,13 @@ class NovelAnalyzer @Inject constructor(
      */
     private val runners: List<AnalysisStageRunner<AnalysisContext>>
         get() = listOf(
+            MetadataStage(metadataSearch, bookRepository, coverImageHandler, ttsPreferences),
             TextExtractionStage(),
             ChapterDetectionStage(),
             CharacterExtractionStage(analyzers, ttsPreferences),
             RelationshipExtractionStage(),
-            EmbeddingStage(embeddings)
+            EmbeddingStage(embeddings),
+            ImageDiscoveryStage(imageSearch, ttsPreferences)
         )
 
     /**

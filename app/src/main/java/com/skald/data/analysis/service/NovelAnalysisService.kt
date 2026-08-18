@@ -391,6 +391,8 @@ class NovelAnalysisService : Service() {
 
         fun stageLabel(progress: AnalysisProgress): Int = when (progress.stage) {
             com.skald.domain.model.analysis.AnalysisStage.IMPORT -> R.string.analysis_stage_import
+            com.skald.domain.model.analysis.AnalysisStage.METADATA_LOOKUP ->
+                R.string.analysis_stage_metadata
             com.skald.domain.model.analysis.AnalysisStage.TEXT_EXTRACTION ->
                 R.string.analysis_stage_text
             com.skald.domain.model.analysis.AnalysisStage.CHAPTER_DETECTION ->

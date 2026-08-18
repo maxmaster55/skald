@@ -11,6 +11,7 @@ import androidx.compose.runtime.Immutable
 import com.skald.domain.model.analysis.AnalysisProgress
 import com.skald.domain.model.analysis.RagAnswer
 import com.skald.domain.model.analysis.SearchFilter
+import com.skald.domain.model.analysis.NovelEntity
 import com.skald.domain.model.analysis.SearchResult
 import com.skald.domain.model.library.Book
 
@@ -29,5 +30,14 @@ data class NovelSearchState(
     /** False while search is lexical-only because the encoder is not downloaded. */
     val semanticModelInstalled: Boolean = true,
 
-    val progress: AnalysisProgress? = null
+    val progress: AnalysisProgress? = null,
+
+    /**
+     * The novel's cast, shown when there is no query.
+     *
+     * An empty search box used to be a sentence of instructions. Characters are
+     * the thing readers most often open this screen to look up, and showing them
+     * unprompted turns a blank page into the feature's own index.
+     */
+    val characters: List<NovelEntity> = emptyList()
 )

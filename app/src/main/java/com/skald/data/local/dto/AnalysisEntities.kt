@@ -7,6 +7,7 @@
 
 package com.skald.data.local.dto
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -133,7 +134,68 @@ data class NovelEntityEntity(
     val mentionCount: Int,
     val firstChapterIndex: Int,
     val lastChapterIndex: Int,
-    val source: String
+    val source: String,
+
+    /** MAIN / IMPORTANT / MINOR / UNKNOWN. Gates the image search. */
+    @ColumnInfo(defaultValue = "UNKNOWN") val importance: String = "UNKNOWN",
+
+    // Image metadata. References only — the bytes are never stored here; Coil
+    // fetches and caches them at display time.
+    @ColumnInfo(defaultValue = "NULL") val imageUrl: String? = null,
+    @ColumnInfo(defaultValue = "NULL") val imageSourceUrl: String? = null,
+    @ColumnInfo(defaultValue = "NULL") val imageSourceName: String? = null,
+    @ColumnInfo(defaultValue = "NULL") val imageThumbnailUrl: String? = null,
+    @ColumnInfo(defaultValue = "0") val imageSearchedAt: Long = 0L,
+    @ColumnInfo(defaultValue = "PENDING") val imageStatus: String = "PENDING",
+    @ColumnInfo(defaultValue = "0") val imageUserSelected: Boolean = false
+)
+
+/**
+ * A generated audiobook for one novel.
+ *
+ * Separate from the novel itself because generation is optional, resumable and
+ * independently deletable — a user may want the text and not the audio, or want
+ * to reclaim the space without losing their reading position.
+ */
+@Entity(tableName = "AudiobookEntity", indices = [Index(value = ["bookId"], unique = true)])
+data class AudiobookEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val bookId: Int,
+    /** IDLE / GENERATING / PAUSED / COMPLETE / FAILED. */
+    val status: String,
+    /** 0..1 across the whole novel. */
+    val progress: Float,
+    /** Tree/document URI of the output directory. Never a raw filesystem path. */
+    val outputUri: String?,
+    val durationMs: Long,
+    val error: String?,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+/**
+ * One rendered chapter. Chapters are the unit of work and the unit of resume:
+ * a cancelled generation keeps every chapter it finished, and re-running skips
+ * them rather than re-synthesizing hours of audio.
+ */
+@Entity(
+    tableName = "AudiobookChapterEntity",
+    indices = [
+        Index("audiobookId"),
+        Index(value = ["audiobookId", "chapterIndex"], unique = true)
+    ]
+)
+data class AudiobookChapterEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val audiobookId: Long,
+    val chapterId: Long,
+    val chapterIndex: Int,
+    val outputUri: String?,
+    val durationMs: Long,
+    /** PENDING / GENERATING / COMPLETE / FAILED. */
+    val status: String,
+    val error: String?,
+    val updatedAt: Long
 )
 
 @Entity(

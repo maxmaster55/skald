@@ -16,6 +16,8 @@ import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.skald.data.local.dto.AnalysisStageEntity
+import com.skald.data.local.dto.AudiobookChapterEntity
+import com.skald.data.local.dto.AudiobookEntity
 import com.skald.data.local.dto.BookAnalysisEntity
 import com.skald.data.local.dto.BookEntity
 import com.skald.data.local.dto.CategoryEntity
@@ -47,9 +49,14 @@ import java.io.File
         NovelEntityEntity::class,
         EntityMentionEntity::class,
         EntityRelationshipEntity::class,
-        HighlightEntity::class
+        HighlightEntity::class,
+
+        // Generated audiobooks. Chapter-level rows are what make generation
+        // resumable without re-rendering finished audio.
+        AudiobookEntity::class,
+        AudiobookChapterEntity::class
     ],
-    version = 17,
+    version = 18,
     autoMigrations = [
         AutoMigration(1, 2),
         AutoMigration(2, 3),
@@ -67,6 +74,7 @@ import java.io.File
         AutoMigration(14, 15),
         AutoMigration(15, 16, spec = DatabaseHelper.AUTO_MIGRATION_15_16::class),
         AutoMigration(16, 17),
+        AutoMigration(17, 18),
     ],
     exportSchema = true
 )
@@ -80,6 +88,7 @@ abstract class BookDatabase : RoomDatabase() {
     abstract val chunkDao: ChunkDao
     abstract val novelEntityDao: NovelEntityDao
     abstract val highlightDao: HighlightDao
+    abstract val audiobookDao: AudiobookDao
 }
 
 @Suppress("ClassName")

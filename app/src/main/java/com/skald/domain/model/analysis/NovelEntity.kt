@@ -20,6 +20,54 @@ import androidx.compose.runtime.Immutable
  */
 enum class EntityType { CHARACTER, LOCATION, EVENT, ORGANIZATION, OTHER }
 
+/**
+ * How central a character is to the novel.
+ *
+ * Gates the expensive, network-touching work: only MAIN and IMPORTANT are worth
+ * an image search, because a walk-on part with four lines does not have a
+ * recognisable portrait on the internet and searching for one is a request
+ * spent for nothing.
+ */
+enum class CharacterImportance { MAIN, IMPORTANT, MINOR, UNKNOWN }
+
+/** Lifecycle of a character's representative image. */
+enum class ImageStatus {
+    /** Never searched. */
+    PENDING,
+
+    /** A usable image was found. */
+    FOUND,
+
+    /** Searched, nothing suitable. Do not keep retrying. */
+    NONE,
+
+    /** The search failed (network, API). Retryable. */
+    FAILED,
+
+    /** Not eligible — importance too low, or the user turned search off. */
+    SKIPPED
+}
+
+/**
+ * Where a character's picture came from.
+ *
+ * Only references are stored, never the full-resolution bytes: a thumbnail URL
+ * and an image URL cost a few hundred characters, while caching hundreds of
+ * portraits would put tens of megabytes per novel on the device for decoration.
+ * Coil handles the fetch and its own disk cache at display time.
+ */
+@Immutable
+data class CharacterImage(
+    val imageUrl: String? = null,
+    val sourceUrl: String? = null,
+    val sourceName: String? = null,
+    val thumbnailUrl: String? = null,
+    val searchedAt: Long = 0L,
+    val status: ImageStatus = ImageStatus.PENDING,
+    /** True when the user picked or replaced this themselves; never overwritten. */
+    val userSelected: Boolean = false
+)
+
 @Immutable
 data class NovelEntity(
     val id: Long = 0,
@@ -34,7 +82,9 @@ data class NovelEntity(
     val firstChapterIndex: Int = -1,
     val lastChapterIndex: Int = -1,
     /** How this row was produced: HEURISTIC or MODEL. */
-    val source: String = "HEURISTIC"
+    val source: String = "HEURISTIC",
+    val importance: CharacterImportance = CharacterImportance.UNKNOWN,
+    val image: CharacterImage = CharacterImage()
 )
 
 /** One appearance of an entity at a known place in the novel. */

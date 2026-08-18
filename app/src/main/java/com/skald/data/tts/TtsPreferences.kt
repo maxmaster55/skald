@@ -64,6 +64,15 @@ class TtsPreferences @Inject constructor(
      */
     val deepCharacterScan: Flow<Boolean> = store.data.map { it[DEEP_SCAN] ?: false }
 
+    /**
+     * Which of the available deep-scan models is selected. The model itself is
+     * downloaded independently of this; the choice only decides which file the
+     * scan loads.
+     */
+    val deepScanModelId: Flow<String> = store.data.map {
+        it[DEEP_SCAN_MODEL_ID] ?: com.skald.data.tts.DeepScanModel.DEFAULT.id
+    }
+
     suspend fun setEngine(id: TtsEngineId) = store.edit { prefs ->
         prefs[ENGINE] = id.name
         // Speaker indices mean different things to different models, so a
@@ -80,8 +89,30 @@ class TtsPreferences @Inject constructor(
     suspend fun setCharacterVoices(enabled: Boolean) =
         store.edit { it[CHARACTER_VOICES] = enabled }
 
+    /**
+     * Whether to look characters up online. Off by default: it is the only
+     * feature in the app that fetches anything but a model the user asked for.
+     */
+    val characterImages: Flow<Boolean> = store.data.map { it[CHARACTER_IMAGES] ?: false }
+
+    /**
+     * Whether to look a book's cover and blurb up online. On by default: it only
+     * ever fills gaps, never overwrites, and a library of blank covers is the
+     * first thing people ask about.
+     */
+    val onlineMetadata: Flow<Boolean> = store.data.map { it[ONLINE_METADATA] ?: true }
+
+    suspend fun setOnlineMetadata(enabled: Boolean) =
+        store.edit { it[ONLINE_METADATA] = enabled }
+
+    suspend fun setCharacterImages(enabled: Boolean) =
+        store.edit { it[CHARACTER_IMAGES] = enabled }
+
     suspend fun setDeepCharacterScan(enabled: Boolean) =
         store.edit { it[DEEP_SCAN] = enabled }
+
+    suspend fun setDeepScanModelId(id: String) =
+        store.edit { it[DEEP_SCAN_MODEL_ID] = id }
 
     private companion object {
         val ENGINE = stringPreferencesKey("engine")
@@ -90,5 +121,8 @@ class TtsPreferences @Inject constructor(
         val SLEEP_TIMER = intPreferencesKey("sleep_timer")
         val CHARACTER_VOICES = booleanPreferencesKey("character_voices")
         val DEEP_SCAN = booleanPreferencesKey("deep_character_scan")
+        val CHARACTER_IMAGES = booleanPreferencesKey("character_images")
+        val ONLINE_METADATA = booleanPreferencesKey("online_metadata")
+        val DEEP_SCAN_MODEL_ID = stringPreferencesKey("deep_scan_model_id")
     }
 }

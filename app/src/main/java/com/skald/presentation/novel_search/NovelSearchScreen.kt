@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.skald.domain.model.analysis.SearchResultType
+import com.skald.presentation.character.CharacterScreen
 import com.skald.presentation.navigator.Screen
 import com.skald.presentation.reader.ReaderScreen
 import com.skald.ui.navigator.LocalNavigator
@@ -43,8 +45,15 @@ data class NovelSearchScreen(
             state = state.value,
             initialQuery = initialQuery,
             onEvent = screenModel::onEvent,
+            onOpenCharacter = { character ->
+                navigator.push(CharacterScreen(bookId = bookId, entityId = character.id))
+            },
             onOpenResult = { result ->
-                if (result.readerIndex >= 0) {
+                // A character hit opens their page; only textual hits are a
+                // position in the book worth jumping to.
+                if (result.type == SearchResultType.CHARACTER && result.entityId >= 0) {
+                    navigator.push(CharacterScreen(bookId = bookId, entityId = result.entityId))
+                } else if (result.readerIndex >= 0) {
                     navigator.push(
                         ReaderScreen(bookId = bookId, startReaderIndex = result.readerIndex)
                     )

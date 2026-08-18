@@ -19,6 +19,9 @@ import com.skald.domain.model.analysis.AnalysisProgress
 import com.skald.domain.model.analysis.AnalysisStage
 import com.skald.domain.model.analysis.AnalysisStatus
 import com.skald.domain.model.analysis.BookChapter
+import com.skald.domain.model.analysis.CharacterImage
+import com.skald.domain.model.analysis.CharacterImportance
+import com.skald.domain.model.analysis.ImageStatus
 import com.skald.domain.model.analysis.EntityRelationship
 import com.skald.domain.model.analysis.EntityType
 import com.skald.domain.model.analysis.Highlight
@@ -130,7 +133,19 @@ class AnalysisRepositoryImpl @Inject constructor(
                 mentionCount = entity.mentionCount,
                 firstChapterIndex = entity.firstChapterIndex,
                 lastChapterIndex = entity.lastChapterIndex,
-                source = entity.source
+                source = entity.source,
+                importance = runCatching { CharacterImportance.valueOf(entity.importance) }
+                    .getOrDefault(CharacterImportance.UNKNOWN),
+                image = CharacterImage(
+                    imageUrl = entity.imageUrl,
+                    sourceUrl = entity.imageSourceUrl,
+                    sourceName = entity.imageSourceName,
+                    thumbnailUrl = entity.imageThumbnailUrl,
+                    searchedAt = entity.imageSearchedAt,
+                    status = runCatching { ImageStatus.valueOf(entity.imageStatus) }
+                        .getOrDefault(ImageStatus.PENDING),
+                    userSelected = entity.imageUserSelected
+                )
             )
         }
     }

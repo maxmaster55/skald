@@ -78,23 +78,39 @@ class TtsDownloadService : Service() {
 
         if (intent?.action == ACTION_DEEP_SCAN_MODEL) {
             if (job?.isActive == true) return START_STICKY
-            startForegroundWith(deepScanNotification(indeterminate = true, percent = 0))
+            // A model added from the Hub carries its own url/filename, because the
+            // service has no catalog to look an arbitrary id up in. Built-in ones
+            // still resolve by id, so nothing about that path changes.
+            val customUrl = intent.getStringExtra(EXTRA_MODEL_URL)
+            val builtIn = intent.getStringExtra(EXTRA_MODEL_ID)
+                ?.let { com.skald.data.tts.DeepScanModel.fromId(it) }
+                ?: analyzers.selectedModel
+
+            val displayName = intent.getStringExtra(EXTRA_MODEL_NAME) ?: builtIn.displayName
+            val url = customUrl ?: builtIn.url
+            val target = intent.getStringExtra(EXTRA_MODEL_FILE)
+                ?.let { java.io.File(java.io.File(filesDir, "models"), it) }
+                ?: analyzers.modelFileFor(builtIn)
+            val bytes = intent.getLongExtra(EXTRA_MODEL_BYTES, 0L)
+                .takeIf { it > 0L } ?: builtIn.bytes
+
+            startForegroundWith(deepScanNotification(displayName, indeterminate = true, percent = 0))
             job = scope.launch {
                 installer.installFile(
-                    com.skald.data.tts.CharacterAnalyzerProvider.DEEP_SCAN_MODEL_URL,
-                    analyzers.modelFile,
-                    com.skald.data.tts.CharacterAnalyzerProvider.DEEP_SCAN_MODEL_BYTES
+                    url,
+                    target,
+                    bytes
                 ).collect { install ->
                     _deepScanState.value = install
                     when (install) {
                         is TtsInstallState.Downloading -> notify(
-                            deepScanNotification(false, (install.fraction * 100).toInt())
+                            deepScanNotification(displayName, false, (install.fraction * 100).toInt())
                         )
                         is TtsInstallState.Installed -> finish()
                         is TtsInstallState.Failed -> {
                             // Surface the failure instead of vanishing silently.
                             android.util.Log.e("SkaldDeepScan", "download failed", install.cause)
-                            notifyFailure()
+                            notifyFailure(displayName)
                             finish()
                         }
                         else -> Unit
@@ -130,7 +146,7 @@ class TtsDownloadService : Service() {
                         is TtsInstallState.Installed -> finish()
                         is TtsInstallState.Failed -> {
                             android.util.Log.e("SkaldSearchModel", "download failed", install.cause)
-                            notifyFailure()
+                            notifyFailure(getString(R.string.novel_search_semantic_model))
                             finish()
                         }
 
@@ -233,8 +249,8 @@ class TtsDownloadService : Service() {
             .build()
     }
 
-    private fun deepScanNotification(indeterminate: Boolean, percent: Int) =
-        modelNotification(getString(R.string.tts_deep_scan_model), indeterminate, percent)
+    private fun deepScanNotification(title: String, indeterminate: Boolean, percent: Int) =
+        modelNotification(title, indeterminate, percent)
 
     private fun modelNotification(
         title: String,
@@ -260,9 +276,9 @@ class TtsDownloadService : Service() {
             .build()
     }
 
-    private fun notifyFailure() {
+    private fun notifyFailure(title: String) {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.tts_deep_scan_model))
+            .setContentTitle(title)
             .setContentText(getString(R.string.tts_download_failed))
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setAutoCancel(true)
@@ -295,6 +311,11 @@ class TtsDownloadService : Service() {
         private const val NOTIFICATION_ID = 4021
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_TTS_DOWNLOAD"
         private const val EXTRA_ENGINE_ID = "engine_id"
+        private const val EXTRA_MODEL_ID = "model_id"
+        private const val EXTRA_MODEL_NAME = "model_name"
+        private const val EXTRA_MODEL_URL = "model_url"
+        private const val EXTRA_MODEL_FILE = "model_file"
+        private const val EXTRA_MODEL_BYTES = "model_bytes"
         const val ACTION_DEEP_SCAN_MODEL = "com.skald.action.DOWNLOAD_DEEP_SCAN_MODEL"
         const val ACTION_SEARCH_MODEL = "com.skald.action.DOWNLOAD_SEARCH_MODEL"
 
@@ -319,9 +340,22 @@ class TtsDownloadService : Service() {
             context.startForegroundService(intent)
         }
 
-        fun downloadDeepScanModel(context: Context) {
+        /** Download a model added from the Hub, which has no catalog entry. */
+        fun downloadModel(context: Context, model: com.skald.data.models.LlmModel) {
             val intent = Intent(context, TtsDownloadService::class.java)
                 .setAction(ACTION_DEEP_SCAN_MODEL)
+                .putExtra(EXTRA_MODEL_ID, model.id)
+                .putExtra(EXTRA_MODEL_NAME, model.displayName)
+                .putExtra(EXTRA_MODEL_URL, model.url)
+                .putExtra(EXTRA_MODEL_FILE, model.fileName)
+                .putExtra(EXTRA_MODEL_BYTES, model.bytes)
+            context.startForegroundService(intent)
+        }
+
+        fun downloadDeepScanModel(context: Context, modelId: String) {
+            val intent = Intent(context, TtsDownloadService::class.java)
+                .setAction(ACTION_DEEP_SCAN_MODEL)
+                .putExtra(EXTRA_MODEL_ID, modelId)
             context.startForegroundService(intent)
         }
 
