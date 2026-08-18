@@ -9,6 +9,7 @@ package com.skald.domain.tts.narration.analysis
 
 import android.content.Context
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
+import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import com.skald.domain.tts.narration.Gender
 import com.skald.domain.tts.narration.Utterance
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,7 @@ class LlmCharacterAnalyzer(
             LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(modelFile.absolutePath)
                 .setMaxTokens(MAX_TOKENS)
+                .setMaxTopK(TOP_K)
                 .build()
         ).also { llm = it }
     }
@@ -61,7 +63,20 @@ class LlmCharacterAnalyzer(
         val chunks = utterances.chunked(chunkSize)
         chunks.forEachIndexed { index, chunk ->
             val prompt = buildPrompt(chunk.joinToString(" ") { it.text })
-            val response = withContext(Dispatchers.IO) { engine.generateResponse(prompt) }
+            // A fresh greedy session per chunk: extraction wants the same cast
+            // every run, so temperature 0 / topK 1 rather than the chat default.
+            val response = withContext(Dispatchers.IO) {
+                LlmInferenceSession.createFromOptions(
+                    engine,
+                    LlmInferenceSession.LlmInferenceSessionOptions.builder()
+                        .setTemperature(0.0f)
+                        .setTopK(TOP_K)
+                        .build()
+                ).use { session ->
+                    session.addQueryChunk(prompt)
+                    session.generateResponse()
+                }
+            }
             parse(response).forEach { (name, gender) ->
                 // Keep the first confident gender; don't let a later "unknown"
                 // overwrite a known one.
@@ -82,29 +97,41 @@ class LlmCharacterAnalyzer(
     }
 
     /**
-     * Ask for a compact, parseable list. The model is small, so the instruction
-     * is explicit and the format forgiving on the parse side.
+     * Qwen2.5-Instruct only follows instructions when the prompt is wrapped in
+     * its ChatML template; fed raw text it just continues it, which is why an
+     * un-templated prompt made the model echo the format header. A one-shot
+     * example pins the output format for a model this small.
      */
-    private fun buildPrompt(passage: String): String = buildString {
-        append("From the passage, list each speaking character and their gender ")
-        append("(male, female, or unknown). One per line as: Name | gender. ")
-        append("Only characters who speak. No commentary.\n\nPassage:\n")
-        append(passage.take(MAX_PASSAGE_CHARS))
-        append("\n\nCharacters:")
+    private fun buildPrompt(passage: String): String {
+        val instruction = buildString {
+            append("List each character who SPEAKS in the passage and their gender ")
+            append("(male, female, or unknown). Output only lines of `Name | gender`, ")
+            append("nothing else.\n\n")
+            append("Example passage:\n")
+            append("\"I won't,\" said Tom. Mary laughed. \"You always say that,\" she replied.\n")
+            append("Example output:\n")
+            append("Tom | male\n")
+            append("Mary | female\n\n")
+            append("Passage:\n")
+            append(passage.take(MAX_PASSAGE_CHARS))
+        }
+        return "<|im_start|>system\nYou extract character names and genders from prose." +
+            "<|im_end|>\n<|im_start|>user\n$instruction<|im_end|>\n<|im_start|>assistant\n"
     }
 
-    /** Parse `Name | gender` lines, tolerating extra prose the model may add. */
+    /**
+     * Find every `Name | gender` pair anywhere in the response with one regex,
+     * rather than trusting the model to put each on its own clean line. Names are
+     * one or two capitalised words; the format's own words are rejected.
+     */
     private fun parse(response: String): List<Pair<String, Gender>> =
-        response.lineSequence()
-            .mapNotNull { line ->
-                val parts = line.split('|', ':', '-').map { it.trim() }
-                if (parts.size < 2) return@mapNotNull null
-                val name = parts[0].removePrefix("*").trim().trim('.', ',').trim()
-                if (name.isEmpty() || name.length > MAX_NAME_LEN || name.any { it.isDigit() }) {
-                    return@mapNotNull null
-                }
-                name to genderOf(parts[1])
+        PAIR.findAll(response)
+            .mapNotNull { match ->
+                val name = match.groupValues[1].trim().trim('.', ',', '*').trim()
+                if (name.isEmpty() || name.lowercase() in NON_CHARACTER_WORDS) return@mapNotNull null
+                name to genderOf(match.groupValues[2])
             }
+            .distinctBy { it.first }
             .toList()
 
     private fun genderOf(raw: String): Gender = when {
@@ -114,7 +141,19 @@ class LlmCharacterAnalyzer(
     }
 
     private companion object {
+        val NON_CHARACTER_WORDS = setOf(
+            "name", "character", "characters", "gender", "male", "female",
+            "unknown", "narrator", "output", "example", "passage", "none"
+        )
+
         const val MAX_TOKENS = 1024
+        const val TOP_K = 1
+
+        /** `Name` (1-2 capitalised words) then a separator then a gender word. */
+        val PAIR = Regex(
+            "([A-Z][A-Za-z'\\-]+(?: [A-Z][A-Za-z'\\-]+)?)\\s*[|:\\-]\\s*" +
+                "(?i:(male|female|unknown))"
+        )
         const val MAX_PASSAGE_CHARS = 3000
         const val MAX_NAME_LEN = 40
     }

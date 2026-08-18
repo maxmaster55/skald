@@ -43,12 +43,20 @@ class CharacterAnalyzerProvider @Inject constructor(
         if (isDeepScanModelInstalled()) LlmCharacterAnalyzer(application, modelFile) else null
 
     companion object {
-        /** Gemma 3 270M, int4, in MediaPipe .task form. */
-        const val DEEP_SCAN_MODEL = "gemma3-270m-it-int4.task"
+        /**
+         * Qwen2.5-0.5B-Instruct (q8), in MediaPipe .task form. Chosen over
+         * Gemma because Gemma's LiteRT weights are gated behind a HuggingFace
+         * token, while this is public and Apache-2.0 — and 0.5B attributes
+         * dialogue better than a 270M model. ~547 MB.
+         */
+        const val DEEP_SCAN_MODEL = "Qwen2.5-0.5B-Instruct_q8_ekv1280.task"
 
-        /** Public download for the deep-scan model. */
+        /** Public, non-gated download for the deep-scan model. */
         const val DEEP_SCAN_MODEL_URL =
-            "https://huggingface.co/litert-community/Gemma3-270m-IT/resolve/main/" +
-                "gemma3-270m-it-int4.task"
+            "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/" +
+                "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
+
+        /** Download size, for the storage/data prompt. */
+        const val DEEP_SCAN_MODEL_BYTES = 547_000_000L
     }
 }

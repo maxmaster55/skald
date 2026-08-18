@@ -80,13 +80,19 @@ class TtsDownloadService : Service() {
                 installer.installFile(
                     com.skald.data.tts.CharacterAnalyzerProvider.DEEP_SCAN_MODEL_URL,
                     analyzers.modelFile,
-                    DEEP_SCAN_MODEL_BYTES
+                    com.skald.data.tts.CharacterAnalyzerProvider.DEEP_SCAN_MODEL_BYTES
                 ).collect { install ->
                     when (install) {
                         is TtsInstallState.Downloading -> notify(
                             deepScanNotification(false, (install.fraction * 100).toInt())
                         )
-                        is TtsInstallState.Installed, is TtsInstallState.Failed -> finish()
+                        is TtsInstallState.Installed -> finish()
+                        is TtsInstallState.Failed -> {
+                            // Surface the failure instead of vanishing silently.
+                            android.util.Log.e("SkaldDeepScan", "download failed", install.cause)
+                            notifyFailure()
+                            finish()
+                        }
                         else -> Unit
                     }
                 }
@@ -206,6 +212,18 @@ class TtsDownloadService : Service() {
             .build()
     }
 
+    private fun notifyFailure() {
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.tts_deep_scan_model))
+            .setContentText(getString(R.string.tts_download_failed))
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID + 1, notification)
+        }
+    }
+
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
@@ -230,7 +248,6 @@ class TtsDownloadService : Service() {
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_TTS_DOWNLOAD"
         private const val EXTRA_ENGINE_ID = "engine_id"
         const val ACTION_DEEP_SCAN_MODEL = "com.skald.action.DOWNLOAD_DEEP_SCAN_MODEL"
-        private const val DEEP_SCAN_MODEL_BYTES = 300_000_000L
 
         private val _state = MutableStateFlow<TtsDownloadState?>(null)
 
