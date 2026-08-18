@@ -51,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import com.skald.R
+import com.skald.domain.model.analysis.AnalysisStatus
 import com.skald.domain.model.analysis.SearchFilter
 import com.skald.domain.model.analysis.SearchResult
 import com.skald.domain.model.analysis.SearchResultType
@@ -127,7 +128,12 @@ fun NovelSearchContent(
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             val progress = state.progress
-            if (progress != null && !progress.isFinished) {
+            // No resume/cancel buttons on this screen — the card is only a live
+            // progress readout, so a stopped book (which would offer a dead
+            // Resume) is hidden rather than shown.
+            if (progress != null && !progress.isFinished &&
+                progress.status != AnalysisStatus.CANCELLED
+            ) {
                 item(key = "analysis-progress") {
                     AnalysisProgressCard(
                         progress = progress,

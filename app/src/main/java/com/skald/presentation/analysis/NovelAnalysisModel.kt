@@ -13,6 +13,7 @@ import com.skald.domain.model.analysis.AnalysisProgress
 import com.skald.domain.repository.AnalysisRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -47,10 +48,25 @@ class NovelAnalysisModel @Inject constructor(
 
     private var bookId: Int = -1
 
+    /**
+     * The collector running for the current [bookId]. The ViewModel is scoped to
+     * the activity, so it is shared by every book info screen; switching books
+     * must therefore stop the previous book's collector or its live progress
+     * keeps flowing into whatever screen is open — which is why every novel used
+     * to show the same bar, and why stopping the bar on one book cancelled the
+     * wrong one.
+     */
+    private var progressJob: Job? = null
+
     fun init(bookId: Int) {
         if (this.bookId == bookId) return
         this.bookId = bookId
-        viewModelScope.launch(Dispatchers.Default) {
+        progressJob?.cancel()
+        // Drop the previous book's state so its bar is not shown for a frame
+        // while the new book's row is loading.
+        _progress.value = null
+        _loaded.value = false
+        progressJob = viewModelScope.launch(Dispatchers.Default) {
             analysisRepository.observeProgress(bookId).collectLatest {
                 _progress.value = it
                 _loaded.value = true
@@ -63,5 +79,8 @@ class NovelAnalysisModel @Inject constructor(
         analysisRepository.requestAnalysis(bookId, force)
     }
 
-    fun cancel() = analysisRepository.cancelAnalysis()
+    fun cancel() {
+        if (bookId == -1) return
+        analysisRepository.cancelAnalysis(bookId)
+    }
 }

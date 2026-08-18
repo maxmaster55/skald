@@ -17,6 +17,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -50,27 +51,44 @@ class NovelSearchModel @Inject constructor(
     private var searchJob: Job? = null
     private var askJob: Job? = null
 
+    /**
+     * Everything [init] started for the previous book. The ViewModel is scoped to
+     * the activity, so it is shared by every search screen; without cancelling
+     * here the previous book's collectors keep writing into this screen — the
+     * wrong book's progress and search results.
+     */
+    private var initJob: Job? = null
+
     @OptIn(FlowPreview::class)
     fun init(bookId: Int) {
-        viewModelScope.launch(Dispatchers.Default) {
-            val book = getBookUseCase(bookId) ?: return@launch
-            _state.update {
-                it.copy(
-                    book = book,
-                    canAsk = ragService.isAvailable(),
-                    semanticModelInstalled = analysisRepository.isSemanticSearchModelInstalled()
-                )
-            }
-        }
+        initJob?.cancel()
+        searchJob?.cancel()
+        askJob?.cancel()
+        _state.value = NovelSearchState()
+        queries.value = ""
+        initJob = viewModelScope.launch(Dispatchers.Default) {
+            coroutineScope {
+                launch {
+                    val book = getBookUseCase(bookId) ?: return@launch
+                    _state.update {
+                        it.copy(
+                            book = book,
+                            canAsk = ragService.isAvailable(),
+                            semanticModelInstalled = analysisRepository.isSemanticSearchModelInstalled()
+                        )
+                    }
+                }
 
-        viewModelScope.launch(Dispatchers.Default) {
-            analysisRepository.observeProgress(bookId).collectLatest { progress ->
-                _state.update { it.copy(progress = progress) }
-            }
-        }
+                launch {
+                    analysisRepository.observeProgress(bookId).collectLatest { progress ->
+                        _state.update { it.copy(progress = progress) }
+                    }
+                }
 
-        viewModelScope.launch(Dispatchers.Default) {
-            queries.debounce(SEARCH_DEBOUNCE_MS).collectLatest { query -> search(bookId, query) }
+                launch {
+                    queries.debounce(SEARCH_DEBOUNCE_MS).collectLatest { query -> search(bookId, query) }
+                }
+            }
         }
     }
 

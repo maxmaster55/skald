@@ -33,6 +33,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 /**
@@ -71,7 +72,30 @@ class NovelAnalysisService : Service() {
      * left two coroutines racing for the same channel.
      */
     private var analysisJob: Job? = null
+
+    /**
+     * The book the worker is analysing right now. Read from the main thread
+     * (onStartCommand) while the worker writes it, so it is volatile.
+     */
+    @Volatile
     private var currentBookId: Int? = null
+
+    /**
+     * Books stopped while they were still waiting in the queue. A Channel cannot
+     * have an item removed from the middle, so cancellation records the id here
+     * and the worker skips the book when it dequeues it. Thread-safe: written on
+     * the main thread, read by the worker.
+     */
+    private val cancelled: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Books the queue already holds or the worker is analysing. A resume fired
+     * while the pipeline is alive (the user returning to the app, a sticky
+     * restart) must not re-queue a book that is running or waiting, or it would
+     * be analysed twice. Written on the main thread, read by the worker and the
+     * resume coroutine, so it is a concurrent set.
+     */
+    private val pending: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
     /**
      * Set the moment the service decides to go away. Progress can still arrive
@@ -101,33 +125,39 @@ class NovelAnalysisService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL -> {
-                // Stop posting first: whatever the analyzer emits between here
-                // and the moment it actually unwinds must not reach the shade.
-                stopping = true
+                val bookId = intent.getIntExtra(EXTRA_BOOK_ID, -1)
 
-                // Drop everything queued behind the current book, then cancel
-                // the current book itself. The consumer stays alive and will
-                // shut the service down when it finds the queue empty.
-                while (queue.tryReceive().isSuccess) Unit
-                analysisJob?.cancel()
-
-                _active.value = null
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                if (bookId == currentBookId) {
+                    // Cancelling the book in flight. The analyzer marks the row
+                    // CANCELLED itself, so no database write here; the worker
+                    // continues past it and either analyses the next queued book
+                    // or stops the service when the queue is empty.
+                    analysisJob?.cancel()
+                } else if (bookId != -1) {
+                    // A queued book: not running yet, so there is no job to
+                    // cancel. Record it and the worker will skip it on dequeue.
+                    cancelled.add(bookId)
+                    pending.remove(bookId)
+                }
                 return START_NOT_STICKY
             }
 
             ACTION_RESUME_ALL -> {
-                startForegroundWith(idleNotification())
-                scope.launch {
-                    database.analysisDao.getUnfinishedAnalyses().forEach { queue.trySend(it.bookId) }
-                    stopIfIdle()
-                }
+                resumeUnfinishedFromDb()
                 return START_STICKY
             }
         }
 
-        val bookId = intent?.getIntExtra(EXTRA_BOOK_ID, -1) ?: -1
+        if (intent == null) {
+            // The system restarted us (START_STICKY) after reclaiming the
+            // process. Pick up whatever was left unfinished rather than stop
+            // again — the whole point of the sticky restart is that a background
+            // kill does not silently halt the queue.
+            resumeUnfinishedFromDb()
+            return START_STICKY
+        }
+
+        val bookId = intent.getIntExtra(EXTRA_BOOK_ID, -1) ?: -1
         if (bookId == -1) {
             stopIfIdle()
             return START_NOT_STICKY
@@ -137,8 +167,15 @@ class NovelAnalysisService : Service() {
         // A cancelled service can be started again by a new request; clear the
         // latch so the new run is allowed to report progress.
         stopping = false
+        // A book that was stopped while queued and is now being asked for again
+        // must not be skipped by the stale entry left in the cancelled set.
+        cancelled.remove(bookId)
         startForegroundWith(idleNotification())
-        queue.trySend(bookId)
+        // Only queue a book the pipeline does not already know about, so a
+        // duplicate request (double-tap on Retry) does not schedule two runs.
+        if (pending.add(bookId)) {
+            queue.trySend(bookId)
+        }
         return START_STICKY
     }
 
@@ -159,6 +196,15 @@ class NovelAnalysisService : Service() {
     private fun startWorker() {
         worker = scope.launch {
             for (bookId in queue) {
+                pending.remove(bookId)
+                if (cancelled.remove(bookId)) {
+                    // Stopped while it was waiting; mark the row so the resume
+                    // list skips it, then move on to the next book.
+                    database.analysisDao.markCancelled(bookId, System.currentTimeMillis())
+                    stopIfIdle()
+                    continue
+                }
+
                 currentBookId = bookId
                 logI(TAG, "Analysing book [$bookId].")
 
@@ -174,6 +220,23 @@ class NovelAnalysisService : Service() {
                 currentBookId = null
                 stopIfIdle()
             }
+        }
+    }
+
+    /**
+     * Queue everything the pipeline has not finished, skipping books the queue
+     * already holds or the worker is analysing. Safe to call while the service
+     * is alive — it just re-arms whatever is missing.
+     */
+    private fun resumeUnfinishedFromDb() {
+        startForegroundWith(idleNotification())
+        scope.launch {
+            database.analysisDao.getUnfinishedAnalyses().forEach {
+                if (it.bookId != currentBookId && pending.add(it.bookId)) {
+                    queue.trySend(it.bookId)
+                }
+            }
+            stopIfIdle()
         }
     }
 
@@ -238,7 +301,7 @@ class NovelAnalysisService : Service() {
             .setContentText(detail)
             .setProgress(100, progress.percent, progress.totalItems == 0)
             .setOngoing(true)
-            .addAction(0, getString(R.string.cancel), cancelIntent())
+            .addAction(0, getString(R.string.cancel), cancelIntent(progress.bookId))
             .build()
     }
 
@@ -264,10 +327,12 @@ class NovelAnalysisService : Service() {
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
-    private fun cancelIntent(): PendingIntent = PendingIntent.getService(
+    private fun cancelIntent(bookId: Int): PendingIntent = PendingIntent.getService(
         this,
-        0,
-        Intent(this, NovelAnalysisService::class.java).setAction(ACTION_CANCEL),
+        bookId,
+        Intent(this, NovelAnalysisService::class.java)
+            .setAction(ACTION_CANCEL)
+            .putExtra(EXTRA_BOOK_ID, bookId),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
@@ -316,9 +381,11 @@ class NovelAnalysisService : Service() {
             runCatching { context.startForegroundService(intent) }
         }
 
-        fun cancel(context: Context) {
+        /** Stop one book's analysis, leaving every other book in the queue alone. */
+        fun cancel(context: Context, bookId: Int) {
             val intent = Intent(context, NovelAnalysisService::class.java)
                 .setAction(ACTION_CANCEL)
+                .putExtra(EXTRA_BOOK_ID, bookId)
             runCatching { context.startService(intent) }
         }
 

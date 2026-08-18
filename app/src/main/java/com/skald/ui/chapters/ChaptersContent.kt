@@ -97,6 +97,7 @@ fun ChaptersContent(
                         modifier = Modifier.padding(16.dp),
                         onStart = { onEvent(ChaptersEvent.OnAnalyse) },
                         onRetry = { onEvent(ChaptersEvent.OnAnalyse) },
+                        onResume = { onEvent(ChaptersEvent.OnResume) },
                         onCancel = { onEvent(ChaptersEvent.OnCancelAnalysis) }
                     )
                 }

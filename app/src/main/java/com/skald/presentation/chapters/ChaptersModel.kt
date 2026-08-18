@@ -19,6 +19,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -49,37 +50,53 @@ class ChaptersModel @Inject constructor(
     private var searchJob: Job? = null
     private var allChapters: List<BookChapter> = emptyList()
 
+    /**
+     * Everything [init] started for the previous book. The ViewModel is scoped to
+     * the activity, so it is shared by every chapters screen; without cancelling
+     * here the previous book's collectors keep writing into this screen — the
+     * wrong book's chapters, progress and search results.
+     */
+    private var initJob: Job? = null
+
     @OptIn(FlowPreview::class)
     fun init(bookId: Int) {
-        viewModelScope.launch(Dispatchers.Default) {
-            val book = getBookUseCase(bookId) ?: return@launch
-            _state.update { it.copy(book = book) }
-        }
-
-        viewModelScope.launch(Dispatchers.Default) {
-            analysisRepository.observeChapters(bookId).collectLatest { chapters ->
-                allChapters = chapters
-                if (_state.value.query.isBlank()) {
-                    _state.update {
-                        it.copy(chapters = chapters.map(::toItem), loading = false)
-                    }
-                } else {
-                    runSearch(bookId, _state.value.query)
+        initJob?.cancel()
+        searchJob?.cancel()
+        _state.value = ChaptersState()
+        queries.value = ""
+        initJob = viewModelScope.launch(Dispatchers.Default) {
+            coroutineScope {
+                launch {
+                    val book = getBookUseCase(bookId) ?: return@launch
+                    _state.update { it.copy(book = book) }
                 }
-            }
-        }
 
-        viewModelScope.launch(Dispatchers.Default) {
-            analysisRepository.observeProgress(bookId).collectLatest { progress ->
-                _state.update { it.copy(progress = progress, progressLoaded = true) }
-            }
-        }
+                launch {
+                    analysisRepository.observeChapters(bookId).collectLatest { chapters ->
+                        allChapters = chapters
+                        if (_state.value.query.isBlank()) {
+                            _state.update {
+                                it.copy(chapters = chapters.map(::toItem), loading = false)
+                            }
+                        } else {
+                            runSearch(bookId, _state.value.query)
+                        }
+                    }
+                }
 
-        viewModelScope.launch(Dispatchers.Default) {
-            // Debounced so a query is not re-run on every keystroke; each run
-            // touches every stored vector for the book.
-            queries.debounce(SEARCH_DEBOUNCE_MS).collectLatest { query ->
-                runSearch(bookId, query)
+                launch {
+                    analysisRepository.observeProgress(bookId).collectLatest { progress ->
+                        _state.update { it.copy(progress = progress, progressLoaded = true) }
+                    }
+                }
+
+                launch {
+                    // Debounced so a query is not re-run on every keystroke; each
+                    // run touches every stored vector for the book.
+                    queries.debounce(SEARCH_DEBOUNCE_MS).collectLatest { query ->
+                        runSearch(bookId, query)
+                    }
+                }
             }
         }
     }
@@ -95,7 +112,14 @@ class ChaptersModel @Inject constructor(
                 analysisRepository.requestAnalysis(_state.value.book.id, force = true)
             }
 
-            is ChaptersEvent.OnCancelAnalysis -> analysisRepository.cancelAnalysis()
+            is ChaptersEvent.OnResume -> {
+                // Continue a stopped run from where it left off; force would
+                // throw away every stage that already finished.
+                analysisRepository.requestAnalysis(_state.value.book.id, force = false)
+            }
+
+            is ChaptersEvent.OnCancelAnalysis ->
+                analysisRepository.cancelAnalysis(_state.value.book.id)
         }
     }
 

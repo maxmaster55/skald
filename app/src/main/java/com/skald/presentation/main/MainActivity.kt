@@ -76,10 +76,6 @@ class MainActivity : AppCompatActivity() {
             e.printStackTrace()
         }
 
-        // Anything the pipeline was part-way through when the process last died
-        // gets picked up here, from the stage it reached rather than the start.
-        analysisRepository.resumeUnfinished()
-
         // Edge to edge
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -186,6 +182,17 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Anything the pipeline was part-way through when the process last died —
+        // or when the background service was stopped while we were away — gets
+        // picked up here, from the stage it reached rather than the start. On
+        // every foreground return, not just cold start, so a device that stops
+        // the background service does not leave the queue dead until the app is
+        // fully restarted. Idempotent: the service skips books already queued.
+        analysisRepository.resumeUnfinished()
     }
 
     override fun onDestroy() {

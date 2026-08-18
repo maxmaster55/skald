@@ -99,8 +99,8 @@ class AnalysisRepositoryImpl @Inject constructor(
         NovelAnalysisService.resumeAll(application)
     }
 
-    override fun cancelAnalysis() {
-        NovelAnalysisService.cancel(application)
+    override fun cancelAnalysis(bookId: Int) {
+        NovelAnalysisService.cancel(application, bookId)
     }
 
     override fun isSemanticSearchModelInstalled(): Boolean =

@@ -49,6 +49,10 @@ interface AnalysisDao {
     @Query("DELETE FROM BookAnalysisEntity WHERE bookId = :bookId")
     suspend fun deleteAnalysis(bookId: Int)
 
+    /** Mark a book cancelled without touching its stages, for queued-then-stopped books. */
+    @Query("UPDATE BookAnalysisEntity SET status = 'CANCELLED', updatedAt = :now WHERE bookId = :bookId")
+    suspend fun markCancelled(bookId: Int, now: Long)
+
     /* ---- per-stage state ---- */
 
     @Upsert

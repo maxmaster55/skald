@@ -80,6 +80,7 @@ fun BookInfoLayoutNovelActions(bookId: Int) {
                 modifier = Modifier.padding(horizontal = 18.dp),
                 onStart = { analysisModel.analyse(force = true) },
                 onRetry = { analysisModel.analyse(force = false) },
+                onResume = { analysisModel.analyse(force = false) },
                 onCancel = { analysisModel.cancel() }
             )
         }

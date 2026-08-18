@@ -36,7 +36,8 @@ interface AnalysisRepository {
     /** Resume everything left unfinished by a previous process. Called at startup. */
     fun resumeUnfinished()
 
-    fun cancelAnalysis()
+    /** Stop the analysis of one book, leaving any other queued books alone. */
+    fun cancelAnalysis(bookId: Int)
 
     /**
      * Whether the optional sentence-embedding model is on the device. Search

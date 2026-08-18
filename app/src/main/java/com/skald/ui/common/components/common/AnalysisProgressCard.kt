@@ -43,7 +43,8 @@ fun AnalysisProgressCard(
     modifier: Modifier = Modifier,
     onRetry: () -> Unit = {},
     onCancel: () -> Unit = {},
-    onStart: () -> Unit = {}
+    onStart: () -> Unit = {},
+    onResume: () -> Unit = onStart
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -71,6 +72,25 @@ fun AnalysisProgressCard(
                     )
                     TextButton(onClick = onRetry) {
                         StyledText(text = stringResource(R.string.analysis_retry))
+                    }
+                }
+
+                progress.status == AnalysisStatus.CANCELLED -> {
+                    // Stopped by the user, not finished. The run resumes from the
+                    // stage it was interrupted in, so the offer is to continue,
+                    // not to start over.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StyledText(
+                            text = stringResource(R.string.analysis_cancelled),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        TextButton(onClick = onResume) {
+                            StyledText(text = stringResource(R.string.analysis_resume))
+                        }
                     }
                 }
 

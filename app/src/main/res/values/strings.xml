@@ -592,6 +592,8 @@
     <string name="analysis_reanalyse">Re-analyse</string>
     <string name="analysis_retry">Retry</string>
     <string name="analysis_cancel">Stop analysis</string>
+    <string name="analysis_cancelled">Analysis stopped</string>
+    <string name="analysis_resume">Resume</string>
     <string name="analysis_complete">Analysis complete</string>
     <string name="analysis_not_started">Not analysed yet</string>
 

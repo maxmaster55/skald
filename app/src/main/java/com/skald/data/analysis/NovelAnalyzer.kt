@@ -207,8 +207,12 @@ class NovelAnalyzer @Inject constructor(
             // the user had just stopped.
             withContext(NonCancellable) {
                 markStage(bookId, current.stage, AnalysisStatus.PENDING, 0, 0, null)
+                // The book-level row too, not just the stage. The UI reads the
+                // stored row as the source of truth, so a run cancelled without
+                // this write stays RUNNING on screen forever — the Stop button
+                // never reverts and the Start one never comes back.
+                publish(current.copy(status = AnalysisStatus.CANCELLED))
             }
-            _progress.value = current.copy(status = AnalysisStatus.CANCELLED)
             throw cancellation
         } catch (error: Exception) {
             logE(TAG, "Analysis of [$bookId] failed at ${current.stage}: ${error.message}")

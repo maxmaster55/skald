@@ -13,5 +13,6 @@ import androidx.compose.runtime.Immutable
 sealed class ChaptersEvent {
     data class OnSearch(val query: String) : ChaptersEvent()
     data object OnAnalyse : ChaptersEvent()
+    data object OnResume : ChaptersEvent()
     data object OnCancelAnalysis : ChaptersEvent()
 }
