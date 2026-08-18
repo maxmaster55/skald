@@ -12,6 +12,7 @@ import com.skald.core.log.logE
 import com.skald.core.log.logI
 import com.skald.core.log.logW
 import com.skald.domain.model.library.Book
+import com.skald.domain.repository.AnalysisRepository
 import com.skald.domain.repository.BookRepository
 import com.skald.domain.service.CoverImageHandler
 import javax.inject.Inject
@@ -20,6 +21,7 @@ private const val TAG = "AddBook"
 
 class AddBookUseCase @Inject constructor(
     private val bookRepository: BookRepository,
+    private val analysisRepository: AnalysisRepository,
     private val coverImageHandler: CoverImageHandler
 ) {
 
@@ -40,8 +42,12 @@ class AddBookUseCase @Inject constructor(
         }
 
         bookRepository.addBook(book = book.copy(coverImage = coverImageUri)).fold(
-            onSuccess = {
+            onSuccess = { bookId ->
                 logI(TAG, "Successfully inserted [${book.title}].")
+                // Import is the trigger for the whole analysis pipeline. The
+                // request only queues work on a foreground service, so a large
+                // import stays as responsive as it was before.
+                analysisRepository.requestAnalysis(bookId)
             },
             onFailure = {
                 logE(TAG, "Could not insert [${book.title}] with error: ${it.message}")

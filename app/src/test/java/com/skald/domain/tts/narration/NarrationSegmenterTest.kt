@@ -47,10 +47,56 @@ class NarrationSegmenterTest {
 
     @Test
     fun normalisesNameCasing() {
-        val a = segment("\"Hi,\" said ELARA.").single().speaker
-        val b = segment("\"Hi,\" said elara.").single().speaker
-        assertEquals(a, b)
-        assertEquals(Speaker.Character("Elara"), a)
+        // ALL CAPS is a real convention in prose and still resolves to the
+        // character. An all-lowercase word after "said" deliberately does not:
+        // it is indistinguishable from "said to" or "said with", and accepting
+        // it is what once produced a cast of 1,108 containing "Is" and "Was".
+        val shouted = segment("\"Hi,\" said ELARA.").single().speaker
+        assertEquals(Speaker.Character("Elara"), shouted)
+
+        val lowercase = segment("\"Hi,\" said elara.").single().speaker
+        assertNotEquals(Speaker.Character("Elara"), lowercase)
+    }
+
+    @Test
+    fun ordinaryWordsAfterAVerbAreNotCharacters() {
+        // "wanted to say" used to yield a character called "To".
+        listOf(
+            "He wanted to say something.",
+            "It was said with feeling.",
+            "She had told of the journey."
+        ).forEach { prose ->
+            val speakers = segment(prose).map { it.speaker }
+            assertTrue(
+                "Nothing in \"$prose\" is a character, got $speakers",
+                speakers.all { it !is Speaker.Character }
+            )
+        }
+    }
+
+    @Test
+    fun sentenceOpenersAreNotCharacters() {
+        // Every sentence starts with a capital, so an action-beat pattern
+        // proposes the first word of each one as a name.
+        listOf(
+            "Even though the rain had stopped, he waited. \"Now.\"",
+            "All the lamps were lit. \"Come in.\"",
+            "Would you believe it happened. \"Yes.\"",
+            "Not a sound came from the hall. \"Quiet.\""
+        ).forEach { prose ->
+            val speakers = segment(prose).map { it.speaker }
+            assertTrue(
+                "No character should be cast from \"$prose\", got $speakers",
+                speakers.none { it is Speaker.Character }
+            )
+        }
+    }
+
+    @Test
+    fun trailingAdverbIsTrimmedFromAName() {
+        // "Chen Coldly" was a character in a real run.
+        val speaker = segment("\"Leave,\" Chen Coldly said.").single().speaker
+        assertEquals(Speaker.Character("Chen"), speaker)
     }
 
     @Test

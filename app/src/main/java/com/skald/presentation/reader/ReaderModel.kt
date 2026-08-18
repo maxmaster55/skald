@@ -31,7 +31,11 @@ import kotlinx.coroutines.withContext
 import com.skald.R
 import com.skald.core.helpers.coerceAndPreventNaN
 import com.skald.core.ui.UIText
+import com.skald.data.search.NovelRagService
+import com.skald.domain.model.analysis.Highlight
+import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.model.reader.ReaderText.Chapter
+import com.skald.domain.repository.AnalysisRepository
 import com.skald.domain.use_case.book.GetBookUseCase
 import com.skald.domain.use_case.book.GetChapterProgressUseCase
 import com.skald.domain.use_case.book.GetTextUseCase
@@ -50,7 +54,9 @@ class ReaderModel @Inject constructor(
     private val getTextUseCase: GetTextUseCase,
     private val getBookUseCase: GetBookUseCase,
     private val getHistoryForBookUseCase: GetHistoryForBookUseCase,
-    private val getChapterProgressUseCase: GetChapterProgressUseCase
+    private val getChapterProgressUseCase: GetChapterProgressUseCase,
+    private val analysisRepository: AnalysisRepository,
+    private val ragService: NovelRagService
 ) : ViewModel() {
 
     private val mutex = Mutex()
@@ -62,6 +68,7 @@ class ReaderModel @Inject constructor(
     val effects = _effects.asSharedFlow()
 
     private var scrollJob: Job? = null
+    private var highlightsJob: Job? = null
     private val eventStack = mutableListOf<Job>()
 
     fun onEvent(event: ReaderEvent) {
@@ -111,21 +118,29 @@ class ReaderModel @Inject constructor(
                 is ReaderEvent.OnRestoreScroll -> {
                     snapshotFlow { _state.value.listState.layoutInfo.totalItemsCount }.first { it > 0 }
 
+                    // Opened at a chapter or a search result: land there rather
+                    // than at the saved position, which is what the user asked
+                    // for by tapping it.
+                    val requested = _state.value.startReaderIndex
+                        .takeIf { it in _state.value.text.indices }
+                    val index = requested ?: _state.value.book.scrollIndex
+
                     _state.value.listState.requestScrollToItem(
-                        index = _state.value.book.scrollIndex,
-                        scrollOffset = _state.value.book.scrollOffset
+                        index = index,
+                        scrollOffset = if (requested != null) 0 else _state.value.book.scrollOffset
                     )
 
                     _state.update {
                         val (currentChapter, currentChapterProgress) = getChapterProgressUseCase(
-                            it.book.scrollIndex,
+                            index,
                             it.text
                         )
                         it.copy(
                             currentChapter = currentChapter,
                             currentChapterProgress = currentChapterProgress,
                             isLoading = false,
-                            errorMessage = null
+                            errorMessage = null,
+                            startReaderIndex = -1
                         )
                     }
                 }
@@ -269,11 +284,15 @@ class ReaderModel @Inject constructor(
                         )
                     }
 
+                    // Was `!= null`, which meant the final position was saved
+                    // only when the book had *failed* to load — i.e. never for a
+                    // book actually being read. Leaving the reader now persists
+                    // the position, as the other three guards always intended.
                     if (
                         !_state.value.isLoading &&
                         _state.value.listState.layoutInfo.totalItemsCount > 0 &&
                         _state.value.text.isNotEmpty() &&
-                        _state.value.errorMessage != null
+                        _state.value.errorMessage == null
                     ) {
                         _state.update {
                             it.copy(
@@ -374,11 +393,89 @@ class ReaderModel @Inject constructor(
                 is ReaderEvent.OnNavigateToBookInfo -> {
                     _effects.emit(ReaderEffect.OnNavigateToBookInfo(event.changePath))
                 }
+
+                is ReaderEvent.OnHighlightSelection -> {
+                    withContext(Dispatchers.Default) {
+                        val highlight = locateSelection(event.selectedText) ?: return@withContext
+                        analysisRepository.saveHighlight(
+                            highlight.copy(style = event.style, isQuote = event.asQuote)
+                        )
+                    }
+                }
+
+                is ReaderEvent.OnAskAiAboutSelection -> {
+                    _state.update {
+                        it.copy(
+                            askAi = AskAiState(
+                                passage = event.selectedText,
+                                available = ragService.isAvailable()
+                            )
+                        )
+                    }
+                }
+
+                is ReaderEvent.OnAskAiQuestion -> {
+                    val passage = _state.value.askAi?.passage ?: return@launch
+                    _state.update {
+                        it.copy(
+                            askAi = it.askAi?.copy(
+                                question = event.question,
+                                loading = true,
+                                answer = null
+                            )
+                        )
+                    }
+
+                    withContext(Dispatchers.Default) {
+                        // The selected passage is prepended to the question so the
+                        // retriever pulls in what surrounds it, and the model is
+                        // answering about this passage rather than the whole book.
+                        val answer = ragService.ask(
+                            bookId = _state.value.book.id,
+                            bookTitle = _state.value.book.title,
+                            question = "${event.question}\n\nPassage: $passage"
+                        )
+                        _state.update {
+                            it.copy(
+                                askAi = it.askAi?.copy(
+                                    answer = answer.answer,
+                                    loading = false
+                                )
+                            )
+                        }
+                    }
+                }
+
+                is ReaderEvent.OnDismissAskAi -> {
+                    _state.update { it.copy(askAi = null) }
+                }
+
+                is ReaderEvent.OnSearchSelection -> {
+                    _effects.emit(ReaderEffect.OnNavigateToNovelSearch(event.selectedText))
+                }
+
+                is ReaderEvent.OnShowHighlight -> {
+                    _state.update { it.copy(activeHighlight = event.highlight) }
+                }
+
+                is ReaderEvent.OnDismissHighlight -> {
+                    _state.update { it.copy(activeHighlight = null) }
+                }
+
+                is ReaderEvent.OnDeleteHighlight -> {
+                    analysisRepository.deleteHighlight(event.id)
+                    _state.update { it.copy(activeHighlight = null) }
+                }
+
+                is ReaderEvent.OnUpdateHighlight -> {
+                    analysisRepository.saveHighlight(event.highlight)
+                    _state.update { it.copy(activeHighlight = null) }
+                }
             }
         }.also { eventStack.add(it) }
     }
 
-    fun init(bookId: Int) {
+    fun init(bookId: Int, startReaderIndex: Int = -1) {
         viewModelScope.launch(Dispatchers.Default) {
             val book = getBookUseCase(bookId)
 
@@ -391,11 +488,21 @@ class ReaderModel @Inject constructor(
 
             _state.update {
                 ReaderState(
-                    book = book
+                    book = book,
+                    // Honoured once, by OnRestoreScroll, and then forgotten so a
+                    // later restore does not drag the reader back to it.
+                    startReaderIndex = startReaderIndex
                 )
             }
 
             onEvent(ReaderEvent.OnLoadText)
+        }
+
+        highlightsJob?.cancel()
+        highlightsJob = viewModelScope.launch(Dispatchers.Default) {
+            analysisRepository.observeHighlights(bookId).collectLatest { highlights ->
+                _state.update { it.copy(highlights = highlights) }
+            }
         }
     }
 
@@ -470,6 +577,67 @@ class ReaderModel @Inject constructor(
         } ?: (-1 to -1)
     }
 
+    /**
+     * Turns a selected string back into a position in the book.
+     *
+     * Compose hands out the selected text and nothing else — no paragraph, no
+     * offsets — so the anchor has to be recovered by finding the text again. The
+     * search starts at the paragraph the reader is looking at and widens from
+     * there, because a sentence that appears twice in a novel should resolve to
+     * the copy on screen, not the first one in chapter one. Storing offsets rather
+     * than the text itself is what makes the highlight survive being re-rendered.
+     */
+    private fun locateSelection(selectedText: String): Highlight? {
+        val selection = selectedText.trim()
+        if (selection.isEmpty()) return null
+
+        val text = _state.value.text
+        if (text.isEmpty()) return null
+
+        // A multi-paragraph selection arrives as lines joined by newlines.
+        val lines = selection.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return null
+
+        val anchor = _state.value.listState.firstVisibleItemIndex
+        val startIndex = findParagraph(text, lines.first(), anchor) ?: return null
+        val startParagraph = (text[startIndex] as? ReaderText.Text)?.line?.text ?: return null
+        val startInParagraph = startParagraph.indexOf(lines.first()).coerceAtLeast(0)
+
+        val endIndex = if (lines.size == 1) startIndex
+        else findParagraph(text, lines.last(), startIndex) ?: startIndex
+        val endParagraph = (text[endIndex] as? ReaderText.Text)?.line?.text ?: startParagraph
+        val endInParagraph = if (lines.size == 1) {
+            startInParagraph + lines.first().length
+        } else {
+            (endParagraph.indexOf(lines.last()).coerceAtLeast(0)) + lines.last().length
+        }
+
+        return Highlight(
+            bookId = _state.value.book.id,
+            readerIndex = startIndex,
+            endReaderIndex = endIndex,
+            startInParagraph = startInParagraph,
+            endInParagraph = endInParagraph,
+            selectedText = selection
+        )
+    }
+
+    /** Nearest paragraph to [anchor] that contains [needle], searching outward. */
+    private fun findParagraph(text: List<ReaderText>, needle: String, anchor: Int): Int? {
+        fun matches(index: Int): Boolean =
+            (text.getOrNull(index) as? ReaderText.Text)?.line?.text?.contains(needle) == true
+
+        if (matches(anchor)) return anchor
+        for (distance in 1..text.size) {
+            val after = anchor + distance
+            if (after < text.size && matches(after)) return after
+            val before = anchor - distance
+            if (before >= 0 && matches(before)) return before
+            if (after >= text.size && before < 0) break
+        }
+        return null
+    }
+
     private fun calculateProgress(firstVisibleItemIndex: Int? = null): Float {
         if (
             _state.value.isLoading ||
@@ -480,7 +648,10 @@ class ReaderModel @Inject constructor(
 
         if ((firstVisibleItemIndex ?: _state.value.listState.firstVisibleItemIndex) == 0) return 0f
 
-        val lastVisibleItemIndex = _state.value.listState.layoutInfo.visibleItemsInfo.last().index
+        // `last()` on an empty list throws, and visibleItemsInfo can be empty for
+        // a frame after a jump even though totalItemsCount is not zero.
+        val lastVisibleItemIndex = _state.value.listState.layoutInfo.visibleItemsInfo
+            .lastOrNull()?.index ?: return _state.value.book.progress
         if (lastVisibleItemIndex >= _state.value.text.lastIndex) return 1f
 
         return (firstVisibleItemIndex ?: _state.value.listState.firstVisibleItemIndex)

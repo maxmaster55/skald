@@ -58,7 +58,14 @@ import com.skald.ui.reader.ReaderEffects
 import kotlin.math.roundToInt
 
 @Parcelize
-data class ReaderScreen(val bookId: Int) : Screen, Parcelable {
+data class ReaderScreen(
+    val bookId: Int,
+    /**
+     * Where to open. -1 restores the saved position, which is the normal case;
+     * a chapter or a search result passes the reader index it wants instead.
+     */
+    val startReaderIndex: Int = -1
+) : Screen, Parcelable {
 
     companion object {
         const val CHAPTERS_DRAWER = "chapters_drawer"
@@ -334,7 +341,7 @@ data class ReaderScreen(val bookId: Int) : Screen, Parcelable {
         }
 
         LaunchedEffect(Unit) {
-            screenModel.init(bookId = bookId)
+            screenModel.init(bookId = bookId, startReaderIndex = startReaderIndex)
         }
         LaunchedEffect(settings.fullscreen.value) {
             screenModel.onEvent(
@@ -454,6 +461,9 @@ data class ReaderScreen(val bookId: Int) : Screen, Parcelable {
             letterSpacing = letterSpacing,
             paragraphIndentation = paragraphIndentation,
             doubleClickTranslation = settings.doubleClickTranslation.value,
+            highlights = state.value.highlights,
+            activeHighlight = state.value.activeHighlight,
+            askAi = state.value.askAi,
             switchColorPreset = settingsModel::onEvent,
             leave = screenModel::onEvent,
             restoreCheckpoint = screenModel::onEvent,
@@ -464,6 +474,15 @@ data class ReaderScreen(val bookId: Int) : Screen, Parcelable {
             openWebBrowser = screenModel::onEvent,
             openTranslator = screenModel::onEvent,
             openDictionary = screenModel::onEvent,
+            highlightSelection = screenModel::onEvent,
+            askAiAboutSelection = screenModel::onEvent,
+            askAiQuestion = screenModel::onEvent,
+            dismissAskAi = screenModel::onEvent,
+            searchSelection = screenModel::onEvent,
+            showHighlight = screenModel::onEvent,
+            dismissHighlight = screenModel::onEvent,
+            deleteHighlight = screenModel::onEvent,
+            updateHighlight = screenModel::onEvent,
             scrollToChapter = screenModel::onEvent,
             showSettingsBottomSheet = screenModel::onEvent,
             dismissBottomSheet = screenModel::onEvent,

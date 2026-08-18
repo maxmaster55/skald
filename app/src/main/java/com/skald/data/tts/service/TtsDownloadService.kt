@@ -54,6 +54,9 @@ class TtsDownloadService : Service() {
     @Inject
     lateinit var analyzers: com.skald.data.tts.CharacterAnalyzerProvider
 
+    @Inject
+    lateinit var embeddings: com.skald.data.analysis.EmbeddingEngineProvider
+
     private val scope = CoroutineScope(SupervisorJob())
     private var job: Job? = null
 
@@ -82,6 +85,7 @@ class TtsDownloadService : Service() {
                     analyzers.modelFile,
                     com.skald.data.tts.CharacterAnalyzerProvider.DEEP_SCAN_MODEL_BYTES
                 ).collect { install ->
+                    _deepScanState.value = install
                     when (install) {
                         is TtsInstallState.Downloading -> notify(
                             deepScanNotification(false, (install.fraction * 100).toInt())
@@ -93,6 +97,43 @@ class TtsDownloadService : Service() {
                             notifyFailure()
                             finish()
                         }
+                        else -> Unit
+                    }
+                }
+            }
+            return START_STICKY
+        }
+
+        // The semantic search model rides the same download plumbing: one
+        // foreground service, one notification style, one cancel action.
+        if (intent?.action == ACTION_SEARCH_MODEL) {
+            if (job?.isActive == true) return START_STICKY
+            startForegroundWith(
+                modelNotification(getString(R.string.novel_search_semantic_model), true, 0)
+            )
+            job = scope.launch {
+                installer.installFile(
+                    com.skald.data.analysis.MediaPipeEmbeddingEngine.MODEL_URL,
+                    embeddings.modelFile,
+                    com.skald.data.analysis.MediaPipeEmbeddingEngine.MODEL_BYTES
+                ).collect { install ->
+                    _searchModelState.value = install
+                    when (install) {
+                        is TtsInstallState.Downloading -> notify(
+                            modelNotification(
+                                getString(R.string.novel_search_semantic_model),
+                                false,
+                                (install.fraction * 100).toInt()
+                            )
+                        )
+
+                        is TtsInstallState.Installed -> finish()
+                        is TtsInstallState.Failed -> {
+                            android.util.Log.e("SkaldSearchModel", "download failed", install.cause)
+                            notifyFailure()
+                            finish()
+                        }
+
                         else -> Unit
                     }
                 }
@@ -192,7 +233,14 @@ class TtsDownloadService : Service() {
             .build()
     }
 
-    private fun deepScanNotification(indeterminate: Boolean, percent: Int): android.app.Notification {
+    private fun deepScanNotification(indeterminate: Boolean, percent: Int) =
+        modelNotification(getString(R.string.tts_deep_scan_model), indeterminate, percent)
+
+    private fun modelNotification(
+        title: String,
+        indeterminate: Boolean,
+        percent: Int
+    ): android.app.Notification {
         val cancel = PendingIntent.getService(
             this, 1,
             Intent(this, TtsDownloadService::class.java).setAction(ACTION_CANCEL),
@@ -201,7 +249,7 @@ class TtsDownloadService : Service() {
         val status = if (indeterminate) getString(R.string.tts_download_starting)
         else getString(R.string.tts_download_progress, percent)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.tts_deep_scan_model))
+            .setContentTitle(title)
             .setContentText(status)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
@@ -248,11 +296,22 @@ class TtsDownloadService : Service() {
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_TTS_DOWNLOAD"
         private const val EXTRA_ENGINE_ID = "engine_id"
         const val ACTION_DEEP_SCAN_MODEL = "com.skald.action.DOWNLOAD_DEEP_SCAN_MODEL"
+        const val ACTION_SEARCH_MODEL = "com.skald.action.DOWNLOAD_SEARCH_MODEL"
 
         private val _state = MutableStateFlow<TtsDownloadState?>(null)
 
         /** Observed by settings to show progress inline. */
         val state = _state.asStateFlow()
+
+        private val _deepScanState = MutableStateFlow<TtsInstallState?>(null)
+
+        /** Progress of the deep-scan model download, for the settings screen. */
+        val deepScanState = _deepScanState.asStateFlow()
+
+        private val _searchModelState = MutableStateFlow<TtsInstallState?>(null)
+
+        /** Progress of the semantic search model download. */
+        val searchModelState = _searchModelState.asStateFlow()
 
         fun start(context: Context, engineId: TtsEngineId) {
             val intent = Intent(context, TtsDownloadService::class.java)
@@ -263,6 +322,12 @@ class TtsDownloadService : Service() {
         fun downloadDeepScanModel(context: Context) {
             val intent = Intent(context, TtsDownloadService::class.java)
                 .setAction(ACTION_DEEP_SCAN_MODEL)
+            context.startForegroundService(intent)
+        }
+
+        fun downloadSearchModel(context: Context) {
+            val intent = Intent(context, TtsDownloadService::class.java)
+                .setAction(ACTION_SEARCH_MODEL)
             context.startForegroundService(intent)
         }
 

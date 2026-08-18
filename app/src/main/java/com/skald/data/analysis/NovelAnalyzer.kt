@@ -1,0 +1,272 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.data.analysis
+
+import com.skald.core.log.logE
+import com.skald.core.log.logI
+import com.skald.data.analysis.stages.ChapterDetectionStage
+import com.skald.data.analysis.stages.CharacterExtractionStage
+import com.skald.data.analysis.stages.EmbeddingStage
+import com.skald.data.analysis.stages.RelationshipExtractionStage
+import com.skald.data.analysis.stages.TextExtractionStage
+import com.skald.data.local.dto.AnalysisStageEntity
+import com.skald.data.local.dto.BookAnalysisEntity
+import com.skald.data.local.room.BookDatabase
+import com.skald.data.tts.CharacterAnalyzerProvider
+import com.skald.data.tts.TtsPreferences
+import com.skald.domain.analysis.AnalysisStageRunner
+import com.skald.domain.analysis.StageProgress
+import com.skald.domain.model.analysis.AnalysisProgress
+import com.skald.domain.model.analysis.AnalysisStage
+import com.skald.domain.model.analysis.AnalysisStatus
+import com.skald.domain.repository.BookRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val TAG = "NovelAnalyzer"
+
+/**
+ * Runs a book through the pipeline, one stage at a time, and remembers where it
+ * got to.
+ *
+ * Resumability is the whole design. Every stage's outcome is written to
+ * `AnalysisStageEntity` as it finishes, so a run that is killed — by the user
+ * leaving, by the system reclaiming memory, by a crash — restarts at the first
+ * stage that is not already DONE rather than from the beginning. That matters
+ * because the last stage of a long novel is tens of thousands of embeddings, and
+ * redoing it because character extraction was interrupted would be unforgivable
+ * on a phone.
+ *
+ * Failures stop the pipeline but do not erase it: the stage is marked FAILED
+ * with its message and the attempt count goes up, which is what the retry button
+ * in the UI acts on. Cancellation is different — the stage goes back to PENDING,
+ * because a user who cancelled has not told us the work was wrong, only that
+ * they wanted it to stop.
+ */
+@Singleton
+class NovelAnalyzer @Inject constructor(
+    private val database: BookDatabase,
+    private val bookRepository: BookRepository,
+    private val embeddings: EmbeddingEngineProvider,
+    private val analyzers: CharacterAnalyzerProvider,
+    private val ttsPreferences: TtsPreferences
+) {
+
+    private val _progress = MutableStateFlow<AnalysisProgress?>(null)
+
+    /** The live view for the notification and any screen that happens to be open. */
+    val progress = _progress.asStateFlow()
+
+    /**
+     * Stages with no runner are not errors — they are the parts of the pipeline
+     * that have not been built yet. They are marked SKIPPED and the run
+     * continues, so adding entity extraction later is a matter of putting a
+     * runner in this list.
+     */
+    private val runners: List<AnalysisStageRunner<AnalysisContext>>
+        get() = listOf(
+            TextExtractionStage(),
+            ChapterDetectionStage(),
+            CharacterExtractionStage(analyzers, ttsPreferences),
+            RelationshipExtractionStage(),
+            EmbeddingStage(embeddings)
+        )
+
+    /**
+     * Analyse one book, resuming from wherever the last run stopped.
+     *
+     * @param force re-run every stage, even ones already marked DONE. Used by
+     *        the "re-analyse" action and after an embedding model change.
+     */
+    suspend fun analyze(bookId: Int, force: Boolean = false) {
+        val book = bookRepository.getBook(bookId).getOrElse {
+            logE(TAG, "Cannot analyse [$bookId]: ${it.message}")
+            return
+        }
+
+        val dao = database.analysisDao
+        if (force) dao.deleteStages(bookId)
+
+        val existing = dao.getAnalysis(bookId)
+        val attempt = existing?.attempt ?: 0
+        val completed = dao.getStages(bookId)
+            .filter { it.status == AnalysisStatus.DONE.name || it.status == AnalysisStatus.SKIPPED.name }
+            .map { it.stage }
+            .toSet()
+
+        val context = AnalysisContext(book, database, bookRepository)
+        var current = AnalysisProgress(
+            bookId = bookId,
+            bookTitle = book.title,
+            attempt = attempt
+        )
+
+        suspend fun publish(progress: AnalysisProgress) {
+            current = progress
+            _progress.value = progress
+            dao.upsertAnalysis(
+                BookAnalysisEntity(
+                    bookId = bookId,
+                    stage = progress.stage.name,
+                    status = progress.status.name,
+                    currentItem = progress.currentItem,
+                    completedItems = progress.completedItems,
+                    totalItems = progress.totalItems,
+                    error = progress.error,
+                    attempt = progress.attempt,
+                    totalCharacters = context.totalCharacters,
+                    totalWords = context.totalWords,
+                    createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+
+        try {
+            for (stage in AnalysisStage.pipeline) {
+                if (stage.name in completed && !force) continue
+
+                val runner = runners.firstOrNull { it.stage == stage }
+                val available = runner?.isAvailable(context) ?: false
+
+                publish(
+                    current.copy(
+                        stage = stage,
+                        status = AnalysisStatus.RUNNING,
+                        completedItems = 0,
+                        totalItems = 0,
+                        currentItem = null,
+                        error = null
+                    )
+                )
+
+                if (runner == null || !available) {
+                    markStage(bookId, stage, AnalysisStatus.SKIPPED, 0, 0, null)
+                    continue
+                }
+
+                // Writing every single item to disk would make progress reporting
+                // cost more than the work it reports on, so persistence is
+                // throttled while the in-memory flow stays live for the UI.
+                var lastWrite = 0L
+                runner.run(context) { stageProgress: StageProgress ->
+                    val now = System.currentTimeMillis()
+                    val updated = current.copy(
+                        stage = stage,
+                        status = AnalysisStatus.RUNNING,
+                        completedItems = stageProgress.completedItems,
+                        totalItems = stageProgress.totalItems,
+                        currentItem = stageProgress.currentItem
+                    )
+                    current = updated
+                    _progress.value = updated
+
+                    if (now - lastWrite > PERSIST_INTERVAL_MS) {
+                        lastWrite = now
+                        publish(updated)
+                    }
+                }
+
+                markStage(
+                    bookId,
+                    stage,
+                    AnalysisStatus.DONE,
+                    current.completedItems,
+                    current.totalItems,
+                    null
+                )
+                logI(TAG, "Stage $stage complete for [$bookId].")
+            }
+
+            publish(
+                current.copy(
+                    stage = AnalysisStage.COMPLETE,
+                    status = AnalysisStatus.DONE,
+                    currentItem = null,
+                    error = null
+                )
+            )
+        } catch (cancellation: CancellationException) {
+            // Back to PENDING, not FAILED: the next run should pick this stage up
+            // again rather than treat it as broken.
+            //
+            // withContext(NonCancellable) is load-bearing. Room's suspend queries
+            // check the job before they run, so writing this from an already
+            // cancelled coroutine throws instead of writing — leaving the stage
+            // marked RUNNING for ever and the UI still showing a live analysis
+            // the user had just stopped.
+            withContext(NonCancellable) {
+                markStage(bookId, current.stage, AnalysisStatus.PENDING, 0, 0, null)
+            }
+            _progress.value = current.copy(status = AnalysisStatus.CANCELLED)
+            throw cancellation
+        } catch (error: Exception) {
+            logE(TAG, "Analysis of [$bookId] failed at ${current.stage}: ${error.message}")
+            markStage(
+                bookId,
+                current.stage,
+                AnalysisStatus.FAILED,
+                current.completedItems,
+                current.totalItems,
+                error.message
+            )
+            publish(
+                current.copy(
+                    status = AnalysisStatus.FAILED,
+                    error = error.message ?: "Analysis failed",
+                    attempt = attempt + 1
+                )
+            )
+        } finally {
+            context.release()
+        }
+    }
+
+    /** Throw away everything derived from a book, e.g. when it is deleted. */
+    suspend fun clear(bookId: Int) {
+        database.analysisDao.deleteStages(bookId)
+        database.analysisDao.deleteAnalysis(bookId)
+        database.analysisDao.deleteChapters(bookId)
+        database.chunkDao.deleteEmbeddings(bookId)
+        database.chunkDao.deleteChunks(bookId)
+        database.novelEntityDao.deleteRelationships(bookId)
+        database.novelEntityDao.deleteMentions(bookId)
+        database.novelEntityDao.deleteEntities(bookId)
+        if (_progress.value?.bookId == bookId) _progress.value = null
+    }
+
+    private suspend fun markStage(
+        bookId: Int,
+        stage: AnalysisStage,
+        status: AnalysisStatus,
+        completed: Int,
+        total: Int,
+        error: String?
+    ) {
+        database.analysisDao.upsertStage(
+            AnalysisStageEntity(
+                bookId = bookId,
+                stage = stage.name,
+                status = status.name,
+                completedItems = completed,
+                totalItems = total,
+                error = error,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private companion object {
+        const val PERSIST_INTERVAL_MS = 1_000L
+    }
+}

@@ -12,7 +12,6 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsRequest
-import com.skald.domain.tts.narration.Speaker
 import com.skald.domain.tts.narration.Utterance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,19 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-/** What the player is doing, for the UI and the notification. */
-enum class NarrationStatus { IDLE, PREPARING, PLAYING, PAUSED, ENDED }
-
-data class NarrationState(
-    val status: NarrationStatus = NarrationStatus.IDLE,
-    /** Index into the utterance list currently being spoken. */
-    val index: Int = 0,
-    val total: Int = 0,
-    /** Who is speaking the current sentence, for highlighting and the cast UI. */
-    val speaker: Speaker? = null,
-    val text: String = ""
-)
 
 /**
  * Plays a list of [Utterance]s as continuous audio, synthesizing ahead of the
@@ -72,20 +58,65 @@ class NarrationPlayer(
     // in practice because each control call replaces the previous job.
     private var audioTrack: AudioTrack? = null
     private var playbackJob: Job? = null
+    private var positionJob: Job? = null
+
+    /**
+     * Playback time already accounted for by tracks that have been torn down.
+     *
+     * [AudioTrack.getPlaybackHeadPosition] counts frames since *this* track was
+     * created, and a seek or speed change builds a new one. Carrying the estimate
+     * for everything before the current track keeps the reported position
+     * continuous across those restarts instead of snapping back to zero.
+     */
+    private var elapsedBeforeTrackMs: Long = 0L
 
     /** Load a playlist without starting playback. */
     fun setPlaylist(items: List<Utterance>, startIndex: Int = 0) {
         utterances = items
         val safeIndex = startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        elapsedBeforeTrackMs = estimateMsUpTo(safeIndex)
         _state.update {
             NarrationState(
                 status = NarrationStatus.IDLE,
                 index = safeIndex,
                 total = items.size,
                 speaker = items.getOrNull(safeIndex)?.speaker,
-                text = items.getOrNull(safeIndex)?.text.orEmpty()
+                text = items.getOrNull(safeIndex)?.text.orEmpty(),
+                positionMs = elapsedBeforeTrackMs,
+                durationMs = estimateMsUpTo(items.size),
+                speed = speed()
             )
         }
+    }
+
+    /**
+     * Where a given sentence starts, in milliseconds.
+     *
+     * Speech runs at a fairly stable characters-per-second for a given speed, so
+     * counting characters is a good enough clock for the parts of the book that
+     * have not been synthesized yet — and it is the only clock available, since
+     * nothing has been rendered to measure. Actual playback overrides it for the
+     * stretch that really has been played.
+     */
+    private fun estimateMsUpTo(index: Int): Long {
+        if (utterances.isEmpty()) return 0
+        val chars = utterances.take(index.coerceIn(0, utterances.size))
+            .sumOf { it.text.length.toLong() }
+        val perSecond = CHARS_PER_SECOND * speed().coerceAtLeast(0.1f)
+        return ((chars / perSecond) * 1000L).toLong()
+    }
+
+    /** Nearest sentence to a millisecond position, for seeking a progress bar. */
+    fun indexForPositionMs(positionMs: Long): Int {
+        if (utterances.isEmpty()) return 0
+        val perSecond = CHARS_PER_SECOND * speed().coerceAtLeast(0.1f)
+        val targetChars = (positionMs / 1000.0) * perSecond
+        var running = 0.0
+        utterances.forEachIndexed { index, utterance ->
+            running += utterance.text.length
+            if (running >= targetChars) return index
+        }
+        return utterances.lastIndex
     }
 
     fun play() {
@@ -142,12 +173,16 @@ class NarrationPlayer(
                 return@launch
             }
 
+            elapsedBeforeTrackMs = estimateMsUpTo(index)
             _state.update {
                 it.copy(
                     status = NarrationStatus.PREPARING,
                     index = index,
                     speaker = utterances[index].speaker,
-                    text = utterances[index].text
+                    text = utterances[index].text,
+                    positionMs = elapsedBeforeTrackMs,
+                    durationMs = estimateMsUpTo(utterances.size),
+                    speed = speed()
                 )
             }
 
@@ -156,6 +191,7 @@ class NarrationPlayer(
             track.play()
 
             playbackJob = launch { renderFrom(index, track) }
+            startPositionUpdates(track)
         }
     }
 
@@ -188,6 +224,7 @@ class NarrationPlayer(
                 speed = speed()
             )
 
+            android.util.Log.i("SkaldPlay", "render i=$i voice=${request.voiceId} text=${utterance.text.take(30)}")
             val result = engine.synthesize(request) { samples ->
                 // Blocking write into (possibly paused) track — this is the
                 // backpressure and the pause mechanism in one. Returning false
@@ -206,7 +243,38 @@ class NarrationPlayer(
         if (job.isActive) _state.update { it.copy(status = NarrationStatus.ENDED) }
     }
 
+    /**
+     * Publish the audible position once a second.
+     *
+     * Driven by frames the track has actually played, not by which sentence is
+     * being synthesized — synthesis runs ahead of the speaker, so using it would
+     * make the progress bar lead the audio by a sentence.
+     */
+    private fun startPositionUpdates(track: AudioTrack) {
+        positionJob?.cancel()
+        positionJob = scope.launch {
+            val sampleRate = engine.sampleRate.toLong()
+            while (true) {
+                kotlinx.coroutines.delay(POSITION_INTERVAL_MS)
+                val frames = runCatching { track.playbackHeadPosition.toLong() }.getOrNull()
+                    ?: continue
+                // playbackHeadPosition is an unsigned 32-bit count in a signed
+                // Int; ignore the wrap rather than report a negative position.
+                if (frames < 0) continue
+                val played = elapsedBeforeTrackMs + (frames * 1000L / sampleRate)
+                _state.update { current ->
+                    current.copy(
+                        positionMs = played,
+                        durationMs = maxOf(current.durationMs, played)
+                    )
+                }
+            }
+        }
+    }
+
     private suspend fun teardownPlayback() {
+        positionJob?.cancel()
+        positionJob = null
         playbackJob?.cancelAndJoin()
         playbackJob = null
         audioTrack?.let { track ->
@@ -254,5 +322,14 @@ class NarrationPlayer(
     private companion object {
         const val BYTES_PER_FLOAT = 4
         const val BUFFER_SECONDS = 3
+
+        /** How often the audible position is republished. */
+        const val POSITION_INTERVAL_MS = 1000L
+
+        /**
+         * Average speech rate at 1.0x, used to estimate the parts of the book
+         * that have not been synthesized. ~150 words per minute of English prose.
+         */
+        const val CHARS_PER_SECOND = 14f
     }
 }

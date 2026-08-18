@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -60,11 +61,10 @@ fun VoiceSettingsLayout(
     onCancelDownload: () -> Unit,
     onDeleteModel: (TtsEngineId) -> Unit,
     onSelectVoice: (Int) -> Unit,
+    onOpenVoicePicker: () -> Unit,
     onSpeedChange: (Float) -> Unit,
     onSleepTimerChange: (Int) -> Unit,
-    onCharacterVoicesChange: (Boolean) -> Unit,
-    onDeepScanChange: (Boolean) -> Unit,
-    onDownloadDeepScanModel: () -> Unit
+    onCharacterVoicesChange: (Boolean) -> Unit
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -92,47 +92,49 @@ fun VoiceSettingsLayout(
         if (state.voices.size > 1 || state.loadingVoices) {
             item {
                 SectionHeader(stringResource(id = R.string.tts_voice))
-            }
-        }
 
-        if (state.loadingVoices) {
-            item {
+                // One row, not one row per speaker. Piper ships 904 of them, and
+                // listing them here buried every setting below this point under a
+                // wall the user had to scroll past to reach speed or the sleep
+                // timer. The sheet behind this row does the choosing.
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalArrangement = Arrangement.Center
+                        .clickable(enabled = !state.loadingVoices) { onOpenVoicePicker() }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator()
-                }
-            }
-        }
+                    Column(Modifier.weight(1f)) {
+                        StyledText(
+                            text = state.voices
+                                .firstOrNull { it.id == state.selectedVoiceId }
+                                ?.displayName
+                                ?: stringResource(id = R.string.tts_voice_default),
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1
+                        )
+                        StyledText(
+                            text = if (state.loadingVoices) {
+                                stringResource(id = R.string.tts_voices_loading)
+                            } else {
+                                stringResource(
+                                    id = R.string.tts_voices_available,
+                                    state.voices.size
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                                .copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                            maxLines = 1
+                        )
+                    }
 
-        // A model can expose a hundred speakers; the list is the picker rather
-        // than a dropdown so it stays scrollable on a phone.
-        items(state.voices, key = { it.id }) { voice ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelectVoice(voice.id) }
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = voice.id == state.selectedVoiceId,
-                    onClick = { onSelectVoice(voice.id) }
-                )
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    StyledText(
-                        text = voice.displayName,
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    StyledText(
-                        text = voice.language,
-                        style = MaterialTheme.typography.bodySmall
-                            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    )
+                    if (state.loadingVoices) {
+                        CircularProgressIndicator(Modifier.size(20.dp))
+                    } else {
+                        TextButton(onClick = onOpenVoicePicker) {
+                            StyledText(stringResource(id = R.string.tts_change_voice))
+                        }
+                    }
                 }
             }
         }
@@ -183,54 +185,9 @@ fun VoiceSettingsLayout(
             }
         }
 
-        if (state.characterVoices) {
-            item {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = state.deepScanModelInstalled) {
-                            onDeepScanChange(!state.deepScan)
-                        }
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        StyledText(
-                            text = stringResource(id = R.string.tts_deep_scan),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                        StyledText(
-                            text = stringResource(id = R.string.tts_deep_scan_desc),
-                            style = MaterialTheme.typography.bodySmall
-                                .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        )
-                    }
-                    androidx.compose.material3.Switch(
-                        checked = state.deepScan && state.deepScanModelInstalled,
-                        enabled = state.deepScanModelInstalled,
-                        onCheckedChange = onDeepScanChange
-                    )
-                }
-
-                if (!state.deepScanModelInstalled) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.Start
-                    ) {
-                        TextButton(onClick = onDownloadDeepScanModel) {
-                            StyledText(stringResource(id = R.string.tts_deep_scan_download))
-                        }
-                    }
-                } else {
-                    StyledText(
-                        text = stringResource(id = R.string.tts_deep_scan_ready),
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium
-                            .copy(color = MaterialTheme.colorScheme.primary)
-                    )
-                }
-            }
-        }
+        // The deep character scan and its model live in AI settings now: they
+        // are model-management concerns shared with search and image discovery,
+        // not narration ones, and they made this screen the odd home for them.
 
         item {
             SectionHeader(stringResource(id = R.string.tts_sleep_timer))

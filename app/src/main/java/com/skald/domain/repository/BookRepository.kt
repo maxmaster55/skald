@@ -28,9 +28,10 @@ interface BookRepository {
         bookId: Int
     ): Result<File>
 
+    /** Inserts the book and returns its new id, so the caller can act on it. */
     suspend fun addBook(
         book: Book
-    ): Result<Unit>
+    ): Result<Int>
 
     suspend fun updateBook(
         book: Book

@@ -9,6 +9,7 @@ package com.skald.data.tts
 
 import android.app.Application
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -145,36 +146,61 @@ class AndroidSystemTtsEngine @Inject constructor(
         cont.invokeOnCancellation { engine?.shutdown() }
     }
 
-    /** Render [text] to [file], suspending until the utterance completes. */
+    /**
+     * Render [text] to [file], suspending until the utterance completes.
+     *
+     * The file descriptor is opened here, in Skald's own process, and handed to
+     * the TTS engine — rather than passing a [File] path for the engine (a
+     * separate, differently-privileged process) to open itself. On some devices
+     * (Huawei's HiAI engine among them) letting the engine open an app-private
+     * path fails mid-write with ClosedChannelException; owning the descriptor
+     * sidesteps that entirely.
+     */
     private suspend fun renderToFile(engine: TextToSpeech, text: String, file: File) =
         suspendCancellableCoroutine { cont ->
             val id = UUID.randomUUID().toString()
+            val pfd = ParcelFileDescriptor.open(
+                file,
+                ParcelFileDescriptor.MODE_CREATE or
+                    ParcelFileDescriptor.MODE_READ_WRITE or
+                    ParcelFileDescriptor.MODE_TRUNCATE
+            )
+
+            fun finish(block: () -> Unit) {
+                runCatching { pfd.close() }
+                block()
+            }
+
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId == id && cont.isActive) cont.resume(Unit)
+                    if (utteranceId == id && cont.isActive) finish { cont.resume(Unit) }
                 }
 
                 @Deprecated("Deprecated in Java", ReplaceWith(""))
                 override fun onError(utteranceId: String?) {
-                    if (cont.isActive) cont.resumeWithException(
-                        IllegalStateException("System TTS synthesis failed")
-                    )
+                    if (cont.isActive) finish {
+                        cont.resumeWithException(IllegalStateException("System TTS failed"))
+                    }
                 }
 
                 override fun onError(utteranceId: String?, errorCode: Int) {
-                    if (cont.isActive) cont.resumeWithException(
-                        IllegalStateException("System TTS synthesis failed ($errorCode)")
-                    )
+                    if (cont.isActive) finish {
+                        cont.resumeWithException(
+                            IllegalStateException("System TTS failed ($errorCode)")
+                        )
+                    }
                 }
             })
+
+            cont.invokeOnCancellation { runCatching { pfd.close() } }
 
             val params = Bundle().apply {
                 putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id)
             }
-            val result = engine.synthesizeToFile(text, params, file, id)
+            val result = engine.synthesizeToFile(text, params, pfd, id)
             if (result != TextToSpeech.SUCCESS && cont.isActive) {
-                cont.resumeWithException(IllegalStateException("synthesizeToFile refused"))
+                finish { cont.resumeWithException(IllegalStateException("synthesizeToFile refused")) }
             }
         }
 

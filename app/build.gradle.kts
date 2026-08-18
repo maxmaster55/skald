@@ -215,6 +215,10 @@ dependencies {
     // (speaker attribution + gender). Model is downloaded separately.
     implementation("com.google.mediapipe:tasks-genai:0.10.35")
 
+    // On-device sentence embeddings for semantic search over a novel. Same
+    // MediaPipe runtime as the deep scan; the model is downloaded separately.
+    implementation("com.google.mediapipe:tasks-text:0.10.35")
+
     // Fast JVM unit tests (narration logic has no Android dependencies)
     testImplementation("junit:junit:4.13.2")
 

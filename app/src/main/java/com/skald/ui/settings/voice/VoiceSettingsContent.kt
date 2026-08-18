@@ -19,6 +19,9 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +42,8 @@ fun VoiceSettingsContent(
     val download by model.download.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    var showVoicePicker by remember { mutableStateOf(false) }
+
     val selected = state.models.firstOrNull { it.selected }
 
     // Voices come from the model files, so the list can only be built once the
@@ -50,10 +55,7 @@ fun VoiceSettingsContent(
 
     // A finished download changes what is on disk, which nothing observes.
     LaunchedEffect(download?.install) {
-        if (download?.install is TtsInstallState.Installed) {
-            model.onInstallFinished()
-            model.refreshDeepScanModel()
-        }
+        if (download?.install is TtsInstallState.Installed) model.onInstallFinished()
     }
 
     Scaffold(
@@ -79,11 +81,19 @@ fun VoiceSettingsContent(
             onCancelDownload = { TtsDownloadService.cancel(context) },
             onDeleteModel = model::deleteModel,
             onSelectVoice = model::setVoice,
+            onOpenVoicePicker = { showVoicePicker = true },
             onSpeedChange = model::setSpeed,
             onSleepTimerChange = model::setSleepTimer,
-            onCharacterVoicesChange = model::setCharacterVoices,
-            onDeepScanChange = model::setDeepScan,
-            onDownloadDeepScanModel = { TtsDownloadService.downloadDeepScanModel(context) }
+            onCharacterVoicesChange = model::setCharacterVoices
+        )
+    }
+
+    if (showVoicePicker) {
+        VoicePickerSheet(
+            voices = state.voices,
+            selectedVoiceId = state.selectedVoiceId,
+            onSelect = model::setVoice,
+            onDismiss = { showVoicePicker = false }
         )
     }
 }

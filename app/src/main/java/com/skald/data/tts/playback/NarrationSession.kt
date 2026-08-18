@@ -9,6 +9,7 @@ package com.skald.data.tts.playback
 
 import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsPreferences
+import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.tts.TtsVoice
 import com.skald.domain.tts.narration.CharacterVoiceRegistry
@@ -54,8 +55,31 @@ class NarrationSession @Inject constructor(
     private var player: NarrationPlayer? = null
     private var registry: CharacterVoiceRegistry? = null
 
+    /**
+     * The single, stable playback state for the whole app.
+     *
+     * This used to be `player?.state ?: placeholder`, which handed out a
+     * *different* flow depending on whether a player existed yet. Anything that
+     * captured it before playback started — the reader's mini player does,
+     * because its view model is built when the reader opens — kept collecting the
+     * placeholder for ever and never saw a single update. One flow, owned here,
+     * mirrored from the player, is what makes every surface agree.
+     */
     private val _state = MutableStateFlow(NarrationState())
-    val state: StateFlow<NarrationState> get() = player?.state ?: _state.asStateFlow()
+    val state: StateFlow<NarrationState> = _state.asStateFlow()
+
+    private val sessionScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+    )
+    private var mirrorJob: kotlinx.coroutines.Job? = null
+
+    /** Reader-index/title pairs for the book being read, for chapter navigation. */
+    private var chapters: List<ChapterMark> = emptyList()
+    private var utterances: List<Utterance> = emptyList()
+    private var book: Book = Book.default
+
+    /** Where a chapter starts, in reader-list terms. */
+    private data class ChapterMark(val readerIndex: Int, val title: String)
 
     private val _cast = MutableStateFlow<List<CastMember>>(emptyList())
     /** Characters discovered so far, updated as the book is scanned. */
@@ -72,7 +96,12 @@ class NarrationSession @Inject constructor(
      * Prepare a book for playback: load the engine, segment the text, detect the
      * cast, and start from [startBlockIndex]. Suspends while the engine loads.
      */
-    suspend fun start(readerText: List<ReaderText>, startBlockIndex: Int) {
+    suspend fun start(book: Book, readerText: List<ReaderText>, startBlockIndex: Int) {
+        this.book = book
+        chapters = readerText.mapIndexedNotNull { index, entry ->
+            if (entry is ReaderText.Chapter) ChapterMark(index, entry.title) else null
+        }
+
         val engineId = preferences.engineId.first()
         val engine = engines.loaded(engineId).getOrThrow()
         voices = engine.voices()
@@ -82,7 +111,8 @@ class NarrationSession @Inject constructor(
         currentSpeed = preferences.speed.first()
         val characterVoicesOn = preferences.characterVoices.first()
 
-        val utterances = buildUtterances(readerText)
+        val utterances = buildUtterances(readerText).also { this.utterances = it }
+        android.util.Log.i("SkaldNar", "readerText=${readerText.size} utterances=${utterances.size} engine=$engineId voices=${voices.size} narrator=$narratorVoiceId")
         val registry = CharacterVoiceRegistry(
             narratorVoiceId = narratorVoiceId,
             availableVoices = voices
@@ -111,6 +141,14 @@ class NarrationSession @Inject constructor(
         )
         player?.release()
         player = newPlayer
+
+        // Mirror the player's state into the session's, adding the media
+        // metadata the player has no business knowing about.
+        mirrorJob?.cancel()
+        mirrorJob = sessionScope.launch {
+            newPlayer.state.collect { playerState -> _state.value = playerState.withMetadata() }
+        }
+        android.util.Log.i("SkaldNar", "startIndex=$startIndex, starting playback")
         newPlayer.setPlaylist(utterances, startIndex)
         newPlayer.play()
     }
@@ -121,6 +159,68 @@ class NarrationSession @Inject constructor(
     fun next() = player?.next()
     fun previous() = player?.previous()
     fun seekTo(index: Int) = player?.seekTo(index)
+
+    /** Seek by time, which is what a progress bar and the media session speak. */
+    fun seekToMs(positionMs: Long) {
+        val player = player ?: return
+        player.seekTo(player.indexForPositionMs(positionMs))
+    }
+
+    /**
+     * Jump a whole chapter rather than a sentence.
+     *
+     * This is what the notification's and the full player's skip buttons do —
+     * skipping one sentence from a lock screen is not a useful gesture. The
+     * reader's mini bar keeps sentence-level next/previous, where it is.
+     */
+    fun nextChapter() {
+        val current = currentChapterIndex()
+        val target = chapters.getOrNull(current + 1) ?: return
+        seekToReaderIndex(target.readerIndex)
+    }
+
+    /**
+     * Back to the start of this chapter, or to the previous one when already
+     * near the top — the same behaviour as a music player's previous-track.
+     */
+    fun previousChapter() {
+        val current = currentChapterIndex()
+        val currentMark = chapters.getOrNull(current)
+        val currentStartUtterance = currentMark?.let { mark ->
+            utterances.indexOfFirst { it.blockIndex >= mark.readerIndex }
+        } ?: 0
+
+        val atChapterStart = _state.value.index - currentStartUtterance < RESTART_WINDOW
+        val target = if (atChapterStart) chapters.getOrNull(current - 1) else currentMark
+        seekToReaderIndex((target ?: return).readerIndex)
+    }
+
+    private fun seekToReaderIndex(readerIndex: Int) {
+        val target = utterances.indexOfFirst { it.blockIndex >= readerIndex }
+        if (target >= 0) player?.seekTo(target)
+    }
+
+    private fun currentChapterIndex(): Int {
+        val blockIndex = utterances.getOrNull(_state.value.index)?.blockIndex ?: return -1
+        return chapters.indexOfLast { it.readerIndex <= blockIndex }
+    }
+
+    /** Attach book, chapter and artwork to a player-level state snapshot. */
+    private fun NarrationState.withMetadata(): NarrationState {
+        val chapterIndex = utterances.getOrNull(index)?.blockIndex?.let { blockIndex ->
+            chapters.indexOfLast { it.readerIndex <= blockIndex }
+        } ?: -1
+
+        return copy(
+            bookId = book.id,
+            bookTitle = book.title,
+            author = book.author.getAsString().orEmpty(),
+            chapterTitle = chapters.getOrNull(chapterIndex)?.title.orEmpty(),
+            chapterIndex = chapterIndex,
+            chapterCount = chapters.size,
+            coverUri = book.coverImage
+        )
+    }
 
     fun setSpeed(speed: Float) {
         currentSpeed = speed
@@ -136,14 +236,19 @@ class NarrationSession @Inject constructor(
 
     fun stop() {
         player?.stop()
+        // The mirror would otherwise leave the last playing snapshot on screen.
+        mirrorJob?.cancel()
+        _state.value = NarrationState()
     }
 
     fun release() {
         scanJob?.cancel()
+        mirrorJob?.cancel()
         player?.release()
         player = null
         registry = null
         _cast.value = emptyList()
+        _state.value = NarrationState()
     }
 
     /**
@@ -223,3 +328,6 @@ class NarrationSession @Inject constructor(
         }
     }
 }
+
+/** How close to a chapter's start "previous" means the one before it. */
+private const val RESTART_WINDOW = 8

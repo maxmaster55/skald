@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.DisplaySettings
 import androidx.compose.material.icons.outlined.Explore
@@ -32,6 +33,7 @@ fun SettingsLayout(
     navigateToAppearanceSettings: () -> Unit,
     navigateToReaderSettings: () -> Unit,
     navigateToVoiceSettings: () -> Unit,
+    navigateToAiSettings: () -> Unit,
     navigateToLibrarySettings: () -> Unit,
     navigateToBrowseSettings: () -> Unit
 ) {
@@ -89,6 +91,17 @@ fun SettingsLayout(
         item {
             SettingsLayoutItem(
                 index = 4,
+                icon = Icons.Outlined.AutoAwesome,
+                title = stringResource(id = R.string.ai_settings),
+                description = stringResource(id = R.string.ai_settings_desc)
+            ) {
+                navigateToAiSettings()
+            }
+        }
+
+        item {
+            SettingsLayoutItem(
+                index = 5,
                 icon = Icons.Outlined.CollectionsBookmark,
                 title = stringResource(id = R.string.library_settings),
                 description = stringResource(id = R.string.library_settings_desc)
@@ -99,7 +112,7 @@ fun SettingsLayout(
 
         item {
             SettingsLayoutItem(
-                index = 5,
+                index = 6,
                 icon = Icons.Outlined.Explore,
                 title = stringResource(id = R.string.browse_settings),
                 description = stringResource(id = R.string.browse_settings_desc)

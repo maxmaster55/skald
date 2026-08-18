@@ -95,6 +95,9 @@ class VoiceSettingsModel @Inject constructor(
     /** Progress of any running download, mirrored from the foreground service. */
     val download = TtsDownloadService.state
 
+    /** Progress of the deep-scan model download. */
+    val deepScanDownload = TtsDownloadService.deepScanState
+
     fun selectEngine(id: TtsEngineId) = viewModelScope.launch {
         preferences.setEngine(id)
         loadVoices(id)

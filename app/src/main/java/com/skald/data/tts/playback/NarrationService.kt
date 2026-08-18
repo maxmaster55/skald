@@ -15,7 +15,10 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.IBinder
+import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
@@ -55,6 +58,11 @@ class NarrationService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private var sleepTimerJob: Job? = null
 
+    private var artwork: Bitmap? = null
+    private var artworkUri: android.net.Uri? = null
+    private var lastMetadataBookId: Int = -1
+    private var lastMetadataChapter: Int = Int.MIN_VALUE
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -64,8 +72,11 @@ class NarrationService : Service() {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() { session.play() }
                 override fun onPause() { session.pause() }
-                override fun onSkipToNext() { session.next() }
-                override fun onSkipToPrevious() { session.previous() }
+                // Skip means a chapter here, not a sentence: a lock-screen
+                // press should move somewhere the listener can recognise.
+                override fun onSkipToNext() { session.nextChapter() }
+                override fun onSkipToPrevious() { session.previousChapter() }
+                override fun onSeekTo(pos: Long) { session.seekToMs(pos) }
                 override fun onStop() { stopPlayback() }
                 override fun onMediaButtonEvent(intent: Intent): Boolean {
                     val key = IntentCompatKeyEvent(intent)
@@ -84,6 +95,7 @@ class NarrationService : Service() {
         // Reflect playback state into the notification as it changes.
         scope.launch {
             session.state.collectLatest { state ->
+                updateMetadata(state)
                 updateMediaSession(state)
                 val notification = buildNotification(state)
                 when (state.status) {
@@ -92,17 +104,27 @@ class NarrationService : Service() {
                     NarrationStatus.PAUSED ->
                         NotificationManagerCompat.from(this@NarrationService)
                             .notifySafely(notification)
-                    NarrationStatus.IDLE, NarrationStatus.ENDED -> stopPlayback()
+                    // IDLE is also the state before the first sentence is ready,
+                    // so it must not tear the service down — only a finished book
+                    // (ENDED) or an explicit stop does that.
+                    NarrationStatus.ENDED -> stopPlayback()
+                    NarrationStatus.IDLE -> Unit
                 }
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Must go foreground synchronously: startForegroundService() gives us a
+        // few seconds to call startForeground(), and the engine load that leads
+        // to a PLAYING state is far slower than that. Post an initial
+        // notification now and let the state observer refine it.
+        startForegroundCompat(buildNotification(session.state.value))
+
         when (intent?.action) {
             ACTION_TOGGLE -> session.togglePlayPause()
-            ACTION_NEXT -> session.next()
-            ACTION_PREVIOUS -> session.previous()
+            ACTION_NEXT -> session.nextChapter()
+            ACTION_PREVIOUS -> session.previousChapter()
             ACTION_STOP -> stopPlayback()
             ACTION_SLEEP -> startSleepTimer(intent.getIntExtra(EXTRA_SLEEP_MINUTES, 0))
             else -> MediaButtonReceiver.handleIntent(mediaSession, intent)
@@ -112,6 +134,8 @@ class NarrationService : Service() {
 
     override fun onDestroy() {
         sleepTimerJob?.cancel()
+        artwork = null
+        artworkUri = null
         mediaSession.release()
         scope.cancel()
         super.onDestroy()
@@ -156,16 +180,96 @@ class NarrationService : Service() {
         mediaSession.setPlaybackState(
             PlaybackStateCompat.Builder()
                 .setActions(
-                    PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                    PlaybackStateCompat.ACTION_PLAY or
+                        PlaybackStateCompat.ACTION_PAUSE or
+                        PlaybackStateCompat.ACTION_PLAY_PAUSE or
                         PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
                         PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+                        PlaybackStateCompat.ACTION_SEEK_TO or
                         PlaybackStateCompat.ACTION_STOP
                 )
-                .setState(playbackState, state.index.toLong(), state.speedForState())
+                // Position in milliseconds and the real playback speed. This
+                // previously reported the *sentence index* as a millisecond
+                // position and a hardcoded 1.0 speed, which is why system UIs
+                // showed a scrubber pinned near zero that never moved.
+                .setState(playbackState, state.positionMs, state.playbackSpeed())
                 .build()
         )
     }
 
+    /**
+     * What the lock screen, Bluetooth head unit and Wear tile read.
+     *
+     * No metadata was published at all before, so those surfaces had nothing but
+     * a generic icon to show. Title is the chapter and artist is the book, which
+     * is the mapping that makes an audiobook look right in a UI designed for
+     * songs and albums.
+     */
+    private fun updateMetadata(state: NarrationState) {
+        if (!state.isActive) return
+        if (state.bookId == lastMetadataBookId && state.chapterIndex == lastMetadataChapter) {
+            return
+        }
+        lastMetadataBookId = state.bookId
+        lastMetadataChapter = state.chapterIndex
+
+        val artwork = loadArtwork(state)
+        mediaSession.setMetadata(
+            MediaMetadataCompat.Builder()
+                .putString(
+                    MediaMetadataCompat.METADATA_KEY_TITLE,
+                    state.chapterTitle.ifBlank { state.bookTitle }
+                )
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, state.author)
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, state.bookTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, state.bookTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, state.chapterTitle)
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, state.durationMs)
+                .apply {
+                    artwork?.let {
+                        putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
+                        putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it)
+                    }
+                }
+                .build()
+        )
+    }
+
+    /**
+     * The book's cover, downscaled.
+     *
+     * Cached per book because it is decoded on every metadata refresh otherwise,
+     * and a full-resolution cover is several megabytes that the notification then
+     * has to marshal across a binder on every update.
+     */
+    private fun loadArtwork(state: NarrationState): Bitmap? {
+        val uri = state.coverUri ?: return null
+        if (uri == artworkUri) return artwork
+
+        val decoded = runCatching {
+            contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(
+                    input,
+                    null,
+                    BitmapFactory.Options().apply { inSampleSize = ARTWORK_SAMPLE_SIZE }
+                )
+            }
+        }.getOrNull()
+
+        artworkUri = uri
+        artwork = decoded
+        return decoded
+    }
+
+    /**
+     * A standard media notification: book, chapter, cover, transport.
+     *
+     * What it deliberately does *not* show is the sentence currently being
+     * synthesized. That was the old content line, and it made the shade flicker
+     * with a new string every couple of seconds while telling the user nothing
+     * they could act on. Title/subtitle here match the media session's metadata
+     * so the notification and the lock screen say the same thing.
+     */
     private fun buildNotification(state: NarrationState): Notification {
         val playing = state.status == NarrationStatus.PLAYING
         val contentIntent = packageManager.getLaunchIntentForPackage(packageName)?.let {
@@ -173,30 +277,37 @@ class NarrationService : Service() {
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.tts_playing))
-            .setContentText(state.text.take(80))
+            .setContentTitle(state.bookTitle.ifBlank { getString(R.string.tts_playing) })
+            .setContentText(state.chapterTitle.ifBlank { state.author })
+            .setSubText(state.author.takeIf { it.isNotBlank() && state.chapterTitle.isNotBlank() })
+            .setLargeIcon(artwork)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(contentIntent)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .addAction(
-                android.R.drawable.ic_media_previous,
+                R.drawable.ic_skip_previous,
                 getString(R.string.tts_previous),
                 action(ACTION_PREVIOUS)
             )
             .addAction(
-                if (playing) android.R.drawable.ic_media_pause
-                else android.R.drawable.ic_media_play,
+                if (playing) R.drawable.ic_pause else R.drawable.ic_play,
                 getString(if (playing) R.string.tts_pause else R.string.tts_play),
                 action(ACTION_TOGGLE)
             )
             .addAction(
-                android.R.drawable.ic_media_next,
+                R.drawable.ic_skip_next,
                 getString(R.string.tts_next),
                 action(ACTION_NEXT)
             )
             .setStyle(
                 androidx.media.app.NotificationCompat.MediaStyle()
+                    // Handing the session token to MediaStyle is what lets the
+                    // platform draw the seek bar from the session's position and
+                    // duration, rather than us drawing a second one.
                     .setMediaSession(mediaSession.sessionToken)
                     .setShowActionsInCompactView(0, 1, 2)
                     .setShowCancelButton(true)
@@ -228,8 +339,12 @@ class NarrationService : Service() {
         runCatching { notify(NOTIFICATION_ID, notification) }
     }
 
-    private fun NarrationState.speedForState(): Float =
-        if (status == NarrationStatus.PLAYING) 1f else 0f
+    /**
+     * A stopped transport reports 0, which is how system UIs know not to advance
+     * the scrubber on their own between our updates.
+     */
+    private fun NarrationState.playbackSpeed(): Float =
+        if (status == NarrationStatus.PLAYING) speed else 0f
 
     @Suppress("DEPRECATION")
     private fun IntentCompatKeyEvent(intent: Intent): KeyEvent? =
@@ -245,5 +360,8 @@ class NarrationService : Service() {
         const val ACTION_STOP = "com.skald.action.STOP_PLAYBACK"
         const val ACTION_SLEEP = "com.skald.action.SLEEP"
         const val EXTRA_SLEEP_MINUTES = "sleep_minutes"
+
+        /** Covers are display-sized here, not print-sized. */
+        private const val ARTWORK_SAMPLE_SIZE = 2
     }
 }

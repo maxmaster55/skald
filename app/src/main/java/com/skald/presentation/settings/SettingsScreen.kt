@@ -43,6 +43,9 @@ object SettingsScreen : Screen, Parcelable {
             navigateToVoiceSettings = {
                 navigator.push(VoiceSettingsScreen)
             },
+            navigateToAiSettings = {
+                navigator.push(AiSettingsScreen)
+            },
             navigateToLibrarySettings = {
                 navigator.push(LibrarySettingsScreen)
             },

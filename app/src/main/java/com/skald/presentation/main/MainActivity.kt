@@ -24,6 +24,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.collections.immutable.persistentListOf
 import com.skald.R
 import com.skald.data.settings.SettingsManager
+import com.skald.domain.repository.AnalysisRepository
 import com.skald.presentation.browse.BrowseModel
 import com.skald.presentation.browse.BrowseScreen
 import com.skald.presentation.history.HistoryModel
@@ -53,6 +54,10 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var settings: SettingsManager
+
+    @Inject
+    lateinit var analysisRepository: AnalysisRepository
+
     private val settingsModel: SettingsModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +75,10 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+
+        // Anything the pipeline was part-way through when the process last died
+        // gets picked up here, from the stage it reached rather than the start.
+        analysisRepository.resumeUnfinished()
 
         // Edge to edge
         enableEdgeToEdge()

@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import com.skald.data.tts.playback.CastMember
 import com.skald.data.tts.playback.NarrationController
 import com.skald.data.tts.playback.NarrationState
+import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
@@ -25,7 +26,8 @@ class NarrationBarModel @Inject constructor(
     val state: StateFlow<NarrationState> = controller.state
     val cast: StateFlow<List<CastMember>> = controller.cast
 
-    fun listen(text: List<ReaderText>, startIndex: Int) = controller.listen(text, startIndex)
+    fun listen(book: Book, text: List<ReaderText>, startIndex: Int) =
+        controller.listen(book, text, startIndex)
     fun togglePlayPause() = controller.togglePlayPause()
     fun next() = controller.next()
     fun previous() = controller.previous()

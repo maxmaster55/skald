@@ -23,6 +23,7 @@ import com.skald.ui.common.helpers.LocalActivity
 import com.skald.ui.common.helpers.launchActivity
 import com.skald.ui.common.helpers.setBrightness
 import com.skald.ui.common.helpers.showToast
+import com.skald.presentation.novel_search.NovelSearchScreen
 import com.skald.ui.navigator.LocalNavigator
 
 @Composable
@@ -167,6 +168,15 @@ fun ReaderEffects(
 
                     activity.getString(R.string.error_no_dictionary)
                         .showToast(context = activity, longToast = false)
+                }
+
+                is ReaderEffect.OnNavigateToNovelSearch -> {
+                    navigator.push(
+                        NovelSearchScreen(
+                            bookId = book.id,
+                            initialQuery = effect.query
+                        )
+                    )
                 }
 
                 is ReaderEffect.OnNavigateBack -> {

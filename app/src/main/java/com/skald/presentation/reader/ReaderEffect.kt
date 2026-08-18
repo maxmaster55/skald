@@ -33,6 +33,8 @@ sealed class ReaderEffect {
         val textToDefine: String
     ) : ReaderEffect()
 
+    data class OnNavigateToNovelSearch(val query: String) : ReaderEffect()
+
     data object OnNavigateBack : ReaderEffect()
 
     data class OnNavigateToBookInfo(

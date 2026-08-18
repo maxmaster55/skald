@@ -15,10 +15,19 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.skald.data.local.dto.AnalysisStageEntity
+import com.skald.data.local.dto.BookAnalysisEntity
 import com.skald.data.local.dto.BookEntity
 import com.skald.data.local.dto.CategoryEntity
+import com.skald.data.local.dto.ChapterEntity
+import com.skald.data.local.dto.ChunkEntity
 import com.skald.data.local.dto.ColorPresetEntity
+import com.skald.data.local.dto.EmbeddingEntity
+import com.skald.data.local.dto.EntityMentionEntity
+import com.skald.data.local.dto.EntityRelationshipEntity
+import com.skald.data.local.dto.HighlightEntity
 import com.skald.data.local.dto.HistoryEntity
+import com.skald.data.local.dto.NovelEntityEntity
 import java.io.File
 
 @Database(
@@ -26,9 +35,21 @@ import java.io.File
         BookEntity::class,
         HistoryEntity::class,
         ColorPresetEntity::class,
-        CategoryEntity::class
+        CategoryEntity::class,
+
+        // Novel analysis: chapters, pipeline state, retrieval index and the
+        // user's own highlights. All additive — nothing above changed shape.
+        BookAnalysisEntity::class,
+        AnalysisStageEntity::class,
+        ChapterEntity::class,
+        ChunkEntity::class,
+        EmbeddingEntity::class,
+        NovelEntityEntity::class,
+        EntityMentionEntity::class,
+        EntityRelationshipEntity::class,
+        HighlightEntity::class
     ],
-    version = 16,
+    version = 17,
     autoMigrations = [
         AutoMigration(1, 2),
         AutoMigration(2, 3),
@@ -45,6 +66,7 @@ import java.io.File
         AutoMigration(13, 14),
         AutoMigration(14, 15),
         AutoMigration(15, 16, spec = DatabaseHelper.AUTO_MIGRATION_15_16::class),
+        AutoMigration(16, 17),
     ],
     exportSchema = true
 )
@@ -53,6 +75,11 @@ abstract class BookDatabase : RoomDatabase() {
     abstract val historyDao: HistoryDao
     abstract val colorPresetDao: ColorPresetDao
     abstract val categoryDao: CategoryDao
+
+    abstract val analysisDao: AnalysisDao
+    abstract val chunkDao: ChunkDao
+    abstract val novelEntityDao: NovelEntityDao
+    abstract val highlightDao: HighlightDao
 }
 
 @Suppress("ClassName")

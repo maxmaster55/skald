@@ -63,9 +63,9 @@ class BookRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun addBook(book: Book): Result<Unit> = runCatching {
+    override suspend fun addBook(book: Book): Result<Int> = runCatching {
         withContext(Dispatchers.IO) {
-            database.bookDao.insertBook(bookMapper.toBookEntity(book))
+            database.bookDao.insertBook(bookMapper.toBookEntity(book)).toInt()
         }
     }
 

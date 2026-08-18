@@ -38,6 +38,13 @@ private const val MENU_ITEM_WEB = 2
 private const val MENU_ITEM_TRANSLATE = 3
 private const val MENU_ITEM_DICTIONARY = 4
 
+// Skald's additions. They sit after the reader's original items so muscle memory
+// for translate/share is undisturbed.
+private const val MENU_ITEM_HIGHLIGHT = 5
+private const val MENU_ITEM_ASK_AI = 6
+private const val MENU_ITEM_SEARCH_NOVEL = 7
+private const val MENU_ITEM_SAVE_QUOTE = 8
+
 /**
  * Text ActionMode callback.
  * Used in pair with [SelectionToolbar]. Follow [TextToolbar] for more info.
@@ -49,7 +56,11 @@ private class TextActionModeCallback(
     var onShareRequested: (() -> Unit)? = null,
     var onWebSearchRequested: (() -> Unit)? = null,
     var onTranslateRequested: (() -> Unit)? = null,
-    var onDictionaryRequested: (() -> Unit)? = null
+    var onDictionaryRequested: (() -> Unit)? = null,
+    var onHighlightRequested: (() -> Unit)? = null,
+    var onAskAiRequested: (() -> Unit)? = null,
+    var onSearchNovelRequested: (() -> Unit)? = null,
+    var onSaveQuoteRequested: (() -> Unit)? = null
 ) : ActionMode.Callback {
     override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {
         requireNotNull(menu)
@@ -80,6 +91,26 @@ private class TextActionModeCallback(
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         }
 
+        onHighlightRequested?.let {
+            menu.add(0, MENU_ITEM_HIGHLIGHT, 5, context.getString(R.string.selection_highlight))
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        }
+
+        onAskAiRequested?.let {
+            menu.add(0, MENU_ITEM_ASK_AI, 6, context.getString(R.string.selection_ask_ai))
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        }
+
+        onSearchNovelRequested?.let {
+            menu.add(0, MENU_ITEM_SEARCH_NOVEL, 7, context.getString(R.string.selection_search))
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        }
+
+        onSaveQuoteRequested?.let {
+            menu.add(0, MENU_ITEM_SAVE_QUOTE, 8, context.getString(R.string.selection_save_quote))
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        }
+
         return true
     }
 
@@ -94,6 +125,10 @@ private class TextActionModeCallback(
             MENU_ITEM_WEB -> onWebSearchRequested?.invoke()
             MENU_ITEM_TRANSLATE -> onTranslateRequested?.invoke()
             MENU_ITEM_DICTIONARY -> onDictionaryRequested?.invoke()
+            MENU_ITEM_HIGHLIGHT -> onHighlightRequested?.invoke()
+            MENU_ITEM_ASK_AI -> onAskAiRequested?.invoke()
+            MENU_ITEM_SEARCH_NOVEL -> onSearchNovelRequested?.invoke()
+            MENU_ITEM_SAVE_QUOTE -> onSaveQuoteRequested?.invoke()
             else -> return false
         }
         mode?.finish()
@@ -147,7 +182,11 @@ private class SelectionToolbar(
     private val onShareRequest: ((String) -> Unit)?,
     private val onWebSearchRequest: ((String) -> Unit)?,
     private val onTranslateRequest: ((String) -> Unit)?,
-    private val onDictionaryRequest: ((String) -> Unit)?
+    private val onDictionaryRequest: ((String) -> Unit)?,
+    private val onHighlightRequest: ((String) -> Unit)?,
+    private val onAskAiRequest: ((String) -> Unit)?,
+    private val onSearchNovelRequest: ((String) -> Unit)?,
+    private val onSaveQuoteRequest: ((String) -> Unit)?
 ) : TextToolbar {
     private var actionMode: ActionMode? = null
     private val callback = TextActionModeCallback(context = context)
@@ -230,6 +269,15 @@ private class SelectionToolbar(
             }
         }
 
+        // Compose does not expose the selected text, so every action reads it the
+        // way the existing ones do: copy, read the clipboard, put the user's
+        // clipboard back. Ugly, but it is the reader's established mechanism and
+        // duplicating the selection machinery to avoid it would be worse.
+        callback.onHighlightRequested = withSelectedText(onCopyRequested, onHighlightRequest)
+        callback.onAskAiRequested = withSelectedText(onCopyRequested, onAskAiRequest)
+        callback.onSearchNovelRequested = withSelectedText(onCopyRequested, onSearchNovelRequest)
+        callback.onSaveQuoteRequested = withSelectedText(onCopyRequested, onSaveQuoteRequest)
+
         if (actionMode == null) {
             status = TextToolbarStatus.Shown
             actionMode = view.startActionMode(
@@ -245,6 +293,31 @@ private class SelectionToolbar(
         status = TextToolbarStatus.Hidden
         actionMode?.finish()
         actionMode = null
+    }
+
+    /**
+     * Builds a menu action that receives the current selection, or null when no
+     * handler was supplied — a null callback is what keeps the item out of the
+     * menu entirely.
+     */
+    private fun withSelectedText(
+        onCopyRequested: (() -> Unit)?,
+        handler: ((String) -> Unit)?
+    ): (() -> Unit)? {
+        handler ?: return null
+        return {
+            val previousClipboard = clipboardManager.primaryClip
+            onCopyRequested?.invoke()
+            val selected = clipboardManager.text
+
+            handler(selected.toString())
+
+            if (previousClipboard != null) {
+                clipboardManager.setPrimaryClip(previousClipboard)
+            } else {
+                clipboardManager.setPrimaryClip(ClipData.newPlainText(null, " "))
+            }
+        }
     }
 }
 
@@ -263,6 +336,10 @@ fun SelectionContainer(
     onWebSearchRequested: ((String) -> Unit),
     onTranslateRequested: ((String) -> Unit),
     onDictionaryRequested: ((String) -> Unit),
+    onHighlightRequested: ((String) -> Unit)? = null,
+    onAskAiRequested: ((String) -> Unit)? = null,
+    onSearchNovelRequested: ((String) -> Unit)? = null,
+    onSaveQuoteRequested: ((String) -> Unit)? = null,
     content: @Composable (toolbarHidden: Boolean) -> Unit
 ) {
     val view = LocalView.current
@@ -287,7 +364,11 @@ fun SelectionContainer(
             },
             onDictionaryRequest = {
                 onDictionaryRequested(it)
-            }
+            },
+            onHighlightRequest = onHighlightRequested,
+            onAskAiRequest = onAskAiRequested,
+            onSearchNovelRequest = onSearchNovelRequested,
+            onSaveQuoteRequest = onSaveQuoteRequested
         )
     }
     val isToolbarHidden = remember(selectionToolbar.status) {

@@ -16,10 +16,11 @@ import com.skald.data.local.dto.BookEntity
 
 @Dao
 interface BookDao {
+    /** Returns the new row id, which for this table is the book's id. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBook(
         book: BookEntity
-    )
+    ): Long
 
     @Query(
         """

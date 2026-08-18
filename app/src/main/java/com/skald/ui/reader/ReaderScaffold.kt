@@ -100,6 +100,7 @@ fun ReaderScaffold(
     letterSpacing: TextUnit,
     paragraphIndentation: TextUnit,
     doubleClickTranslation: Boolean,
+    highlights: List<com.skald.domain.model.analysis.Highlight>,
     switchColorPreset: (SettingsEvent.OnSwitchColorPreset) -> Unit,
     menuVisibility: (ReaderEvent.OnMenuVisibility) -> Unit,
     leave: (ReaderEvent.OnLeave) -> Unit,
@@ -110,6 +111,10 @@ fun ReaderScaffold(
     openWebBrowser: (ReaderEvent.OnOpenWebBrowser) -> Unit,
     openTranslator: (ReaderEvent.OnOpenTranslator) -> Unit,
     openDictionary: (ReaderEvent.OnOpenDictionary) -> Unit,
+    highlightSelection: (ReaderEvent.OnHighlightSelection) -> Unit,
+    askAiAboutSelection: (ReaderEvent.OnAskAiAboutSelection) -> Unit,
+    searchSelection: (ReaderEvent.OnSearchSelection) -> Unit,
+    showHighlight: (ReaderEvent.OnShowHighlight) -> Unit,
     showSettingsBottomSheet: (ReaderEvent.OnShowSettingsBottomSheet) -> Unit,
     showChaptersDrawer: (ReaderEvent.OnShowChaptersDrawer) -> Unit,
     navigateToBookInfo: (ReaderEvent.OnNavigateToBookInfo) -> Unit,
@@ -151,7 +156,7 @@ fun ReaderScaffold(
             ) {
                 androidx.compose.foundation.layout.Column {
                     // Skald's mini player sits just above the reader's own bar.
-                    ReaderNarrationBar(text = text, listState = listState)
+                    ReaderNarrationBar(book = book, text = text, listState = listState)
                     ReaderBottomBar(
                         book = book,
                         progress = progress,
@@ -209,11 +214,16 @@ fun ReaderScaffold(
             doubleClickTranslation = doubleClickTranslation,
             isLoading = isLoading,
             showMenu = showMenu,
+            highlights = highlights,
             menuVisibility = menuVisibility,
             openShareApp = openShareApp,
             openWebBrowser = openWebBrowser,
             openTranslator = openTranslator,
-            openDictionary = openDictionary
+            openDictionary = openDictionary,
+            highlightSelection = highlightSelection,
+            askAiAboutSelection = askAiAboutSelection,
+            searchSelection = searchSelection,
+            showHighlight = showHighlight
         )
 
         ReaderPerceptionExpander(

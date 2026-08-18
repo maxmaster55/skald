@@ -1,0 +1,174 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.data.search
+
+import com.skald.data.llm.OnDeviceLlm
+import com.skald.data.local.room.BookDatabase
+import com.skald.domain.model.analysis.RagAnswer
+import com.skald.domain.model.analysis.SearchResult
+import com.skald.domain.model.analysis.SearchResultType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Answers questions about a novel from the novel itself.
+ *
+ * The retrieval is [NovelSearchEngine]'s, unchanged — the passages behind an
+ * answer are exactly the passages the user would have got by searching, which is
+ * what makes the "Sources" list worth showing and worth tapping.
+ *
+ * The model never sees the book. It sees a handful of retrieved passages, the
+ * relevant character records and the chapter they came from, and is told in the
+ * prompt to say when the answer is not there. That constraint is the entire
+ * point: an 0.5B model asked about a novel it has not read will confabulate a
+ * plausible plot, and a reader cannot tell the difference. Grounding it in
+ * retrieved text and giving it a way to decline is what keeps the feature from
+ * being actively misleading.
+ */
+@Singleton
+class NovelRagService @Inject constructor(
+    private val database: BookDatabase,
+    private val searchEngine: NovelSearchEngine,
+    private val llm: OnDeviceLlm
+) {
+
+    fun isAvailable(): Boolean = llm.isAvailable()
+
+    suspend fun ask(
+        bookId: Int,
+        bookTitle: String,
+        question: String
+    ): RagAnswer = withContext(Dispatchers.Default) {
+        val passages = searchEngine.rankedChunks(bookId, question, MAX_PASSAGES)
+
+        if (passages.isEmpty()) {
+            return@withContext RagAnswer(
+                question = question,
+                answer = NOT_FOUND,
+                answered = false
+            )
+        }
+
+        val chapters = database.analysisDao.getChapters(bookId).associateBy { it.index }
+        val sources = passages.map { scored ->
+            SearchResult(
+                type = SearchResultType.PASSAGE,
+                title = chapters[scored.chunk.chapterIndex]?.title?.ifBlank { null }
+                    ?: "Chapter ${scored.chunk.chapterIndex + 1}",
+                snippet = scored.chunk.text,
+                chapterIndex = scored.chunk.chapterIndex,
+                chapterTitle = chapters[scored.chunk.chapterIndex]?.title.orEmpty(),
+                readerIndex = scored.chunk.readerIndex,
+                startOffset = scored.chunk.startOffset,
+                endOffset = scored.chunk.endOffset,
+                score = scored.score,
+                semantic = scored.semantic,
+                chunkId = scored.chunk.id
+            )
+        }
+
+        if (!llm.isAvailable()) {
+            // Without the model the honest thing is to hand back the passages and
+            // say so, rather than pretend a summary is unavailable entirely.
+            return@withContext RagAnswer(
+                question = question,
+                answer = NO_MODEL,
+                sources = sources,
+                answered = false
+            )
+        }
+
+        val mentionedCharacters = charactersIn(bookId, passages.map { it.chunk.id })
+        val prompt = llm.chatPrompt(
+            system = SYSTEM_PROMPT,
+            user = buildContext(bookTitle, question, sources, mentionedCharacters)
+        )
+
+        val response = llm.generate(prompt).getOrNull()?.trim()
+        val answer = response?.takeIf { it.isNotBlank() } ?: NOT_FOUND
+
+        RagAnswer(
+            question = question,
+            answer = answer,
+            sources = sources,
+            answered = !answer.contains(NOT_IN_TEXT_MARKER, ignoreCase = true)
+        )
+    }
+
+    private suspend fun charactersIn(bookId: Int, chunkIds: List<Long>): List<String> {
+        if (chunkIds.isEmpty()) return emptyList()
+        val mentions = database.novelEntityDao.getMentionsForChunks(bookId, chunkIds)
+        if (mentions.isEmpty()) return emptyList()
+        val entities = database.novelEntityDao.getEntities(bookId).associateBy { it.id }
+        return mentions
+            .mapNotNull { entities[it.entityId] }
+            .distinctBy { it.id }
+            .sortedByDescending { it.mentionCount }
+            .take(MAX_CHARACTERS)
+            .map { entity ->
+                val gender = entity.gender?.lowercase()?.takeIf { it != "unknown" }
+                if (gender != null) "${entity.name} ($gender)" else entity.name
+            }
+    }
+
+    /**
+     * Passages are numbered so the model can cite them, and truncated so the
+     * whole context stays inside a small model's window — an over-long prompt is
+     * silently cut at the end, which would drop the very passage ranked first.
+     */
+    private fun buildContext(
+        bookTitle: String,
+        question: String,
+        sources: List<SearchResult>,
+        characters: List<String>
+    ): String = buildString {
+        append("Novel: ").append(bookTitle).append("\n\n")
+
+        if (characters.isNotEmpty()) {
+            append("Characters appearing in these passages: ")
+            append(characters.joinToString(", "))
+            append("\n\n")
+        }
+
+        append("Passages from the novel:\n")
+        sources.forEachIndexed { index, source ->
+            append("[").append(index + 1).append("] ")
+            append(source.chapterTitle.ifBlank { "Chapter ${source.chapterIndex + 1}" })
+            append(": ")
+            append(source.snippet.take(MAX_PASSAGE_CHARS).replace('\n', ' '))
+            append("\n\n")
+        }
+
+        append("Question: ").append(question).append('\n')
+        append(
+            "Answer using only the passages above. If they do not contain the answer, " +
+                "reply exactly \"$NOT_IN_TEXT_MARKER\"."
+        )
+    }
+
+    private companion object {
+        const val MAX_PASSAGES = 5
+        const val MAX_PASSAGE_CHARS = 700
+        const val MAX_CHARACTERS = 8
+
+        const val NOT_IN_TEXT_MARKER = "Not in the retrieved text"
+
+        val SYSTEM_PROMPT =
+            "You answer questions about a novel using only the passages you are given. " +
+                "Never use outside knowledge and never invent events, names or details. " +
+                "Be concise."
+
+        const val NOT_FOUND =
+            "I could not find anything in this novel that answers that."
+        const val NO_MODEL =
+            "The on-device AI model is not installed, so I cannot summarise. " +
+                "The most relevant passages are below."
+    }
+}

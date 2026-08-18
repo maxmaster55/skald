@@ -1,0 +1,77 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.domain.analysis
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.sqrt
+
+/**
+ * Turns text into a vector. The one thing the search stack knows about models.
+ *
+ * Everything downstream — the chunk index, the similarity search, the RAG
+ * retriever — works in float arrays and never learns which engine produced them.
+ * Swapping the on-device model, or adding a better one later, is implementing
+ * this interface and changing what [id] returns; the stored vectors of the old
+ * engine keep their own [id] and are simply ignored rather than corrupting
+ * results, and re-indexing happens on its own in the background.
+ */
+interface EmbeddingEngine {
+
+    /**
+     * Identifies the model *and its version*. Stored beside every vector, so a
+     * change here invalidates exactly the affected rows and nothing else.
+     */
+    val id: String
+
+    val dimension: Int
+
+    /** Whether a model download is required before this engine can run. */
+    val requiresModel: Boolean get() = false
+
+    suspend fun isReady(): Boolean
+
+    suspend fun embed(text: String): FloatArray
+
+    /** Batched by default only for convenience; engines may override to batch properly. */
+    suspend fun embedAll(texts: List<String>): List<FloatArray> = texts.map { embed(it) }
+
+    fun close() = Unit
+}
+
+/** Vector arithmetic and the on-disk representation, in one place. */
+object Vectors {
+
+    /** Cosine similarity. Both sides are stored normalised, so this is a dot product. */
+    fun cosine(a: FloatArray, b: FloatArray): Float {
+        if (a.size != b.size) return 0f
+        var dot = 0f
+        for (i in a.indices) dot += a[i] * b[i]
+        return dot
+    }
+
+    fun normalise(v: FloatArray): FloatArray {
+        var sum = 0f
+        for (x in v) sum += x * x
+        val norm = sqrt(sum)
+        if (norm == 0f) return v
+        for (i in v.indices) v[i] = v[i] / norm
+        return v
+    }
+
+    fun toBytes(v: FloatArray): ByteArray {
+        val buffer = ByteBuffer.allocate(v.size * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        v.forEach { buffer.putFloat(it) }
+        return buffer.array()
+    }
+
+    fun fromBytes(bytes: ByteArray): FloatArray {
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(bytes.size / Float.SIZE_BYTES) { buffer.getFloat() }
+    }
+}

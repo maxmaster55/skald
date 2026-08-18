@@ -11,6 +11,7 @@ import androidx.compose.runtime.Immutable
 import com.skald.core.BottomSheet
 import com.skald.core.Drawer
 import com.skald.core.ui.UIText
+import com.skald.domain.model.analysis.Highlight
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.model.reader.ReaderText.Chapter
@@ -22,6 +23,9 @@ data class ReaderState(
     val text: List<ReaderText> = emptyList(),
     val listState: LazyListState = LazyListState(),
 
+    /** One-shot open-at target from a chapter or search result; -1 restores. */
+    val startReaderIndex: Int = -1,
+
     val currentChapter: Chapter? = null,
     val currentChapterProgress: Float = 0f,
 
@@ -32,6 +36,22 @@ data class ReaderState(
     val checkpoints: List<Checkpoint> = emptyList(),
     val lockMenu: Boolean = false,
 
+    /** Persisted highlights for this book, re-applied every time it is opened. */
+    val highlights: List<Highlight> = emptyList(),
+    /** The highlight whose sheet is open, if any. */
+    val activeHighlight: Highlight? = null,
+    val askAi: AskAiState? = null,
+
     val bottomSheet: BottomSheet? = null,
     val drawer: Drawer? = null
+)
+
+/** A question about a selected passage, and the model's answer to it. */
+@Immutable
+data class AskAiState(
+    val passage: String,
+    val question: String = "",
+    val answer: String? = null,
+    val loading: Boolean = false,
+    val available: Boolean = true
 )

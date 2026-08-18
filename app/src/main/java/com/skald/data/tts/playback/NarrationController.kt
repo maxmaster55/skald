@@ -9,6 +9,7 @@ package com.skald.data.tts.playback
 
 import android.app.Application
 import android.content.Intent
+import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,12 +42,13 @@ class NarrationController @Inject constructor(
      * the foreground service first so audio survives the app being backgrounded,
      * then loads the engine and starts playback (which may take a second or two).
      */
-    fun listen(readerText: List<ReaderText>, startIndex: Int) {
+    fun listen(book: Book, readerText: List<ReaderText>, startIndex: Int) {
         application.startForegroundService(
             Intent(application, NarrationService::class.java)
         )
         scope.launch {
-            runCatching { session.start(readerText, startIndex) }
+            runCatching { session.start(book, readerText, startIndex) }
+                .onFailure { stop() }
         }
     }
 
@@ -54,6 +56,9 @@ class NarrationController @Inject constructor(
     fun next() = session.next()
     fun previous() = session.previous()
     fun seekTo(index: Int) = session.seekTo(index)
+    fun seekToMs(positionMs: Long) = session.seekToMs(positionMs)
+    fun nextChapter() = session.nextChapter()
+    fun previousChapter() = session.previousChapter()
     fun setSpeed(speed: Float) = session.setSpeed(speed)
     fun assignVoice(name: String, voiceId: Int) = session.assignVoice(name, voiceId)
 

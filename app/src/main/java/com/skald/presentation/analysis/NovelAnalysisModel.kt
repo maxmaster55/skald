@@ -1,0 +1,67 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.presentation.analysis
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.skald.domain.model.analysis.AnalysisProgress
+import com.skald.domain.repository.AnalysisRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * A view model with one job: report and control the analysis of a single book.
+ *
+ * It exists so that the book info screen — which knows nothing about the pipeline
+ * — can show progress and offer a retry without any of that logic ending up in a
+ * composable.
+ */
+@HiltViewModel
+class NovelAnalysisModel @Inject constructor(
+    private val analysisRepository: AnalysisRepository
+) : ViewModel() {
+
+    private val _progress = MutableStateFlow<AnalysisProgress?>(null)
+    val progress = _progress.asStateFlow()
+
+    /**
+     * False until the first value arrives from storage.
+     *
+     * Without it, `progress == null` is ambiguous — it means both "this book has
+     * never been analysed" and "we have not looked yet" — and the UI rendered the
+     * second as the first, flashing "Not analysed yet" over a book that was
+     * finished before the query came back.
+     */
+    private val _loaded = MutableStateFlow(false)
+    val loaded = _loaded.asStateFlow()
+
+    private var bookId: Int = -1
+
+    fun init(bookId: Int) {
+        if (this.bookId == bookId) return
+        this.bookId = bookId
+        viewModelScope.launch(Dispatchers.Default) {
+            analysisRepository.observeProgress(bookId).collectLatest {
+                _progress.value = it
+                _loaded.value = true
+            }
+        }
+    }
+
+    fun analyse(force: Boolean = false) {
+        if (bookId == -1) return
+        analysisRepository.requestAnalysis(bookId, force)
+    }
+
+    fun cancel() = analysisRepository.cancelAnalysis()
+}

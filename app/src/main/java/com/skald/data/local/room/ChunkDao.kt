@@ -1,0 +1,87 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.data.local.room
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Upsert
+import com.skald.data.local.dto.ChunkEntity
+import com.skald.data.local.dto.EmbeddingEntity
+
+@Dao
+interface ChunkDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChunks(chunks: List<ChunkEntity>): List<Long>
+
+    @Query("SELECT * FROM ChunkEntity WHERE bookId = :bookId ORDER BY `index` ASC")
+    suspend fun getChunks(bookId: Int): List<ChunkEntity>
+
+    @Query("SELECT * FROM ChunkEntity WHERE id IN (:ids)")
+    suspend fun getChunksByIds(ids: List<Long>): List<ChunkEntity>
+
+    @Query("SELECT * FROM ChunkEntity WHERE bookId = :bookId AND chapterId = :chapterId ORDER BY `index` ASC")
+    suspend fun getChunksForChapter(bookId: Int, chapterId: Long): List<ChunkEntity>
+
+    @Query("SELECT COUNT(*) FROM ChunkEntity WHERE bookId = :bookId")
+    suspend fun countChunks(bookId: Int): Int
+
+    /**
+     * Literal-match candidates. Deliberately a cheap `LIKE` sweep rather than an
+     * FTS table: a novel is a few thousand chunks, SQLite scans that in single
+     * digit milliseconds, and the real ranking happens in Kotlin where it can be
+     * fused with the vector scores.
+     */
+    @Query(
+        "SELECT * FROM ChunkEntity WHERE bookId = :bookId AND text LIKE '%' || :term || '%' " +
+            "COLLATE NOCASE LIMIT :limit"
+    )
+    suspend fun findChunksMatching(bookId: Int, term: String, limit: Int = 120): List<ChunkEntity>
+
+    @Query("DELETE FROM ChunkEntity WHERE bookId = :bookId")
+    suspend fun deleteChunks(bookId: Int)
+
+    /* ---- embeddings ---- */
+
+    @Upsert
+    suspend fun upsertEmbeddings(embeddings: List<EmbeddingEntity>)
+
+    /**
+     * Read in pages so a large book's vectors never all sit in memory at once;
+     * the search loop keeps only the running top-k.
+     */
+    @Query(
+        "SELECT * FROM EmbeddingEntity WHERE bookId = :bookId AND model = :model " +
+            "ORDER BY chunkId ASC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getEmbeddingPage(
+        bookId: Int,
+        model: String,
+        limit: Int,
+        offset: Int
+    ): List<EmbeddingEntity>
+
+    @Query("SELECT COUNT(*) FROM EmbeddingEntity WHERE bookId = :bookId AND model = :model")
+    suspend fun countEmbeddings(bookId: Int, model: String): Int
+
+    /** Chunks with no vector for this model yet — the resume point of EMBEDDING. */
+    @Query(
+        "SELECT c.* FROM ChunkEntity c LEFT JOIN EmbeddingEntity e " +
+            "ON e.chunkId = c.id AND e.model = :model " +
+            "WHERE c.bookId = :bookId AND e.chunkId IS NULL ORDER BY c.`index` ASC LIMIT :limit"
+    )
+    suspend fun getUnembeddedChunks(bookId: Int, model: String, limit: Int): List<ChunkEntity>
+
+    @Query("DELETE FROM EmbeddingEntity WHERE bookId = :bookId")
+    suspend fun deleteEmbeddings(bookId: Int)
+
+    @Query("DELETE FROM EmbeddingEntity WHERE bookId = :bookId AND model != :model")
+    suspend fun deleteStaleEmbeddings(bookId: Int, model: String)
+}

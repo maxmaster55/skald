@@ -544,4 +544,100 @@
     <string name="tts_deep_scan_download">Download AI model (~550 MB)</string>
     <string name="tts_deep_scan_ready">AI model installed</string>
     <string name="off">Off</string>
+
+    <string name="stop">Stop</string>
+    <string name="tts_open_player">Open player</string>
+
+    <string name="tts_change_voice">Change</string>
+    <string name="tts_voice_default">Default voice</string>
+    <string name="tts_voices_loading">Loading voices…</string>
+    <string name="tts_voices_available">%1$d voices available</string>
+    <string name="tts_no_voices_match">No voices match \"%1$s\"</string>
+
+    <!-- AI settings -->
+    <string name="ai_settings">AI</string>
+    <string name="ai_settings_desc">On-device models for characters, search and images</string>
+    <string name="ai_models">Models</string>
+    <string name="ai_features">Features</string>
+    <string name="ai_storage_note">Models are stored on this device and run offline. Nothing you read is uploaded.</string>
+    <string name="ai_model_installed">Installed</string>
+    <string name="ai_model_not_installed">Not installed</string>
+    <string name="ai_delete_model">Delete</string>
+    <string name="ai_download">Download</string>
+    <string name="ai_character_model_title">Character AI model</string>
+    <string name="ai_character_model_desc">Reads dialogue in context to work out who is speaking and their gender. ~550 MB.</string>
+    <string name="ai_search_model_title">Semantic search model</string>
+    <string name="ai_search_model_desc">Matches passages by meaning rather than exact words. ~6 MB.</string>
+    <string name="ai_deep_scan_requires">Requires the character AI model</string>
+
+    <!-- Novel analysis -->
+    <string name="analysis_notification_channel">Novel analysis</string>
+    <string name="analysis_notification_title">Analysing \"%1$s\"</string>
+    <string name="analysis_notification_starting">Preparing analysis</string>
+    <string name="analysis_notification_detail">%1$s: %2$d/%3$d</string>
+    <string name="analysis_failed_title">Analysis of \"%1$s\" failed</string>
+    <string name="analysis_stage_import">Import</string>
+    <string name="analysis_stage_text">Text extraction</string>
+    <string name="analysis_stage_chapters">Chapter detection</string>
+    <string name="analysis_stage_characters">Character analysis</string>
+    <string name="analysis_stage_entities">Entity analysis</string>
+    <string name="analysis_stage_relationships">Relationships</string>
+    <string name="analysis_stage_embedding">Search indexing</string>
+    <string name="analysis_stage_images">Image discovery</string>
+    <string name="analysis_stage_complete">Complete</string>
+    <string name="analysis_title">Analysis</string>
+    <string name="analysis_progress_stage">Stage: %1$s</string>
+    <string name="analysis_progress_percent">Progress: %1$d%%</string>
+    <string name="analysis_start">Analyse novel</string>
+    <string name="analysis_reanalyse">Re-analyse</string>
+    <string name="analysis_retry">Retry</string>
+    <string name="analysis_cancel">Stop analysis</string>
+    <string name="analysis_complete">Analysis complete</string>
+    <string name="analysis_not_started">Not analysed yet</string>
+
+    <!-- Chapters screen -->
+    <string name="chapters_search_hint">Search chapters</string>
+    <string name="chapters_empty">No chapters yet. Analyse the novel to build the chapter list.</string>
+    <string name="chapters_no_results">No chapters match \"%1$s\"</string>
+    <string name="chapter_numbered">Chapter %1$d</string>
+    <string name="chapter_word_count">%1$d words</string>
+    <string name="chapter_read_percent">%1$d%% read</string>
+
+    <!-- Novel search -->
+    <string name="novel_search">Search novel</string>
+    <string name="novel_search_hint">Search or ask a question</string>
+    <string name="novel_search_empty">Search this novel by meaning, not just words.</string>
+    <string name="novel_search_no_results">Nothing found for \"%1$s\"</string>
+    <string name="novel_search_indexing">Indexing novel…</string>
+    <string name="novel_search_filter_all">All</string>
+    <string name="novel_search_filter_chapters">Chapters</string>
+    <string name="novel_search_filter_passages">Passages</string>
+    <string name="novel_search_filter_characters">Characters</string>
+    <string name="novel_search_filter_events">Events</string>
+    <string name="novel_search_filter_quotes">Quotes</string>
+    <string name="novel_search_filter_locations">Locations</string>
+    <string name="novel_search_ask">Ask AI</string>
+    <string name="novel_search_answer">Answer</string>
+    <string name="novel_search_sources">Sources</string>
+    <string name="novel_search_thinking">Reading the novel…</string>
+    <string name="novel_search_semantic_model">Semantic search model</string>
+    <string name="novel_search_semantic_model_desc">A 6 MB on-device model that matches by meaning rather than exact words.</string>
+    <string name="novel_search_download_model">Download search model (~6 MB)</string>
+    <string name="novel_search_model_ready">Search model installed</string>
+
+    <!-- Reader selection and highlights -->
+    <string name="selection_highlight">Highlight</string>
+    <string name="selection_remove_highlight">Remove</string>
+    <string name="selection_ask_ai">Ask AI</string>
+    <string name="selection_search">Search</string>
+    <string name="selection_copy">Copy</string>
+    <string name="selection_save_quote">Save quote</string>
+    <string name="selection_copied">Copied</string>
+    <string name="selection_quote_saved">Quote saved</string>
+    <string name="selection_highlight_colour">Colour</string>
+    <string name="highlights">Highlights</string>
+    <string name="highlight_note_hint">Note (optional)</string>
+    <string name="ask_ai_title">Ask about this passage</string>
+    <string name="ask_ai_hint">What would you like to know?</string>
+    <string name="ask_ai_unavailable">The on-device AI model is not installed. Download it in Voice settings.</string>
 </resources>

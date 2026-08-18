@@ -42,10 +42,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skald.R
 import com.skald.data.tts.playback.NarrationStatus
+import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.tts.narration.Gender
 import com.skald.domain.tts.narration.Speaker
+import androidx.compose.foundation.clickable
+import com.skald.presentation.player.PlayerScreen
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.navigator.LocalNavigator
 
 /**
  * The in-reader mini player.
@@ -57,11 +61,13 @@ import com.skald.ui.common.components.common.StyledText
  */
 @Composable
 fun ReaderNarrationBar(
+    book: Book,
     text: List<ReaderText>,
     listState: LazyListState,
     modifier: Modifier = Modifier,
     model: NarrationBarModel = hiltViewModel()
 ) {
+    val navigator = LocalNavigator.current
     val state by model.state.collectAsStateWithLifecycle()
     val cast by model.cast.collectAsStateWithLifecycle()
 
@@ -81,7 +87,7 @@ fun ReaderNarrationBar(
                             // Start from roughly the top visible block.
                             val start = listState.firstVisibleItemIndex
                                 .coerceIn(0, (text.size - 1).coerceAtLeast(0))
-                            model.listen(text, start)
+                            model.listen(book, text, start)
                         }
                     ) {
                         Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null)
@@ -95,7 +101,14 @@ fun ReaderNarrationBar(
                 else -> {
                     val playing = state.status == NarrationStatus.PLAYING
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                        // Tapping what is playing opens the full player, the way
+                        // every other media app on the device behaves.
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clickable { navigator.push(PlayerScreen) }
+                                .padding(start = 8.dp)
+                        ) {
                             StyledText(
                                 text = state.text.ifBlank {
                                     stringResource(id = R.string.tts_playing)

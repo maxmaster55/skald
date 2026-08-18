@@ -28,12 +28,14 @@ import com.skald.data.parser.file.FileParser
 import com.skald.data.parser.file.FileParserImpl
 import com.skald.data.parser.text.TextParser
 import com.skald.data.parser.text.TextParserImpl
+import com.skald.data.repository.AnalysisRepositoryImpl
 import com.skald.data.repository.BookRepositoryImpl
 import com.skald.data.repository.CategoryRepositoryImpl
 import com.skald.data.repository.ColorPresetRepositoryImpl
 import com.skald.data.repository.FileSystemRepositoryImpl
 import com.skald.data.repository.HistoryRepositoryImpl
 import com.skald.data.repository.PermissionRepositoryImpl
+import com.skald.domain.repository.AnalysisRepository
 import com.skald.domain.repository.BookRepository
 import com.skald.domain.repository.CategoryRepository
 import com.skald.domain.repository.ColorPresetRepository
@@ -50,6 +52,12 @@ abstract class RepositoryModule {
     abstract fun bindDataStore(
         dataStoreImpl: DataStoreImpl
     ): DataStore
+
+    @Binds
+    @Singleton
+    abstract fun bindAnalysisRepository(
+        analysisRepositoryImpl: AnalysisRepositoryImpl
+    ): AnalysisRepository
 
     @Binds
     @Singleton

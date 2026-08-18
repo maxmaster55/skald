@@ -64,6 +64,13 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Novel analysis: chapter detection, character extraction, search
+             indexing. Foreground so it survives the user leaving the reader. -->
+        <service
+            android:name=".data.analysis.service.NovelAnalysisService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <service
             android:name=".data.tts.playback.NarrationService"
             android:exported="false"

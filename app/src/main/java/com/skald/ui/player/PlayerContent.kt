@@ -1,0 +1,365 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.ui.player
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.skald.R
+import com.skald.data.tts.playback.CastMember
+import com.skald.data.tts.playback.NarrationState
+import com.skald.ui.common.components.common.StyledText
+import java.util.Locale
+import kotlin.math.roundToLong
+
+/**
+ * The full player.
+ *
+ * A second window onto the one playback session — nothing here owns audio, and
+ * every control routes to the same controller the notification and the reader's
+ * mini bar use. Laid out the way a listener expects an audiobook player to look:
+ * cover, what is playing, where you are, and the transport.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerContent(
+    state: NarrationState,
+    cast: List<CastMember>,
+    onTogglePlayPause: () -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onSpeedChange: (Float) -> Unit,
+    onAssignVoice: (String, Int) -> Unit,
+    onStop: () -> Unit,
+    onBack: () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.go_back_content_desc)
+                        )
+                    }
+                },
+                title = {},
+                actions = {
+                    IconButton(onClick = onStop) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.stop)
+                        )
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Artwork(state)
+
+            Spacer(Modifier.height(28.dp))
+            StyledText(
+                text = state.bookTitle,
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 2
+            )
+            if (state.chapterTitle.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                StyledText(
+                    text = state.chapterTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .basicMarquee(),
+                    maxLines = 1
+                )
+            }
+            if (state.author.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                StyledText(
+                    text = state.author,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 1
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Progress(state = state, onSeek = onSeek)
+
+            Spacer(Modifier.height(8.dp))
+            Transport(
+                state = state,
+                onTogglePlayPause = onTogglePlayPause,
+                onPreviousChapter = onPreviousChapter,
+                onNextChapter = onNextChapter
+            )
+
+            Spacer(Modifier.height(24.dp))
+            SpeedRow(state.speed, onSpeedChange)
+
+            if (cast.isNotEmpty()) {
+                Spacer(Modifier.height(24.dp))
+                CastRow(cast, onAssignVoice)
+            }
+
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun Artwork(state: NarrationState) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth(0.78f)
+            .aspectRatio(2f / 3f),
+        shape = MaterialTheme.shapes.large,
+        tonalElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        if (state.coverUri != null) {
+            AsyncImage(
+                model = state.coverUri,
+                contentDescription = state.bookTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            // A clean placeholder rather than an empty box: plenty of books have
+            // no cover, and a blank rectangle reads as a loading failure.
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                    contentDescription = null,
+                    modifier = Modifier.size(72.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Progress(state: NarrationState, onSeek: (Long) -> Unit) {
+    // While the user is dragging, the slider follows the finger rather than the
+    // playhead — otherwise every position update would fight the gesture.
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubPosition by remember { mutableStateOf(0f) }
+
+    val fraction = if (scrubbing) scrubPosition else state.progress
+
+    Slider(
+        value = fraction,
+        onValueChange = {
+            scrubbing = true
+            scrubPosition = it
+        },
+        onValueChangeFinished = {
+            scrubbing = false
+            onSeek((scrubPosition * state.durationMs).roundToLong())
+        },
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        StyledText(
+            text = (fraction * state.durationMs).roundToLong().asClock(),
+            style = MaterialTheme.typography.labelMedium.copy(
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        )
+        StyledText(
+            text = "-" + (state.durationMs - (fraction * state.durationMs).roundToLong())
+                .coerceAtLeast(0).asClock(),
+            style = MaterialTheme.typography.labelMedium.copy(
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        )
+    }
+}
+
+@Composable
+private fun Transport(
+    state: NarrationState,
+    onTogglePlayPause: () -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onPreviousChapter, modifier = Modifier.size(56.dp)) {
+            Icon(
+                imageVector = Icons.Filled.SkipPrevious,
+                contentDescription = stringResource(R.string.tts_previous),
+                modifier = Modifier.size(36.dp)
+            )
+        }
+
+        Surface(
+            modifier = Modifier.size(76.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary
+        ) {
+            IconButton(onClick = onTogglePlayPause) {
+                Icon(
+                    imageVector = if (state.isPlaying) Icons.Filled.Pause
+                    else Icons.Filled.PlayArrow,
+                    contentDescription = stringResource(
+                        if (state.isPlaying) R.string.tts_pause else R.string.tts_play
+                    ),
+                    modifier = Modifier.size(40.dp),
+                    tint = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+        }
+
+        IconButton(onClick = onNextChapter, modifier = Modifier.size(56.dp)) {
+            Icon(
+                imageVector = Icons.Filled.SkipNext,
+                contentDescription = stringResource(R.string.tts_next),
+                modifier = Modifier.size(36.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpeedRow(speed: Float, onSpeedChange: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        StyledText(
+            text = stringResource(R.string.tts_speed),
+            style = MaterialTheme.typography.labelLarge
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SPEEDS.forEach { option ->
+                FilterChip(
+                    selected = kotlin.math.abs(speed - option) < 0.01f,
+                    onClick = { onSpeedChange(option) },
+                    label = { StyledText(text = "${trimZero(option)}x") }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CastRow(cast: List<CastMember>, onAssignVoice: (String, Int) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        StyledText(
+            text = stringResource(R.string.tts_cast),
+            style = MaterialTheme.typography.labelLarge
+        )
+        Spacer(Modifier.height(8.dp))
+        cast.take(CAST_PREVIEW).forEach { member ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                StyledText(text = member.name, style = MaterialTheme.typography.bodyMedium)
+                StyledText(
+                    text = member.displayVoiceName,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** mm:ss, or h:mm:ss once a book runs past an hour — which they all do. */
+private fun Long.asClock(): String {
+    val totalSeconds = (this / 1000).coerceAtLeast(0)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, seconds)
+    }
+}
+
+private fun trimZero(value: Float): String =
+    if (value == value.toInt().toFloat()) value.toInt().toString()
+    else value.toString()
+
+private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+private const val CAST_PREVIEW = 6

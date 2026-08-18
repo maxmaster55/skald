@@ -95,6 +95,9 @@ fun ReaderContent(
     letterSpacing: TextUnit,
     paragraphIndentation: TextUnit,
     doubleClickTranslation: Boolean,
+    highlights: List<com.skald.domain.model.analysis.Highlight>,
+    activeHighlight: com.skald.domain.model.analysis.Highlight?,
+    askAi: com.skald.presentation.reader.AskAiState?,
     switchColorPreset: (SettingsEvent.OnSwitchColorPreset) -> Unit,
     menuVisibility: (ReaderEvent.OnMenuVisibility) -> Unit,
     leave: (ReaderEvent.OnLeave) -> Unit,
@@ -105,6 +108,15 @@ fun ReaderContent(
     openWebBrowser: (ReaderEvent.OnOpenWebBrowser) -> Unit,
     openTranslator: (ReaderEvent.OnOpenTranslator) -> Unit,
     openDictionary: (ReaderEvent.OnOpenDictionary) -> Unit,
+    highlightSelection: (ReaderEvent.OnHighlightSelection) -> Unit,
+    askAiAboutSelection: (ReaderEvent.OnAskAiAboutSelection) -> Unit,
+    askAiQuestion: (ReaderEvent.OnAskAiQuestion) -> Unit,
+    dismissAskAi: (ReaderEvent.OnDismissAskAi) -> Unit,
+    searchSelection: (ReaderEvent.OnSearchSelection) -> Unit,
+    showHighlight: (ReaderEvent.OnShowHighlight) -> Unit,
+    dismissHighlight: (ReaderEvent.OnDismissHighlight) -> Unit,
+    deleteHighlight: (ReaderEvent.OnDeleteHighlight) -> Unit,
+    updateHighlight: (ReaderEvent.OnUpdateHighlight) -> Unit,
     scrollToChapter: (ReaderEvent.OnScrollToChapter) -> Unit,
     showSettingsBottomSheet: (ReaderEvent.OnShowSettingsBottomSheet) -> Unit,
     dismissBottomSheet: (ReaderEvent.OnDismissBottomSheet) -> Unit,
@@ -178,6 +190,7 @@ fun ReaderContent(
             letterSpacing = letterSpacing,
             paragraphIndentation = paragraphIndentation,
             doubleClickTranslation = doubleClickTranslation,
+            highlights = highlights,
             switchColorPreset = switchColorPreset,
             menuVisibility = menuVisibility,
             leave = leave,
@@ -188,6 +201,10 @@ fun ReaderContent(
             openWebBrowser = openWebBrowser,
             openTranslator = openTranslator,
             openDictionary = openDictionary,
+            highlightSelection = highlightSelection,
+            askAiAboutSelection = askAiAboutSelection,
+            searchSelection = searchSelection,
+            showHighlight = showHighlight,
             showSettingsBottomSheet = showSettingsBottomSheet,
             showChaptersDrawer = showChaptersDrawer,
             navigateBack = navigateBack,
@@ -209,6 +226,20 @@ fun ReaderContent(
         currentChapterProgress = currentChapterProgress,
         scrollToChapter = scrollToChapter,
         dismissDrawer = dismissDrawer
+    )
+
+    ReaderHighlightSheet(
+        highlight = activeHighlight,
+        dismiss = dismissHighlight,
+        delete = deleteHighlight,
+        update = updateHighlight,
+        askAi = askAiAboutSelection
+    )
+
+    ReaderAskAiSheet(
+        state = askAi,
+        ask = askAiQuestion,
+        dismiss = dismissAskAi
     )
 
     ReaderBackHandler(

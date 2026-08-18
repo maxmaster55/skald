@@ -1,0 +1,343 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.data.analysis.service
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.skald.R
+import com.skald.core.log.logI
+import com.skald.data.analysis.NovelAnalyzer
+import com.skald.data.local.room.BookDatabase
+import com.skald.domain.model.analysis.AnalysisProgress
+import com.skald.domain.model.analysis.AnalysisStatus
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * Runs the analysis pipeline outside the reader's lifetime.
+ *
+ * A foreground service rather than a WorkManager job, matching how this app
+ * already backgrounds long work (model downloads, narration playback). The
+ * requirements that decided it: analysis must keep running the moment the user
+ * leaves the reader — which is precisely when they close the app and Android
+ * starts looking for processes to kill — and its progress must be visible while
+ * it happens. That is a foreground service's job description, and reusing the
+ * pattern already in the codebase means one notification style, one cancel
+ * action, and no second scheduler to reason about.
+ *
+ * Books are queued and analysed one at a time. Two novels being embedded
+ * simultaneously on a phone is slower than either alone and heats the device for
+ * no benefit.
+ */
+@AndroidEntryPoint
+class NovelAnalysisService : Service() {
+
+    @Inject
+    lateinit var analyzer: NovelAnalyzer
+
+    @Inject
+    lateinit var database: BookDatabase
+
+    private val scope = CoroutineScope(SupervisorJob())
+    private val queue = Channel<Int>(Channel.UNLIMITED)
+    private var worker: Job? = null
+
+    /**
+     * The job running one book, kept apart from [worker] so that cancelling an
+     * analysis does not also kill the consumer that reads the queue. Cancelling
+     * the consumer and starting a replacement — which is what this used to do —
+     * left two coroutines racing for the same channel.
+     */
+    private var analysisJob: Job? = null
+    private var currentBookId: Int? = null
+
+    /**
+     * Set the moment the service decides to go away. Progress can still arrive
+     * for a few hundred milliseconds after that while the analyzer reaches its
+     * next cancellation point, and posting it would put a fresh ongoing
+     * notification into the shade *after* the foreground state was released —
+     * one that nothing would ever come back to clear.
+     */
+    @Volatile
+    private var stopping = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        startWorker()
+        scope.launch {
+            analyzer.progress.collect { progress ->
+                progress ?: return@collect
+                _active.value = progress
+                notifyProgress(progress)
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_CANCEL -> {
+                // Stop posting first: whatever the analyzer emits between here
+                // and the moment it actually unwinds must not reach the shade.
+                stopping = true
+
+                // Drop everything queued behind the current book, then cancel
+                // the current book itself. The consumer stays alive and will
+                // shut the service down when it finds the queue empty.
+                while (queue.tryReceive().isSuccess) Unit
+                analysisJob?.cancel()
+
+                _active.value = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            ACTION_RESUME_ALL -> {
+                startForegroundWith(idleNotification())
+                scope.launch {
+                    database.analysisDao.getUnfinishedAnalyses().forEach { queue.trySend(it.bookId) }
+                    stopIfIdle()
+                }
+                return START_STICKY
+            }
+        }
+
+        val bookId = intent?.getIntExtra(EXTRA_BOOK_ID, -1) ?: -1
+        if (bookId == -1) {
+            stopIfIdle()
+            return START_NOT_STICKY
+        }
+
+        if (intent?.getBooleanExtra(EXTRA_FORCE, false) == true) forced.add(bookId)
+        // A cancelled service can be started again by a new request; clear the
+        // latch so the new run is allowed to report progress.
+        stopping = false
+        startForegroundWith(idleNotification())
+        queue.trySend(bookId)
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stopping = true
+        scope.cancel()
+        // Belt and braces: if anything slipped through between the last
+        // stopForeground and here, this is the last chance to clear it.
+        runCatching { NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID) }
+        super.onDestroy()
+    }
+
+    /**
+     * One consumer, forever: it takes the next book off the queue, analyses it,
+     * and only then looks for another. Restarted after a cancellation so the
+     * queue keeps working once the user has stopped the book they didn't want.
+     */
+    private fun startWorker() {
+        worker = scope.launch {
+            for (bookId in queue) {
+                currentBookId = bookId
+                logI(TAG, "Analysing book [$bookId].")
+
+                // Run the book in a child job so ACTION_CANCEL can cancel the
+                // analysis without tearing down this loop. `join` rather than
+                // fire-and-forget keeps books strictly one at a time.
+                analysisJob = launch {
+                    runCatching { analyzer.analyze(bookId, force = forced.remove(bookId)) }
+                }
+                analysisJob?.join()
+                analysisJob = null
+
+                currentBookId = null
+                stopIfIdle()
+            }
+        }
+    }
+
+    private fun stopIfIdle() {
+        if (currentBookId != null) return
+        if (!queue.isEmpty) return
+        stopping = true
+        _active.value = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun startForegroundWith(notification: android.app.Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    /**
+     * The compact progress indicator, in the shade rather than in the app.
+     *
+     * Deliberately a quiet, low-importance notification with no sound: analysis
+     * is something the user started implicitly by importing a book, so it should
+     * be findable, not intrusive. It goes away by itself when the queue empties.
+     */
+    private fun notifyProgress(progress: AnalysisProgress) {
+        when (progress.status) {
+            // A failure is worth a dismissible notification; a cancellation is
+            // the user having just asked for this to go away, so it gets none.
+            AnalysisStatus.FAILED -> notify(failureNotification(progress))
+            AnalysisStatus.CANCELLED -> Unit
+            else -> notify(progressNotification(progress))
+        }
+    }
+
+    private fun notify(notification: android.app.Notification) {
+        if (stopping) return
+        runCatching {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun progressNotification(progress: AnalysisProgress): android.app.Notification {
+        val stageName = getString(stageLabel(progress))
+        val detail = if (progress.totalItems > 0) {
+            getString(
+                R.string.analysis_notification_detail,
+                stageName,
+                progress.completedItems,
+                progress.totalItems
+            )
+        } else {
+            stageName
+        }
+
+        return baseNotification()
+            .setContentTitle(
+                getString(R.string.analysis_notification_title, progress.bookTitle)
+            )
+            .setContentText(detail)
+            .setProgress(100, progress.percent, progress.totalItems == 0)
+            .setOngoing(true)
+            .addAction(0, getString(R.string.cancel), cancelIntent())
+            .build()
+    }
+
+    private fun failureNotification(progress: AnalysisProgress): android.app.Notification =
+        baseNotification()
+            .setContentTitle(getString(R.string.analysis_failed_title, progress.bookTitle))
+            .setContentText(progress.error ?: getString(R.string.analysis_failed_title, ""))
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .build()
+
+    private fun idleNotification(): android.app.Notification =
+        baseNotification()
+            .setContentTitle(getString(R.string.analysis_notification_starting))
+            .setProgress(0, 0, true)
+            .setOngoing(true)
+            .build()
+
+    private fun baseNotification(): NotificationCompat.Builder =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+
+    private fun cancelIntent(): PendingIntent = PendingIntent.getService(
+        this,
+        0,
+        Intent(this, NovelAnalysisService::class.java).setAction(ACTION_CANCEL),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        NotificationManagerCompat.from(this).createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.analysis_notification_channel),
+                NotificationManager.IMPORTANCE_LOW
+            )
+        )
+    }
+
+    companion object {
+        private const val TAG = "NovelAnalysisService"
+        private const val CHANNEL_ID = "novel_analysis"
+        // Distinct from TtsDownloadService (4021) and NarrationService (4022).
+        // Notification ids are per-app, so a collision here means analysis and
+        // narration overwrite each other's notification — and whichever service
+        // stops last takes the survivor down with it.
+        private const val NOTIFICATION_ID = 4023
+        private const val EXTRA_BOOK_ID = "book_id"
+        private const val EXTRA_FORCE = "force"
+        private const val ACTION_CANCEL = "com.skald.action.CANCEL_ANALYSIS"
+        private const val ACTION_RESUME_ALL = "com.skald.action.RESUME_ANALYSIS"
+
+        private val forced = mutableSetOf<Int>()
+
+        private val _active = MutableStateFlow<AnalysisProgress?>(null)
+
+        /** What the service is working on, for any screen that wants to show it. */
+        val active = _active.asStateFlow()
+
+        fun analyze(context: Context, bookId: Int, force: Boolean = false) {
+            val intent = Intent(context, NovelAnalysisService::class.java)
+                .putExtra(EXTRA_BOOK_ID, bookId)
+                .putExtra(EXTRA_FORCE, force)
+            runCatching { context.startForegroundService(intent) }
+        }
+
+        /** Picks up every book left unfinished by a previous process. */
+        fun resumeAll(context: Context) {
+            val intent = Intent(context, NovelAnalysisService::class.java)
+                .setAction(ACTION_RESUME_ALL)
+            runCatching { context.startForegroundService(intent) }
+        }
+
+        fun cancel(context: Context) {
+            val intent = Intent(context, NovelAnalysisService::class.java)
+                .setAction(ACTION_CANCEL)
+            runCatching { context.startService(intent) }
+        }
+
+        fun stageLabel(progress: AnalysisProgress): Int = when (progress.stage) {
+            com.skald.domain.model.analysis.AnalysisStage.IMPORT -> R.string.analysis_stage_import
+            com.skald.domain.model.analysis.AnalysisStage.TEXT_EXTRACTION ->
+                R.string.analysis_stage_text
+            com.skald.domain.model.analysis.AnalysisStage.CHAPTER_DETECTION ->
+                R.string.analysis_stage_chapters
+            com.skald.domain.model.analysis.AnalysisStage.CHARACTER_EXTRACTION ->
+                R.string.analysis_stage_characters
+            com.skald.domain.model.analysis.AnalysisStage.ENTITY_EXTRACTION ->
+                R.string.analysis_stage_entities
+            com.skald.domain.model.analysis.AnalysisStage.RELATIONSHIP_EXTRACTION ->
+                R.string.analysis_stage_relationships
+            com.skald.domain.model.analysis.AnalysisStage.EMBEDDING -> R.string.analysis_stage_embedding
+            com.skald.domain.model.analysis.AnalysisStage.IMAGE_DISCOVERY ->
+                R.string.analysis_stage_images
+            com.skald.domain.model.analysis.AnalysisStage.COMPLETE -> R.string.analysis_stage_complete
+        }
+    }
+}

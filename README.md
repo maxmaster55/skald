@@ -64,11 +64,41 @@ Requires JDK 17+ and Android SDK 36. `minSdk` is 26.
 - [x] Pluggable `TtsEngine` abstraction with four on-device backends
 - [x] On-demand model downloads with a foreground service and progress notification
 - [x] Model / voice / speed settings
+- [x] Background novel analysis — resumable staged pipeline on a foreground service
+- [x] Chapters screen with metadata, reading progress and semantic search
+- [x] Hybrid search (keyword + on-device embeddings) and grounded RAG answers
+- [x] Reader text selection — highlights, saved quotes, Ask AI, search
 - [ ] Media3 playback service — background playback, notification controls
 - [ ] Sleep timer (settings exist; not yet wired to playback)
 - [ ] Sentence-level highlight sync in the reader
 - [ ] Character detection — per-speaker voices for dialogue
+- [ ] Entity, event and location extraction (pipeline stages are stubbed in)
+- [ ] Image discovery (pipeline stage is stubbed in)
 - [ ] Chapter pre-conversion for the Kokoro tier
+
+## Novel analysis and search
+
+Importing a book queues it for analysis on a foreground service. The pipeline
+runs in stages — text extraction, chapter detection, character extraction,
+relationships, search indexing — and each stage's outcome is persisted, so an
+interrupted run resumes from where it stopped rather than from the beginning.
+
+Chapter detection is deliberately deterministic: EPUB and FB2 carry their own
+table of contents, and plain TXT is handled by pattern matching over the prose.
+No language model is involved in finding a chapter heading.
+
+Search is hybrid. Keyword matching and vector similarity run on every query and
+are fused by rank, because neither is sufficient alone — embeddings find "an
+argument between the main characters" in a passage sharing no words with the
+query, and keywords find the proper noun no model has ever seen. The embedding
+engine sits behind a one-method interface with two implementations: a hashed
+n-gram fallback that needs no download and works offline on any phone, and an
+optional 6 MB on-device sentence encoder. Swapping the model re-indexes in the
+background and never invalidates anything else.
+
+Question answering reuses the same small LLM the character deep scan downloads.
+It is given retrieved passages and nothing else, and is instructed to say when
+the answer is not in them.
 
 ## Privacy
 

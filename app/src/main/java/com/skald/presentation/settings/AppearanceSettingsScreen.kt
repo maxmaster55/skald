@@ -24,7 +24,6 @@ object AppearanceSettingsScreen : Screen, Parcelable {
     override fun Content() {
         val navigator = LocalNavigator.current
         val (scrollBehavior, listState) = TopAppBarDefaults.collapsibleTopAppBarScrollBehavior()
-
         AppearanceSettingsContent(
             scrollBehavior = scrollBehavior,
             listState = listState,

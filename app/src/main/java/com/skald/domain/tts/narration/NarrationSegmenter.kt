@@ -192,18 +192,77 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
         return realName(raw)
     }
 
-    /** Normalise, then reject pronouns and other words that only look like names. */
+    /**
+     * Normalise, then reject the words that only look like names.
+     *
+     * Every word is checked, not just the first. `Name verb` attribution happily
+     * captures a trailing adverb — "Chen coldly said" yielded the character
+     * "Chen Coldly" — so a trailing non-name is trimmed off rather than
+     * condemning the whole match, which keeps the real first name.
+     */
     private fun realName(raw: String): String? {
-        val name = normaliseName(raw)
-        val firstWord = name.substringBefore(' ').lowercase(locale)
-        if (firstWord in NON_NAMES) return null
-        return name.ifBlank { null }
+        val words = normaliseName(raw).split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) return null
+        if (words.first().lowercase(locale) in NON_NAMES) return null
+
+        val kept = words.takeWhile { word ->
+            val lower = word.lowercase(locale)
+            // "You’ve" and "It’s" survive a plain stopword check because the
+            // contraction is not the pronoun; test the stem before the apostrophe.
+            val stem = lower.substringBefore('’').substringBefore('\'')
+            lower !in NON_NAMES &&
+                stem !in NON_NAMES &&
+                !lower.isContraction() &&
+                !lower.isMannerAdverb() &&
+                lower !in GERUNDS
+        }
+        if (kept.isEmpty()) return null
+
+        // A bare title is a form of address, not a person: "Uncle" alone is
+        // nobody, while "Uncle Fang" is somebody.
+        if (kept.size == 1 && kept.first().lowercase(locale) in STANDALONE_TITLES) return null
+
+        // A single letter is an initial or an artefact, never a usable name.
+        if (kept.size == 1 && kept.first().length < 2) return null
+
+        return kept.joinToString(" ")
     }
 
+    /**
+     * "Don’t", "You’ve", "It’s" — capitalised at the start of a sentence and
+     * otherwise shaped exactly like a name. Checking the stem against the
+     * stopword list catches most, but not "Don’t", because Don is a real name;
+     * the giveaway is the contraction suffix, which no name has.
+     */
+    private fun String.isContraction(): Boolean {
+        val at = indexOfFirst { it == '’' || it == '\'' }
+        if (at < 0 || at == lastIndex) return false
+        return substring(at + 1) in CONTRACTION_SUFFIXES
+    }
+
+    /**
+     * Whether a word is an "-ly" manner adverb rather than part of a name.
+     *
+     * Attribution regularly captures one — "Chen coldly said" produced the
+     * character "Chen Coldly", and a real book yielded "Wu Nervously" and "Tu
+     * Regretfully" too. The suffix is the signal, with an allowlist for the
+     * given names that happen to share it, since dropping Emily or Holly from a
+     * cast would be a worse bug than keeping an adverb.
+     */
+    private fun String.isMannerAdverb(): Boolean =
+        length > 4 && endsWith("ly") && this !in NAME_LIKE_LY
+
+    /**
+     * Trim, strip possessives, and title-case.
+     *
+     * The possessive matters more than it looks: "Fang Yuan’s" and "Fang Yuan"
+     * were being stored as two different characters, splitting one protagonist's
+     * mentions across two rows and two voices.
+     */
     private fun normaliseName(raw: String): String = raw
         .trim()
         .split(WHITESPACE)
-        .map { it.trim('.') }
+        .map { it.trim('.').removeSuffix("’s").removeSuffix("'s").removeSuffix("s’") }
         .filter { it.isNotBlank() }
         .joinToString(" ") { part ->
             part.lowercase(locale).replaceFirstChar { it.titlecase(locale) }
@@ -223,14 +282,100 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
             "no", "vol", "fig", "inc", "ltd"
         )
 
-        /** Capitalised words that are not names: pronouns, articles, connectives. */
+        /**
+         * Words that look like names once capitalised but never are.
+         *
+         * Sentence-initial capitalisation is the reason this list has to be
+         * broad rather than just pronouns and articles: "Even though he left."
+         * and "Would you mind?" both present a capitalised first word followed
+         * by a lowercase one, which is structurally identical to the action beat
+         * "Marcus shook his head." Auxiliaries, modals, quantifiers and common
+         * adverbs are therefore all in here — every one of them was observed
+         * being cast as a character in a real book.
+         */
         val NON_NAMES = setOf(
+            // pronouns and possessives
             "he", "she", "it", "they", "we", "you", "i", "him", "her", "them",
             "us", "me", "his", "hers", "their", "our", "your", "my", "its",
+            "himself", "herself", "itself", "themselves", "someone", "everyone",
+            "anyone", "nobody", "somebody", "everybody", "anybody",
+            // articles, conjunctions, connectives
             "the", "a", "an", "but", "and", "then", "when", "after", "before",
-            "while", "though", "because", "so", "yet", "nor", "for", "this",
-            "that", "these", "those", "there", "here", "what", "who", "how",
-            "why", "if", "as", "at", "in", "on", "no", "yes", "oh", "well"
+            "while", "though", "although", "because", "so", "yet", "nor", "for",
+            "this", "that", "these", "those", "there", "here", "what", "who",
+            "how", "why", "if", "as", "at", "in", "on", "or", "of", "to", "with",
+            "from", "into", "onto", "upon", "over", "under", "between", "within",
+            "without", "through", "during", "against", "about", "above", "below",
+            "by", "off", "out", "up", "down", "near", "since", "until", "unless",
+            // auxiliaries and modals — the biggest source of false casting
+            "is", "am", "are", "was", "were", "be", "been", "being", "do", "does",
+            "did", "done", "have", "has", "had", "having", "will", "would",
+            "shall", "should", "can", "could", "may", "might", "must", "let",
+            "get", "got", "go", "going", "went", "come", "came", "make", "made",
+            "take", "took", "use", "used", "seeing", "looking", "thinking",
+            // quantifiers, determiners and common adverbs
+            "all", "any", "both", "each", "every", "few", "many", "most", "much",
+            "no", "none", "not", "one", "two", "three", "other", "another",
+            "same", "such", "some", "several", "enough", "just", "only", "even",
+            "still", "already", "always", "never", "often", "sometimes", "soon",
+            "now", "later", "again", "once", "twice", "also", "too", "very",
+            "quite", "rather", "perhaps", "maybe", "indeed", "however",
+            "therefore", "meanwhile", "suddenly", "finally", "instead",
+            "yes", "oh", "well", "okay", "ok", "hey", "ah", "eh", "hmm",
+            // observed casting themselves as characters in a real book
+            "ever", "true", "false", "hope", "walk", "talk", "look", "seem",
+            "feel", "know", "want", "need", "give", "keep", "find", "leave",
+            "turn", "call", "help", "work", "play", "stop", "start", "wait",
+            "otherwise", "almost", "among", "amongst", "furthermore", "moreover",
+            "whoever", "whatever", "whenever", "wherever", "nevermind",
+            "everytime", "outside", "inside", "beyond", "behind", "beside",
+            "besides", "despite", "either", "neither", "whether", "matched",
+            "right", "left", "next", "last", "first", "second", "third", "half",
+            "full", "real", "sure", "best", "worst", "better", "worse", "more",
+            "less", "least", "afterwards", "actually", "obviously", "certainly",
+            "probably", "possibly", "apparently", "unfortunately", "fortunately",
+            "eventually", "immediately", "originally", "currently"
+        )
+
+        /**
+         * Sentence-opening participles.
+         *
+         * Listed explicitly rather than caught by an "-ing" rule: transliterated
+         * Chinese and Korean given names ending in -ing are extremely common
+         * (Ming, Jing, Ling, Qing, Xing, Ying), and a blanket suffix rule would
+         * delete half the cast of the very book this was found on.
+         */
+        val GERUNDS = setOf(
+            "using", "following", "leaning", "getting", "saying", "seeing",
+            "looking", "thinking", "holding", "standing", "sitting", "walking",
+            "taking", "making", "having", "being", "going", "coming", "turning",
+            "hearing", "feeling", "knowing", "trying", "keeping", "putting",
+            "moving", "watching", "waiting", "speaking", "wanting", "staring",
+            "smiling", "nodding", "shaking", "opening", "closing", "reaching",
+            "pulling", "pushing", "running", "falling", "rising", "entering",
+            "leaving", "returning", "facing", "hoping", "wondering", "realizing",
+            "realising", "considering", "adding", "continuing", "beginning",
+            "hearing", "pondering", "glancing", "gazing", "listening", "asking"
+        )
+
+        /** Forms of address that are only a name when something follows them. */
+        val STANDALONE_TITLES = setOf(
+            "uncle", "aunt", "auntie", "brother", "sister", "elder", "master",
+            "mister", "madam", "madame", "lady", "lord", "sir", "father",
+            "mother", "grandfather", "grandmother", "son", "daughter", "boy",
+            "girl", "man", "woman", "child", "academy", "clan", "sect", "village",
+            "city", "tribe", "family", "hall", "mountain", "old", "young",
+            // Only nobody on their own: "Little Fang" is still a person.
+            "little", "big", "great", "senior", "junior", "great-uncle"
+        )
+
+        val CONTRACTION_SUFFIXES = setOf("t", "s", "ve", "re", "ll", "d", "m")
+
+        /** Given names ending in "-ly", which the adverb rule must not eat. */
+        val NAME_LIKE_LY = setOf(
+            "emily", "lily", "holly", "molly", "billy", "sally", "kelly",
+            "beverly", "wally", "milly", "tilly", "polly", "dolly", "carly",
+            "marly", "everly", "kimberly", "waverly", "charly", "hally"
         )
 
         /** Verbs that mark the words around a quote as attribution. */
@@ -248,13 +393,32 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
          * `verb Name` (`said Elara`) or `Name verb` (`Elara said`). The name
          * groups are named so either branch can be read back.
          */
-        /** A capitalised name at the very start of a sentence, then a lowercase verb. */
+        /**
+         * A capitalised name at the very start of a sentence, then a lowercase
+         * word — an action beat like `Marcus shook his head.`
+         *
+         * Every sentence starts with a capital, so this pattern alone proposes
+         * the first word of *every* narration sentence as a character. What
+         * makes it usable is [NON_NAMES] below, which has to know the ordinary
+         * words English sentences begin with; without them the cast fills up
+         * with "Even", "All", "Would" and "Not".
+         */
         val LEADING_SUBJECT = Regex("^($NAME)\\s+[a-z]")
 
+        /**
+         * Case-sensitive, and that is the whole point.
+         *
+         * This carried RegexOption.IGNORE_CASE so the verb list would match
+         * whatever case the prose used — but the flag applies to the entire
+         * pattern, including the `[A-Z]` that makes [NAME] a *name*. With it on,
+         * "wanted to say" attributed a character called "To", and a novel came
+         * out with a cast of 1,108 including "Is", "Or", "Of" and "Was". The
+         * verbs get their own inline `(?i:…)` instead, so they stay
+         * case-insensitive while names must still start with a capital.
+         */
         val ATTRIBUTION = Regex(
-            "\\b(?:$VERBS)\\b\\s+(?<nameAfter>$NAME)" +
-                "|(?<nameBefore>$NAME)\\s+\\b(?:$VERBS)\\b",
-            RegexOption.IGNORE_CASE
+            "\\b(?i:$VERBS)\\b\\s+(?<nameAfter>$NAME)" +
+                "|(?<nameBefore>$NAME)\\s+\\b(?i:$VERBS)\\b"
         )
     }
 }

@@ -90,12 +90,29 @@ fun ReaderLayout(
     doubleClickTranslation: Boolean,
     isLoading: Boolean,
     showMenu: Boolean,
+    highlights: List<com.skald.domain.model.analysis.Highlight>,
     menuVisibility: (ReaderEvent.OnMenuVisibility) -> Unit,
     openShareApp: (ReaderEvent.OnOpenShareApp) -> Unit,
     openWebBrowser: (ReaderEvent.OnOpenWebBrowser) -> Unit,
     openTranslator: (ReaderEvent.OnOpenTranslator) -> Unit,
-    openDictionary: (ReaderEvent.OnOpenDictionary) -> Unit
+    openDictionary: (ReaderEvent.OnOpenDictionary) -> Unit,
+    highlightSelection: (ReaderEvent.OnHighlightSelection) -> Unit,
+    askAiAboutSelection: (ReaderEvent.OnAskAiAboutSelection) -> Unit,
+    searchSelection: (ReaderEvent.OnSearchSelection) -> Unit,
+    showHighlight: (ReaderEvent.OnShowHighlight) -> Unit
 ) {
+    // A highlight can span paragraphs, so it is indexed under every one it
+    // touches. Built once per change rather than scanned per paragraph, which
+    // matters on a book with hundreds of highlights.
+    val highlightsByIndex = androidx.compose.runtime.remember(highlights) {
+        buildMap<Int, MutableList<com.skald.domain.model.analysis.Highlight>> {
+            highlights.forEach { highlight ->
+                for (index in highlight.readerIndex..highlight.endReaderIndex) {
+                    getOrPut(index) { mutableListOf() }.add(highlight)
+                }
+            }
+        }
+    }
     val activity = LocalActivity.current
     SelectionContainer(
         onCopyRequested = {
@@ -131,6 +148,22 @@ fun ReaderLayout(
                 ReaderEvent.OnOpenDictionary(
                     textToDefine = textToDefine
                 )
+            )
+        },
+        onHighlightRequested = { selectedText ->
+            highlightSelection(ReaderEvent.OnHighlightSelection(selectedText = selectedText))
+        },
+        onAskAiRequested = { selectedText ->
+            askAiAboutSelection(
+                ReaderEvent.OnAskAiAboutSelection(selectedText = selectedText)
+            )
+        },
+        onSearchNovelRequested = { selectedText ->
+            searchSelection(ReaderEvent.OnSearchSelection(selectedText = selectedText))
+        },
+        onSaveQuoteRequested = { selectedText ->
+            highlightSelection(
+                ReaderEvent.OnHighlightSelection(selectedText = selectedText, asQuote = true)
             )
         }
     ) { toolbarHidden ->
@@ -216,6 +249,9 @@ fun ReaderLayout(
                                     highlightedReading = highlightedReading,
                                     highlightedReadingThickness = highlightedReadingThickness,
                                     toolbarHidden = toolbarHidden,
+                                    highlights = highlightsByIndex[index].orEmpty(),
+                                    readerIndex = index,
+                                    showHighlight = showHighlight,
                                     openTranslator = openTranslator,
                                     menuVisibility = menuVisibility
                                 )

@@ -116,7 +116,10 @@ fun LibraryPager(
     HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { index ->
         val category = remember(categorizedBooks, index) {
             derivedStateOf {
-                categorizedBooks.value[index]
+                // The pager's page count and the categorised list update on
+                // separate snapshots, so for a frame the index can outrun the
+                // list during load. Guard it instead of crashing.
+                categorizedBooks.value.getOrNull(index) ?: emptyList()
             }
         }
 
