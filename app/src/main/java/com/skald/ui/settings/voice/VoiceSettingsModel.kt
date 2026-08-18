@@ -9,6 +9,7 @@ package com.skald.ui.settings.voice
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.skald.data.tts.CharacterAnalyzerProvider
 import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsModelInstaller
 import com.skald.data.tts.TtsPreferences
@@ -41,6 +42,8 @@ data class VoiceSettingsState(
     val speed: Float = 1.0f,
     val sleepTimerMinutes: Int = 0,
     val characterVoices: Boolean = false,
+    val deepScan: Boolean = false,
+    val deepScanModelInstalled: Boolean = false,
     /** True while the selected engine's weights are being loaded into memory. */
     val loadingVoices: Boolean = false
 )
@@ -49,7 +52,8 @@ data class VoiceSettingsState(
 class VoiceSettingsModel @Inject constructor(
     private val engines: TtsEngineProvider,
     private val installer: TtsModelInstaller,
-    private val preferences: TtsPreferences
+    private val preferences: TtsPreferences,
+    private val analyzers: CharacterAnalyzerProvider
 ) : ViewModel() {
 
     private val refresh = MutableStateFlow(0)
@@ -63,10 +67,14 @@ class VoiceSettingsModel @Inject constructor(
         preferences.engineId,
         preferences.voiceId,
         preferences.speed,
-        combine(preferences.sleepTimerMinutes, preferences.characterVoices) { a, b -> a to b },
+        combine(
+            preferences.sleepTimerMinutes,
+            preferences.characterVoices,
+            preferences.deepCharacterScan
+        ) { sleep, chars, deep -> Triple(sleep, chars, deep) },
         combine(refresh, local) { _, localState -> localState }
-    ) { engineId, voiceId, speed, sleepAndChars, localState ->
-        val (sleepTimer, characterVoices) = sleepAndChars
+    ) { engineId, voiceId, speed, sleepCharsDeep, localState ->
+        val (sleepTimer, characterVoices, deepScan) = sleepCharsDeep
         localState.copy(
             models = engines.available.map { model ->
                 TtsModelRow(
@@ -78,7 +86,9 @@ class VoiceSettingsModel @Inject constructor(
             selectedVoiceId = voiceId,
             speed = speed,
             sleepTimerMinutes = sleepTimer,
-            characterVoices = characterVoices
+            characterVoices = characterVoices,
+            deepScan = deepScan,
+            deepScanModelInstalled = analyzers.isDeepScanModelInstalled()
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VoiceSettingsState())
 
@@ -101,6 +111,12 @@ class VoiceSettingsModel @Inject constructor(
     fun setCharacterVoices(enabled: Boolean) = viewModelScope.launch {
         preferences.setCharacterVoices(enabled)
     }
+
+    fun setDeepScan(enabled: Boolean) = viewModelScope.launch {
+        preferences.setDeepCharacterScan(enabled)
+    }
+
+    fun refreshDeepScanModel() = refresh.update { it + 1 }
 
     fun deleteModel(id: TtsEngineId) = viewModelScope.launch {
         val engine = engines.engine(id)

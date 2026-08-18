@@ -58,6 +58,12 @@ class TtsPreferences @Inject constructor(
      */
     val characterVoices: Flow<Boolean> = store.data.map { it[CHARACTER_VOICES] ?: false }
 
+    /**
+     * Whether to run the on-device LLM deep scan for more accurate speaker and
+     * gender detection. Needs the model downloaded; off by default.
+     */
+    val deepCharacterScan: Flow<Boolean> = store.data.map { it[DEEP_SCAN] ?: false }
+
     suspend fun setEngine(id: TtsEngineId) = store.edit { prefs ->
         prefs[ENGINE] = id.name
         // Speaker indices mean different things to different models, so a
@@ -74,11 +80,15 @@ class TtsPreferences @Inject constructor(
     suspend fun setCharacterVoices(enabled: Boolean) =
         store.edit { it[CHARACTER_VOICES] = enabled }
 
+    suspend fun setDeepCharacterScan(enabled: Boolean) =
+        store.edit { it[DEEP_SCAN] = enabled }
+
     private companion object {
         val ENGINE = stringPreferencesKey("engine")
         val VOICE = intPreferencesKey("voice")
         val SPEED = floatPreferencesKey("speed")
         val SLEEP_TIMER = intPreferencesKey("sleep_timer")
         val CHARACTER_VOICES = booleanPreferencesKey("character_voices")
+        val DEEP_SCAN = booleanPreferencesKey("deep_character_scan")
     }
 }

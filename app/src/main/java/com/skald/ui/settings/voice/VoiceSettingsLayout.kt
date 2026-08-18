@@ -62,7 +62,9 @@ fun VoiceSettingsLayout(
     onSelectVoice: (Int) -> Unit,
     onSpeedChange: (Float) -> Unit,
     onSleepTimerChange: (Int) -> Unit,
-    onCharacterVoicesChange: (Boolean) -> Unit
+    onCharacterVoicesChange: (Boolean) -> Unit,
+    onDeepScanChange: (Boolean) -> Unit,
+    onDownloadDeepScanModel: () -> Unit
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -178,6 +180,55 @@ fun VoiceSettingsLayout(
                     checked = state.characterVoices,
                     onCheckedChange = onCharacterVoicesChange
                 )
+            }
+        }
+
+        if (state.characterVoices) {
+            item {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = state.deepScanModelInstalled) {
+                            onDeepScanChange(!state.deepScan)
+                        }
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        StyledText(
+                            text = stringResource(id = R.string.tts_deep_scan),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        StyledText(
+                            text = stringResource(id = R.string.tts_deep_scan_desc),
+                            style = MaterialTheme.typography.bodySmall
+                                .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = state.deepScan && state.deepScanModelInstalled,
+                        enabled = state.deepScanModelInstalled,
+                        onCheckedChange = onDeepScanChange
+                    )
+                }
+
+                if (!state.deepScanModelInstalled) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.Start
+                    ) {
+                        TextButton(onClick = onDownloadDeepScanModel) {
+                            StyledText(stringResource(id = R.string.tts_deep_scan_download))
+                        }
+                    }
+                } else {
+                    StyledText(
+                        text = stringResource(id = R.string.tts_deep_scan_ready),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium
+                            .copy(color = MaterialTheme.colorScheme.primary)
+                    )
+                }
             }
         }
 

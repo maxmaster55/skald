@@ -211,6 +211,10 @@ dependencies {
     // lock-screen / headset controls
     implementation("androidx.media:media:1.7.0")
 
+    // On-device small-LLM inference for the optional deep character scan
+    // (speaker attribution + gender). Model is downloaded separately.
+    implementation("com.google.mediapipe:tasks-genai:0.10.35")
+
     // Fast JVM unit tests (narration logic has no Android dependencies)
     testImplementation("junit:junit:4.13.2")
 

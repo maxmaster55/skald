@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,7 +44,8 @@ data class CastMember(
 @Singleton
 class NarrationSession @Inject constructor(
     private val engines: TtsEngineProvider,
-    private val preferences: TtsPreferences
+    private val preferences: TtsPreferences,
+    private val analyzers: com.skald.data.tts.CharacterAnalyzerProvider
 ) {
 
     private val segmenter = NarrationSegmenter()
@@ -61,6 +63,10 @@ class NarrationSession @Inject constructor(
 
     private var currentSpeed = 1.0f
     private var voices: List<TtsVoice> = emptyList()
+
+    private val scanScope =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    private var scanJob: kotlinx.coroutines.Job? = null
 
     /**
      * Prepare a book for playback: load the engine, segment the text, detect the
@@ -85,7 +91,12 @@ class NarrationSession @Inject constructor(
 
         // Assign voices with gender in mind: a female character prefers a female
         // voice from the pool where the engine labels its voices by gender.
-        if (characterVoicesOn) primeCast(utterances, registry, narratorVoiceId)
+        if (characterVoicesOn) {
+            primeCast(utterances, registry, narratorVoiceId)
+            if (preferences.deepCharacterScan.first()) {
+                startDeepScan(utterances, registry, narratorVoiceId)
+            }
+        }
 
         val startIndex = utterances.indexOfFirst { it.blockIndex >= startBlockIndex }
             .coerceAtLeast(0)
@@ -128,10 +139,40 @@ class NarrationSession @Inject constructor(
     }
 
     fun release() {
+        scanJob?.cancel()
         player?.release()
         player = null
         registry = null
         _cast.value = emptyList()
+    }
+
+    /**
+     * Refine the cast with the model in the background. Playback is already
+     * running on the heuristic assignments; when the slower model pass finishes,
+     * genders (and therefore gender-matched voices) are upgraded in place. New
+     * assignments only apply to characters not yet given a voice, so a voice a
+     * listener is currently hearing does not switch mid-book.
+     */
+    private fun startDeepScan(
+        utterances: List<Utterance>,
+        registry: CharacterVoiceRegistry,
+        narratorVoiceId: Int
+    ) {
+        val analyzer = analyzers.deepScanAnalyzer() ?: return
+        scanJob?.cancel()
+        scanJob = scanScope.launch {
+            val profiles = runCatching { analyzer.analyze(utterances) }.getOrNull() ?: return@launch
+            val pools = VoiceGenderPools(voices, narratorVoiceId)
+            val known = registry.assignments().keys
+            profiles.forEach { profile ->
+                // Only (re)assign characters the heuristic has not already voiced,
+                // so the model improves coverage without yanking a live voice.
+                if (profile.name !in known) {
+                    registry.assign(profile.name, pools.nextVoice(profile.gender))
+                }
+            }
+            refreshCast()
+        }
     }
 
     /** Flatten reader blocks into sentence-level utterances. */

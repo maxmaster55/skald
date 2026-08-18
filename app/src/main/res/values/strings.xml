@@ -538,5 +538,10 @@
     <string name="tts_cast">Cast</string>
     <string name="tts_scan_characters">Scan for characters</string>
     <string name="tts_no_cast">No characters detected yet</string>
+    <string name="tts_deep_scan_model">Character AI model</string>
+    <string name="tts_deep_scan">Deep character scan (AI)</string>
+    <string name="tts_deep_scan_desc">Use an on-device AI model for more accurate speaker and gender detection. Runs in the background.</string>
+    <string name="tts_deep_scan_download">Download AI model (~300 MB)</string>
+    <string name="tts_deep_scan_ready">AI model installed</string>
     <string name="off">Off</string>
 </resources>

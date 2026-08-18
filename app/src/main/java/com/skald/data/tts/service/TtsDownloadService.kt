@@ -51,6 +51,9 @@ class TtsDownloadService : Service() {
     @Inject
     lateinit var engines: TtsEngineProvider
 
+    @Inject
+    lateinit var analyzers: com.skald.data.tts.CharacterAnalyzerProvider
+
     private val scope = CoroutineScope(SupervisorJob())
     private var job: Job? = null
 
@@ -68,6 +71,27 @@ class TtsDownloadService : Service() {
                 finish()
                 return START_NOT_STICKY
             }
+        }
+
+        if (intent?.action == ACTION_DEEP_SCAN_MODEL) {
+            if (job?.isActive == true) return START_STICKY
+            startForegroundWith(deepScanNotification(indeterminate = true, percent = 0))
+            job = scope.launch {
+                installer.installFile(
+                    com.skald.data.tts.CharacterAnalyzerProvider.DEEP_SCAN_MODEL_URL,
+                    analyzers.modelFile,
+                    DEEP_SCAN_MODEL_BYTES
+                ).collect { install ->
+                    when (install) {
+                        is TtsInstallState.Downloading -> notify(
+                            deepScanNotification(false, (install.fraction * 100).toInt())
+                        )
+                        is TtsInstallState.Installed, is TtsInstallState.Failed -> finish()
+                        else -> Unit
+                    }
+                }
+            }
+            return START_STICKY
         }
 
         val engineId = intent?.getStringExtra(EXTRA_ENGINE_ID)
@@ -162,6 +186,26 @@ class TtsDownloadService : Service() {
             .build()
     }
 
+    private fun deepScanNotification(indeterminate: Boolean, percent: Int): android.app.Notification {
+        val cancel = PendingIntent.getService(
+            this, 1,
+            Intent(this, TtsDownloadService::class.java).setAction(ACTION_CANCEL),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val status = if (indeterminate) getString(R.string.tts_download_starting)
+        else getString(R.string.tts_download_progress, percent)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.tts_deep_scan_model))
+            .setContentText(status)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(100, percent, indeterminate)
+            .addAction(0, getString(R.string.cancel), cancel)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
@@ -185,6 +229,8 @@ class TtsDownloadService : Service() {
         private const val NOTIFICATION_ID = 4021
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_TTS_DOWNLOAD"
         private const val EXTRA_ENGINE_ID = "engine_id"
+        const val ACTION_DEEP_SCAN_MODEL = "com.skald.action.DOWNLOAD_DEEP_SCAN_MODEL"
+        private const val DEEP_SCAN_MODEL_BYTES = 300_000_000L
 
         private val _state = MutableStateFlow<TtsDownloadState?>(null)
 
@@ -194,6 +240,12 @@ class TtsDownloadService : Service() {
         fun start(context: Context, engineId: TtsEngineId) {
             val intent = Intent(context, TtsDownloadService::class.java)
                 .putExtra(EXTRA_ENGINE_ID, engineId.name)
+            context.startForegroundService(intent)
+        }
+
+        fun downloadDeepScanModel(context: Context) {
+            val intent = Intent(context, TtsDownloadService::class.java)
+                .setAction(ACTION_DEEP_SCAN_MODEL)
             context.startForegroundService(intent)
         }
 

@@ -54,6 +54,32 @@ class TtsModelInstaller @Inject constructor(
     fun modelDir(model: TtsModel): File = File(ttsDir, model.installDirName)
 
     /**
+     * Download a single file (e.g. the deep-scan LLM's .task) to [destination],
+     * emitting progress. Used for models that are one file rather than an
+     * archive, so there is no extraction step.
+     */
+    fun installFile(url: String, destination: File, expectedBytes: Long): Flow<TtsInstallState> =
+        flow {
+            if (destination.exists()) {
+                emit(TtsInstallState.Installed(destination))
+                return@flow
+            }
+            destination.parentFile?.mkdirs()
+            val partial = File(destination.parentFile, destination.name + ".part")
+            try {
+                download(url, partial, expectedBytes) { read, total ->
+                    emit(TtsInstallState.Downloading(read, total))
+                }
+                partial.renameTo(destination)
+                emit(TtsInstallState.Installed(destination))
+            } catch (throwable: Throwable) {
+                partial.delete()
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                emit(TtsInstallState.Failed(throwable))
+            }
+        }.flowOn(Dispatchers.IO)
+
+    /**
      * A model counts as installed only once the marker file is written, so a
      * download killed midway is never mistaken for a usable model.
      */

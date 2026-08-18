@@ -50,7 +50,10 @@ fun VoiceSettingsContent(
 
     // A finished download changes what is on disk, which nothing observes.
     LaunchedEffect(download?.install) {
-        if (download?.install is TtsInstallState.Installed) model.onInstallFinished()
+        if (download?.install is TtsInstallState.Installed) {
+            model.onInstallFinished()
+            model.refreshDeepScanModel()
+        }
     }
 
     Scaffold(
@@ -78,7 +81,9 @@ fun VoiceSettingsContent(
             onSelectVoice = model::setVoice,
             onSpeedChange = model::setSpeed,
             onSleepTimerChange = model::setSleepTimer,
-            onCharacterVoicesChange = model::setCharacterVoices
+            onCharacterVoicesChange = model::setCharacterVoices,
+            onDeepScanChange = model::setDeepScan,
+            onDownloadDeepScanModel = { TtsDownloadService.downloadDeepScanModel(context) }
         )
     }
 }
