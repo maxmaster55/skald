@@ -34,7 +34,10 @@ class TtsEngineProvider @Inject constructor(
     fun engine(id: TtsEngineId): TtsEngine =
         engines[id] ?: error("No TTS engine registered for $id")
 
-    fun isInstalled(id: TtsEngineId): Boolean = installer.isInstalled(engine(id).model)
+    fun isInstalled(id: TtsEngineId): Boolean {
+        val model = engine(id).model
+        return model.isBuiltIn || installer.isInstalled(model)
+    }
 
     /**
      * Returns a loaded, ready-to-use engine, or a failure if its model has not
@@ -43,6 +46,10 @@ class TtsEngineProvider @Inject constructor(
      */
     suspend fun loaded(id: TtsEngineId): Result<TtsEngine> {
         val engine = engine(id)
+        if (engine.model.isBuiltIn) {
+            // No files to point at; the engine sources everything from the OS.
+            return engine.load(installer.modelDir(engine.model)).map { engine }
+        }
         if (!installer.isInstalled(engine.model)) {
             return Result.failure(TtsModelNotInstalled(engine.model))
         }

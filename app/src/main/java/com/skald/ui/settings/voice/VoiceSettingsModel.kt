@@ -40,6 +40,7 @@ data class VoiceSettingsState(
     val selectedVoiceId: Int = 0,
     val speed: Float = 1.0f,
     val sleepTimerMinutes: Int = 0,
+    val characterVoices: Boolean = false,
     /** True while the selected engine's weights are being loaded into memory. */
     val loadingVoices: Boolean = false
 )
@@ -62,9 +63,10 @@ class VoiceSettingsModel @Inject constructor(
         preferences.engineId,
         preferences.voiceId,
         preferences.speed,
-        preferences.sleepTimerMinutes,
+        combine(preferences.sleepTimerMinutes, preferences.characterVoices) { a, b -> a to b },
         combine(refresh, local) { _, localState -> localState }
-    ) { engineId, voiceId, speed, sleepTimer, localState ->
+    ) { engineId, voiceId, speed, sleepAndChars, localState ->
+        val (sleepTimer, characterVoices) = sleepAndChars
         localState.copy(
             models = engines.available.map { model ->
                 TtsModelRow(
@@ -75,7 +77,8 @@ class VoiceSettingsModel @Inject constructor(
             },
             selectedVoiceId = voiceId,
             speed = speed,
-            sleepTimerMinutes = sleepTimer
+            sleepTimerMinutes = sleepTimer,
+            characterVoices = characterVoices
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VoiceSettingsState())
 
@@ -93,6 +96,10 @@ class VoiceSettingsModel @Inject constructor(
 
     fun setSleepTimer(minutes: Int) = viewModelScope.launch {
         preferences.setSleepTimerMinutes(minutes)
+    }
+
+    fun setCharacterVoices(enabled: Boolean) = viewModelScope.launch {
+        preferences.setCharacterVoices(enabled)
     }
 
     fun deleteModel(id: TtsEngineId) = viewModelScope.launch {

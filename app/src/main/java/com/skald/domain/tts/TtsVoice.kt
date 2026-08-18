@@ -17,7 +17,14 @@ data class TtsVoice(
     val id: Int,
     val displayName: String,
     /** BCP-47-ish tag, e.g. `en-US`. Used to pick a sensible default per book. */
-    val language: String
+    val language: String,
+    /**
+     * The voice's own gender where the engine labels it (Kokoro ids encode it),
+     * else [com.skald.domain.tts.narration.Gender.UNKNOWN]. Drives gender-matched
+     * character casting.
+     */
+    val gender: com.skald.domain.tts.narration.Gender =
+        com.skald.domain.tts.narration.Gender.UNKNOWN
 )
 
 /** One unit of work handed to an engine — in practice a sentence or two. */

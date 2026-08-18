@@ -77,7 +77,8 @@ fun VoiceSettingsContent(
             onDeleteModel = model::deleteModel,
             onSelectVoice = model::setVoice,
             onSpeedChange = model::setSpeed,
-            onSleepTimerChange = model::setSleepTimer
+            onSleepTimerChange = model::setSleepTimer,
+            onCharacterVoicesChange = model::setCharacterVoices
         )
     }
 }

@@ -11,6 +11,7 @@ import android.app.Application
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -35,12 +36,13 @@ class TtsPreferences @Inject constructor(
     private val store get() = application.ttsDataStore
 
     /**
-     * Piper is the default rather than the best-sounding model: it is the only
-     * tier measured fast enough to play while a book is still converting.
+     * Defaults to the device's own voice so playback works on first run with no
+     * download. The settings screen points users to Piper for better quality
+     * once they are ready to fetch a model.
      */
     val engineId: Flow<TtsEngineId> = store.data.map { prefs ->
         prefs[ENGINE]?.let { runCatching { TtsEngineId.valueOf(it) }.getOrNull() }
-            ?: TtsEngineId.PIPER
+            ?: TtsEngineId.SYSTEM
     }
 
     val voiceId: Flow<Int> = store.data.map { it[VOICE] ?: 0 }
@@ -48,6 +50,13 @@ class TtsPreferences @Inject constructor(
     val speed: Flow<Float> = store.data.map { it[SPEED] ?: 1.0f }
 
     val sleepTimerMinutes: Flow<Int> = store.data.map { it[SLEEP_TIMER] ?: 0 }
+
+    /**
+     * Whether to give each detected character their own voice. Off by default:
+     * it only helps on a multi-speaker engine and some readers prefer a single
+     * narrator.
+     */
+    val characterVoices: Flow<Boolean> = store.data.map { it[CHARACTER_VOICES] ?: false }
 
     suspend fun setEngine(id: TtsEngineId) = store.edit { prefs ->
         prefs[ENGINE] = id.name
@@ -62,10 +71,14 @@ class TtsPreferences @Inject constructor(
 
     suspend fun setSleepTimerMinutes(minutes: Int) = store.edit { it[SLEEP_TIMER] = minutes }
 
+    suspend fun setCharacterVoices(enabled: Boolean) =
+        store.edit { it[CHARACTER_VOICES] = enabled }
+
     private companion object {
         val ENGINE = stringPreferencesKey("engine")
         val VOICE = intPreferencesKey("voice")
         val SPEED = floatPreferencesKey("speed")
         val SLEEP_TIMER = intPreferencesKey("sleep_timer")
+        val CHARACTER_VOICES = booleanPreferencesKey("character_voices")
     }
 }

@@ -1,0 +1,76 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.data.tts.playback
+
+import android.app.Application
+import android.content.Intent
+import com.skald.domain.model.reader.ReaderText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * The one entry point the rest of the app uses to start and steer narration.
+ *
+ * It hides the split between the [NarrationSession] (which holds the audio and
+ * state) and the [NarrationService] (which keeps it alive in the background):
+ * callers just say "read this book from here" and observe [state] and [cast].
+ */
+@Singleton
+class NarrationController @Inject constructor(
+    private val application: Application,
+    private val session: NarrationSession
+) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    val state: StateFlow<NarrationState> get() = session.state
+    val cast: StateFlow<List<CastMember>> get() = session.cast
+
+    /**
+     * Begin reading [readerText] aloud from the block at [startIndex]. Brings up
+     * the foreground service first so audio survives the app being backgrounded,
+     * then loads the engine and starts playback (which may take a second or two).
+     */
+    fun listen(readerText: List<ReaderText>, startIndex: Int) {
+        application.startForegroundService(
+            Intent(application, NarrationService::class.java)
+        )
+        scope.launch {
+            runCatching { session.start(readerText, startIndex) }
+        }
+    }
+
+    fun togglePlayPause() = session.togglePlayPause()
+    fun next() = session.next()
+    fun previous() = session.previous()
+    fun seekTo(index: Int) = session.seekTo(index)
+    fun setSpeed(speed: Float) = session.setSpeed(speed)
+    fun assignVoice(name: String, voiceId: Int) = session.assignVoice(name, voiceId)
+
+    /** Arm or cancel (minutes = 0) the sleep timer, handled by the service. */
+    fun setSleepTimer(minutes: Int) {
+        application.startService(
+            Intent(application, NarrationService::class.java)
+                .setAction(NarrationService.ACTION_SLEEP)
+                .putExtra(NarrationService.EXTRA_SLEEP_MINUTES, minutes)
+        )
+    }
+
+    fun stop() {
+        session.stop()
+        application.startService(
+            Intent(application, NarrationService::class.java)
+                .setAction(NarrationService.ACTION_STOP)
+        )
+    }
+}

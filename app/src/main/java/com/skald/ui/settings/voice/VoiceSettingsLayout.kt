@@ -61,7 +61,8 @@ fun VoiceSettingsLayout(
     onDeleteModel: (TtsEngineId) -> Unit,
     onSelectVoice: (Int) -> Unit,
     onSpeedChange: (Float) -> Unit,
-    onSleepTimerChange: (Int) -> Unit
+    onSleepTimerChange: (Int) -> Unit,
+    onCharacterVoicesChange: (Boolean) -> Unit
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -154,6 +155,33 @@ fun VoiceSettingsLayout(
         }
 
         item {
+            SectionHeader(stringResource(id = R.string.tts_character_voices))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onCharacterVoicesChange(!state.characterVoices) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    StyledText(
+                        text = stringResource(id = R.string.tts_character_voices),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    StyledText(
+                        text = stringResource(id = R.string.tts_character_voices_desc),
+                        style = MaterialTheme.typography.bodySmall
+                            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = state.characterVoices,
+                    onCheckedChange = onCharacterVoicesChange
+                )
+            }
+        }
+
+        item {
             SectionHeader(stringResource(id = R.string.tts_sleep_timer))
             Row(
                 Modifier
@@ -232,12 +260,14 @@ private fun ModelCard(
                 )
             )
 
-            StyledText(
-                text = "${model.totalDownloadBytes / 1_000_000} MB · " +
-                    "${"%.2f".format(model.realTimeFactor)}x realtime · ${model.license}",
-                style = MaterialTheme.typography.labelSmall
-                    .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-            )
+            if (!model.isBuiltIn) {
+                StyledText(
+                    text = "${model.totalDownloadBytes / 1_000_000} MB · " +
+                        "${"%.2f".format(model.realTimeFactor)}x realtime · ${model.license}",
+                    style = MaterialTheme.typography.labelSmall
+                        .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+            }
 
             when (install) {
                 is TtsInstallState.Downloading -> {
@@ -284,17 +314,20 @@ private fun ModelCard(
                 }
 
                 else -> {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        if (row.installed) {
-                            TextButton(onClick = onDelete) {
-                                StyledText(stringResource(id = R.string.tts_delete_model))
-                            }
-                        } else {
-                            TextButton(onClick = onDownload) {
-                                StyledText(stringResource(id = R.string.tts_download))
+                    // Built-in voices have nothing to download or delete.
+                    if (!model.isBuiltIn) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            if (row.installed) {
+                                TextButton(onClick = onDelete) {
+                                    StyledText(stringResource(id = R.string.tts_delete_model))
+                                }
+                            } else {
+                                TextButton(onClick = onDownload) {
+                                    StyledText(stringResource(id = R.string.tts_download))
+                                }
                             }
                         }
                     }

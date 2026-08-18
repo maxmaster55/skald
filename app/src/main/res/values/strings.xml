@@ -526,5 +526,17 @@
     <string name="tts_speed">Speed</string>
     <string name="tts_sleep_timer">Sleep timer</string>
     <string name="tts_download_failed">Download failed</string>
+    <string name="tts_playback_channel">Narration playback</string>
+    <string name="tts_playing">Reading aloud</string>
+    <string name="tts_play">Play</string>
+    <string name="tts_pause">Pause</string>
+    <string name="tts_previous">Previous</string>
+    <string name="tts_next">Next</string>
+    <string name="tts_listen">Listen</string>
+    <string name="tts_character_voices">Character voices</string>
+    <string name="tts_character_voices_desc">Give each character their own voice</string>
+    <string name="tts_cast">Cast</string>
+    <string name="tts_scan_characters">Scan for characters</string>
+    <string name="tts_no_cast">No characters detected yet</string>
     <string name="off">Off</string>
 </resources>

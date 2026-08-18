@@ -14,6 +14,7 @@ package com.skald.domain.tts
  * Persisted by [name], so entries must not be renamed once shipped.
  */
 enum class TtsEngineId {
+    SYSTEM,
     KOKORO,
     MATCHA,
     PIPER,
@@ -59,6 +60,12 @@ data class TtsModel(
 ) {
     /** Whether this model can feed live playback rather than a background convert. */
     val keepsUpWithPlayback: Boolean get() = realTimeFactor < REALTIME_HEADROOM
+
+    /**
+     * A built-in engine (the device's own TTS) ships no downloadable weights:
+     * it is always available and cannot be deleted.
+     */
+    val isBuiltIn: Boolean get() = downloadUrl.isEmpty()
 
     val totalDownloadBytes: Long get() = downloadBytes + extraFiles.sumOf { it.sizeBytes }
 

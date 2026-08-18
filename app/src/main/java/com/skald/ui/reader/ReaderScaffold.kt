@@ -30,6 +30,7 @@ import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.model.reader.ReaderText.Chapter
 import com.skald.presentation.reader.ReaderEvent
+import com.skald.ui.reader.narration.ReaderNarrationBar
 import com.skald.presentation.reader.model.Checkpoint
 import com.skald.presentation.reader.model.ReaderFontThickness
 import com.skald.presentation.reader.model.ReaderHorizontalGesture
@@ -148,18 +149,22 @@ fun ReaderScaffold(
                 enter = slideInVertically { it },
                 exit = slideOutVertically { it }
             ) {
-                ReaderBottomBar(
-                    book = book,
-                    progress = progress,
-                    text = text,
-                    listState = listState,
-                    lockMenu = lockMenu,
-                    checkpoints = checkpoints,
-                    bottomBarPadding = bottomBarPadding,
-                    restoreCheckpoint = restoreCheckpoint,
-                    scroll = scroll,
-                    changeProgress = changeProgress
-                )
+                androidx.compose.foundation.layout.Column {
+                    // Skald's mini player sits just above the reader's own bar.
+                    ReaderNarrationBar(text = text, listState = listState)
+                    ReaderBottomBar(
+                        book = book,
+                        progress = progress,
+                        text = text,
+                        listState = listState,
+                        lockMenu = lockMenu,
+                        checkpoints = checkpoints,
+                        bottomBarPadding = bottomBarPadding,
+                        restoreCheckpoint = restoreCheckpoint,
+                        scroll = scroll,
+                        changeProgress = changeProgress
+                    )
+                }
             }
         }
     ) {

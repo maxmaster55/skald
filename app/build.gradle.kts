@@ -207,6 +207,13 @@ dependencies {
     // tar.bz2 extraction for downloaded voice models
     implementation("org.apache.commons:commons-compress:1.28.0")
 
+    // MediaSession + MediaStyle notification for background playback and
+    // lock-screen / headset controls
+    implementation("androidx.media:media:1.7.0")
+
+    // Fast JVM unit tests (narration logic has no Android dependencies)
+    testImplementation("junit:junit:4.13.2")
+
     // On-device instrumentation (TTS has to be measured on real hardware)
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

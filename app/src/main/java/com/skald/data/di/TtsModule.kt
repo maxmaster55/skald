@@ -7,6 +7,7 @@
 
 package com.skald.data.di
 
+import com.skald.data.tts.AndroidSystemTtsEngine
 import com.skald.data.tts.KittenTtsEngine
 import com.skald.data.tts.KokoroTtsEngine
 import com.skald.data.tts.MatchaTtsEngine
@@ -39,8 +40,10 @@ object TtsModule {
         kokoro: KokoroTtsEngine,
         matcha: MatchaTtsEngine,
         piper: PiperTtsEngine,
-        kitten: KittenTtsEngine
+        kitten: KittenTtsEngine,
+        system: AndroidSystemTtsEngine
     ): Map<TtsEngineId, TtsEngine> = mapOf(
+        TtsEngineId.SYSTEM to system,
         TtsEngineId.KOKORO to kokoro,
         TtsEngineId.MATCHA to matcha,
         TtsEngineId.PIPER to piper,

@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFF">
+    <!-- An open book with a sound wave, matching Skald's read-aloud identity. -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M12,5C10.5,4 8,3.5 5.5,3.5C4,3.5 2.5,3.8 1.5,4.3L1.5,18.3C2.5,17.8 4,17.5 5.5,17.5C7.5,17.5 9.5,17.9 11,18.7L11,5.5C11.3,5.3 11.7,5.1 12,5Z" />
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M13,5.5L13,18.7C14.5,17.9 16.5,17.5 18.5,17.5C20,17.5 21.5,17.8 22.5,18.3L22.5,4.3C21.5,3.8 20,3.5 18.5,3.5C16,3.5 13.5,4 13,5.5Z"
+        android:fillAlpha="0.55" />
+</vector>
