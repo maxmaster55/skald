@@ -841,6 +841,11 @@
     <string name="model_browser_filter_job">For</string>
     <string name="model_browser_filter_hint">Runs on</string>
     <string name="model_browser_most_downloaded">Most downloaded</string>
+    <string name="model_browser_recommended_for_device">Recommended for your device</string>
+    <string name="model_browser_compatible">Compatible</string>
+    <string name="model_browser_may_be_slow">May be slow on your device</string>
+    <string name="model_browser_too_large">Too large for your device</string>
+    <string name="model_browser_sort_by">Sort by</string>
     <string name="online_cover">Find cover online</string>
     <string name="online_cover_desc">Search Open Library and AniList for artwork</string>
     <string name="online_cover_title">Pick a cover</string>

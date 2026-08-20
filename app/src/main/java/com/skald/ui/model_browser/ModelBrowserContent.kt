@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -49,6 +50,7 @@ import com.skald.R
 import com.skald.data.embeddings.Accelerator
 import com.skald.data.models.ModelKind
 import com.skald.data.models.HuggingFaceFile
+import com.skald.data.models.RecommendationTier
 import com.skald.data.models.HuggingFaceRepo
 import com.skald.data.models.HuggingFaceSuggestion
 import com.skald.presentation.model_browser.ModelBrowserState
@@ -202,6 +204,7 @@ fun ModelBrowserContent(
                 items(state.files, key = { it.fileName }) { file ->
                     FileRow(
                         file = file,
+                        recommendation = state.fileRecommendations[file.fileName] ?: RecommendationTier.COMPATIBLE,
                         downloading = state.downloading?.modelId == file.modelId(),
                         downloadFraction = state.downloading?.fraction
                             ?.takeIf { state.downloading?.modelId == file.modelId() },
@@ -420,8 +423,50 @@ private fun SectionHeader(text: String) {
 }
 
 @Composable
+private fun RecommendationBadge(recommendation: RecommendationTier) {
+    val (backgroundColor, textColor, text) = when (recommendation) {
+        RecommendationTier.RECOMMENDED -> Triple(
+            MaterialTheme.colorScheme.tertiary,
+            MaterialTheme.colorScheme.onTertiary,
+            R.string.model_browser_recommended_for_device
+        )
+        RecommendationTier.SLOW -> Triple(
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+            R.string.model_browser_may_be_slow
+        )
+        RecommendationTier.TOO_LARGE -> Triple(
+            MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+            MaterialTheme.colorScheme.onError,
+            R.string.model_browser_too_large
+        )
+        else -> return
+    }
+    
+    Surface(
+        modifier = Modifier
+            .padding(2.dp)
+            .height(20.dp),
+        shape = MaterialTheme.shapes.small,
+        color = backgroundColor,
+        contentColor = textColor
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StyledText(
+                text = stringResource(text),
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+    }
+}
+
+@Composable
 private fun FileRow(
     file: HuggingFaceFile,
+    recommendation: RecommendationTier,
     downloading: Boolean,
     downloadFraction: Float?,
     installed: Boolean,
@@ -442,11 +487,18 @@ private fun FileRow(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(Modifier.weight(1f)) {
-                StyledText(
-                    text = file.fileName.removeSuffix(".gguf"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StyledText(
+                        text = file.fileName.removeSuffix(".gguf"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (recommendation != RecommendationTier.COMPATIBLE) {
+                        Spacer(Modifier.width(8.dp))
+                        RecommendationBadge(recommendation = recommendation)
+                    }
+                }
                 StyledText(
                     text = stringResource(
                         R.string.model_browser_quant_size,

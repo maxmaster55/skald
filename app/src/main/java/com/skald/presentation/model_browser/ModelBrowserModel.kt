@@ -21,6 +21,9 @@ import com.skald.data.embeddings.Accelerator
 import com.skald.data.models.ModelFormat
 import com.skald.data.models.HuggingFaceSuggestion
 import com.skald.data.models.LlmModel
+import com.skald.data.models.RecommendationTier
+import android.app.ActivityManager
+import android.content.Context
 import com.skald.data.models.ModelKind
 import com.skald.data.models.curatedSuggestions
 import com.skald.data.tts.CharacterAnalyzerProvider
@@ -65,10 +68,16 @@ data class ModelBrowserState(
     /** Shown on an empty search box; verified models that work in this app. */
     val suggestions: List<HuggingFaceSuggestion> = emptyList(),
 
+    /** Device RAM available in bytes. */
+    val deviceRamBytes: Long = 0L,
+
     /** The repo whose files are open, if any. */
     val openRepo: HuggingFaceRepo? = null,
     val files: List<HuggingFaceFile> = emptyList(),
     val loadingFiles: Boolean = false,
+
+    /** Recommendation tiers for displayed files, keyed by file name. */
+    val fileRecommendations: Map<String, RecommendationTier> = emptyMap(),
 
     /** Models the user added from the Hub. */
     val added: List<LlmModel> = emptyList(),
@@ -103,6 +112,7 @@ class ModelBrowserModel @Inject constructor(
 ) : ViewModel() {
 
     private val modelsDir = File(application.filesDir, "models")
+    private val deviceRamBytes = getDeviceRamBytes(application)
 
     private val _state = MutableStateFlow(ModelBrowserState())
     val state = _state.asStateFlow()
@@ -110,6 +120,7 @@ class ModelBrowserModel @Inject constructor(
     private var searchJob: Job? = null
 
     init {
+        _state.update { it.copy(deviceRamBytes = deviceRamBytes) }
         _state.update { it.copy(suggestions = curatedSuggestions()) }
         search()
 
@@ -239,6 +250,7 @@ class ModelBrowserModel @Inject constructor(
         viewModelScope.launch(Dispatchers.Default) {
             catalog.ggufFiles(repo.id, formats = _state.value.tags.formats())
                 .onSuccess { files ->
+                    updateFileRecommendations(files)
                     _state.update { it.copy(files = files, loadingFiles = false) }
                 }
                 .onFailure { failure ->
@@ -353,6 +365,49 @@ class ModelBrowserModel @Inject constructor(
         is IOException -> cause.message ?: "Download failed"
         is kotlinx.coroutines.CancellationException -> "Download cancelled"
         else -> cause.message ?: "Download failed"
+    }
+
+    /** Get available device RAM in bytes. */
+    private fun getDeviceRamBytes(application: Application): Long {
+        return Runtime.getRuntime().maxMemory()
+    }
+
+    /**
+     * Compute recommendation tier for a model based on device capabilities.
+     * 
+     * Factors:
+     * - Too Large: model bytes > 80% of available RAM
+     * - Recommended: model is in suggestions and marked as recommended
+     * - Compatible: model fits in available RAM with comfortable margin
+     * - Slow: model is very large (>1GB) but fits
+     */
+    private fun computeRecommendationTier(file: HuggingFaceFile, deviceRam: Long): RecommendationTier {
+        // Check if model fits
+        val maxSafeSize = (deviceRam * 0.8).toLong()  // 80% of available RAM
+        if (file.bytes > maxSafeSize) return RecommendationTier.TOO_LARGE
+        
+        // Check if model is suggested and recommended
+        val isRecommended = _state.value.suggestions.any { 
+            it.file.repoId == file.repoId && 
+            it.file.fileName == file.fileName && 
+            it.recommended
+        }
+        if (isRecommended) return RecommendationTier.RECOMMENDED
+        
+        // Check if it'''s a large model that might be slow
+        if (file.bytes > 1_000_000_000L) return RecommendationTier.SLOW
+        
+        // Otherwise compatible
+        return RecommendationTier.COMPATIBLE
+    }
+    
+    /** Compute recommendations for all displayed files and update state. */
+    private fun updateFileRecommendations(files: List<HuggingFaceFile>) {
+        if (_state.value.deviceRamBytes == 0L) return
+        val recommendations = files.associate { file ->
+            file.fileName to computeRecommendationTier(file, _state.value.deviceRamBytes)
+        }
+        _state.update { it.copy(fileRecommendations = recommendations) }
     }
 }
 
