@@ -45,6 +45,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.parcelize.Parcelize
 import com.skald.core.helpers.calculateProgress
+import com.skald.domain.model.reader.ColorPreset
 import com.skald.presentation.navigator.Screen
 import com.skald.presentation.reader.model.ReaderColorEffects
 import com.skald.presentation.reader.model.ReaderProgressCount
@@ -117,11 +118,28 @@ data class ReaderScreen(
             }
         }
 
+        // When the user has left the reader color preset on "auto" (the
+        // default, and true again unless they explicitly picked/edited a
+        // preset), the reader follows the app's dark-theme setting instead of
+        // whatever preset happens to be selected in the database — using a
+        // dedicated dark preset so text stays readable on a dark background.
+        val isDarkTheme = settings.darkTheme.value.isDark()
+        val effectiveColorPreset = remember(
+            settings.readerColorAutoTheme.value,
+            isDarkTheme,
+            settingsState.value.selectedColorPreset
+        ) {
+            if (settings.readerColorAutoTheme.lastValue) {
+                if (isDarkTheme) ColorPreset.autoDark else ColorPreset.default
+            } else {
+                settingsState.value.selectedColorPreset
+            }
+        }
         val backgroundColor = animateColorAsState(
-            targetValue = settingsState.value.selectedColorPreset.backgroundColor
+            targetValue = effectiveColorPreset.backgroundColor
         )
         val fontColor = animateColorAsState(
-            targetValue = settingsState.value.selectedColorPreset.fontColor
+            targetValue = effectiveColorPreset.fontColor
         )
         val lineHeight = remember(
             settings.fontSize.value,
@@ -429,6 +447,7 @@ data class ReaderScreen(
             lockMenu = state.value.lockMenu,
             contentPadding = contentPadding,
             verticalPadding = verticalPadding,
+            readingMode = settings.readingMode.value,
             horizontalGesture = settings.horizontalGesture.value,
             horizontalGestureScroll = settings.horizontalGestureScroll.value,
             horizontalGestureSensitivity = horizontalGestureSensitivity,

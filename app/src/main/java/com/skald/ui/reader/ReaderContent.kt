@@ -28,6 +28,7 @@ import com.skald.presentation.reader.ReaderEvent
 import com.skald.presentation.reader.model.Checkpoint
 import com.skald.presentation.reader.model.ReaderFontThickness
 import com.skald.presentation.reader.model.ReaderHorizontalGesture
+import com.skald.presentation.reader.model.ReaderReadingMode
 import com.skald.presentation.reader.model.ReaderTextAlignment
 import com.skald.presentation.settings.SettingsEvent
 import com.skald.ui.reader.model.FontWithName
@@ -60,6 +61,7 @@ fun ReaderContent(
     lockMenu: Boolean,
     contentPadding: PaddingValues,
     verticalPadding: Dp,
+    readingMode: ReaderReadingMode,
     horizontalGesture: ReaderHorizontalGesture,
     horizontalGestureScroll: Float,
     horizontalGestureSensitivity: Dp,
@@ -156,6 +158,7 @@ fun ReaderContent(
             lockMenu = lockMenu,
             contentPadding = contentPadding,
             verticalPadding = verticalPadding,
+            readingMode = readingMode,
             horizontalGesture = horizontalGesture,
             horizontalGestureScroll = horizontalGestureScroll,
             horizontalGestureSensitivity = horizontalGestureSensitivity,
