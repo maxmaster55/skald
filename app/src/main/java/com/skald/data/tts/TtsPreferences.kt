@@ -194,6 +194,25 @@ class TtsPreferences @Inject constructor(
     suspend fun setWifiOnlyDownloads(enabled: Boolean) =
         store.edit { it[WIFI_ONLY_DOWNLOADS] = enabled }
 
+    /**
+     * How many seconds to skip when using rewind/fast-forward controls during
+     * audiobook playback. Default is 10 seconds.
+     */
+    val skipIntervalSeconds: Flow<Int> = store.data.map { it[SKIP_INTERVAL_SECONDS] ?: 10 }
+
+    suspend fun setSkipIntervalSeconds(seconds: Int) =
+        store.edit { it[SKIP_INTERVAL_SECONDS] = seconds }
+
+    /**
+     * Default playback speed for new audiobook playback sessions. The per-book
+     * speed will override this if it was previously set for that book.
+     * Default is 1.0x.
+     */
+    val defaultPlaybackSpeed: Flow<Float> = store.data.map { it[DEFAULT_PLAYBACK_SPEED] ?: 1.0f }
+
+    suspend fun setDefaultPlaybackSpeed(speed: Float) =
+        store.edit { it[DEFAULT_PLAYBACK_SPEED] = speed }
+
     companion object {
         val ENGINE = stringPreferencesKey("engine")
         val VOICE = intPreferencesKey("voice")
@@ -218,5 +237,7 @@ class TtsPreferences @Inject constructor(
         const val PROVIDER_AUTO = "auto"
         val DEEP_SCAN_MODEL_ID = stringPreferencesKey("deep_scan_model_id")
         val VULKAN_ISOLATE_FAILED = booleanPreferencesKey("vulkan_isolate_failed")
+        val SKIP_INTERVAL_SECONDS = intPreferencesKey("skip_interval_seconds")
+        val DEFAULT_PLAYBACK_SPEED = floatPreferencesKey("default_playback_speed")
     }
 }

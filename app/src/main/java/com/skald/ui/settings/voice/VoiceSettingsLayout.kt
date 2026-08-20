@@ -50,6 +50,8 @@ fun VoiceSettingsLayout(
     onSpeedChange: (Float) -> Unit,
     onPitchChange: (Float) -> Unit,
     onSleepTimerChange: (Int) -> Unit,
+    onSkipIntervalChange: (Int) -> Unit,
+    onDefaultSpeedChange: (Float) -> Unit,
     onCharacterVoicesChange: (Boolean) -> Unit,
     onProviderChange: (String) -> Unit
 ) {
@@ -234,6 +236,43 @@ fun VoiceSettingsLayout(
                 }
             }
         }
+
+        item {
+            SectionHeader(stringResource(id = R.string.skip_interval_option))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SKIP_INTERVAL_OPTIONS.forEach { seconds ->
+                    FilterChip(
+                        selected = state.skipIntervalSeconds == seconds,
+                        onClick = { onSkipIntervalChange(seconds) },
+                        label = {
+                            StyledText("${seconds}s")
+                        }
+                    )
+                }
+            }
+        }
+
+        item {
+            SectionHeader(stringResource(id = R.string.default_playback_speed))
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                StyledText(
+                    text = "%.2fx".format(state.defaultPlaybackSpeed),
+                    style = MaterialTheme.typography.bodyMedium
+                        .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+                Slider(
+                    value = state.defaultPlaybackSpeed,
+                    onValueChange = onDefaultSpeedChange,
+                    valueRange = 0.5f..3.0f,
+                    steps = 9
+                )
+            }
+        }
     }
 }
 
@@ -251,3 +290,4 @@ private fun SectionHeader(text: String) {
 }
 
 private val SLEEP_TIMER_OPTIONS = listOf(0, 15, 30, 45, 60)
+private val SKIP_INTERVAL_OPTIONS = listOf(5, 10, 15, 30, 60)

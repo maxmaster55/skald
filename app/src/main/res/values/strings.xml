@@ -857,4 +857,10 @@
     <string name="chat_no_model">No answer model installed. Passages will still be shown — download a model in AI settings for written answers.</string>
     <string name="chat_pick_book">Choose a book</string>
     <string name="chat_screen">Ask</string>
+
+    <!-- Settings customization round 2 -->
+    <string name="skip_interval_option">Skip interval</string>
+    <string name="default_playback_speed">Default playback speed</string>
+    <string name="notify_analysis_complete_option">Analysis complete notifications</string>
+    <string name="notify_analysis_complete_option_desc">Show notifications when analysis finishes</string>
 </resources>

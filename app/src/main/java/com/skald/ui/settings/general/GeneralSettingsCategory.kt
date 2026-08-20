@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.skald.ui.settings.general.components.AppLanguageOption
 import com.skald.ui.settings.general.components.DoublePressExitOption
 import com.skald.ui.settings.general.components.HapticFeedbackOption
+import com.skald.ui.settings.general.components.NotificationToggleOption
 
 fun LazyListScope.GeneralSettingsCategory(
     topPadding: Dp = 16.dp,
@@ -37,6 +38,10 @@ fun LazyListScope.GeneralSettingsCategory(
 
     item {
         HapticFeedbackOption()
+    }
+
+    item {
+        NotificationToggleOption()
     }
 
     item {

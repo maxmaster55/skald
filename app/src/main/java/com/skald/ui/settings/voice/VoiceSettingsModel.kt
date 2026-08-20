@@ -49,7 +49,11 @@ data class VoiceSettingsState(
     /** True while the selected engine's weights are being loaded into memory. */
     val loadingVoices: Boolean = false,
     /** "cpu" or "nnapi" — the ONNX Runtime execution provider for synthesis. */
-    val ttsProvider: String = "cpu"
+    val ttsProvider: String = "cpu",
+    /** How many seconds to skip with rewind/fast-forward controls. */
+    val skipIntervalSeconds: Int = 10,
+    /** Default playback speed for new audiobook sessions. */
+    val defaultPlaybackSpeed: Float = 1.0f
 )
 
 @HiltViewModel
@@ -94,7 +98,9 @@ class VoiceSettingsModel @Inject constructor(
             deepScan = deepScan,
             deepScanModelInstalled = analyzers.isDeepScanModelInstalled(),
             ttsProvider = ttsProviderValue,
-            pitch = pitchValue
+            pitch = pitchValue,
+            skipIntervalSeconds = skipIntervalSecondsValue,
+            defaultPlaybackSpeed = defaultPlaybackSpeedValue
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VoiceSettingsState())
 
@@ -120,6 +126,12 @@ class VoiceSettingsModel @Inject constructor(
     @Volatile
     private var pitchValue: Float = 1.0f
 
+    @Volatile
+    private var skipIntervalSecondsValue: Int = 10
+
+    @Volatile
+    private var defaultPlaybackSpeedValue: Float = 1.0f
+
     init {
         viewModelScope.launch {
             preferences.ttsProvider.collect {
@@ -130,6 +142,18 @@ class VoiceSettingsModel @Inject constructor(
         viewModelScope.launch {
             preferences.pitch.collect {
                 pitchValue = it
+                refresh.update { n -> n + 1 }
+            }
+        }
+        viewModelScope.launch {
+            preferences.skipIntervalSeconds.collect {
+                skipIntervalSecondsValue = it
+                refresh.update { n -> n + 1 }
+            }
+        }
+        viewModelScope.launch {
+            preferences.defaultPlaybackSpeed.collect {
+                defaultPlaybackSpeedValue = it
                 refresh.update { n -> n + 1 }
             }
         }
@@ -150,6 +174,14 @@ class VoiceSettingsModel @Inject constructor(
     fun setSpeed(value: Float) = viewModelScope.launch { preferences.setSpeed(value) }
 
     fun setPitch(value: Float) = viewModelScope.launch { preferences.setPitch(value) }
+
+    fun setSkipIntervalSeconds(seconds: Int) = viewModelScope.launch {
+        preferences.setSkipIntervalSeconds(seconds)
+    }
+
+    fun setDefaultPlaybackSpeed(speed: Float) = viewModelScope.launch {
+        preferences.setDefaultPlaybackSpeed(speed)
+    }
 
     fun setSleepTimer(minutes: Int) = viewModelScope.launch {
         preferences.setSleepTimerMinutes(minutes)
