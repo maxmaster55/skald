@@ -34,9 +34,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.skald.R
 import com.skald.data.analysis.EmbeddingChoice
+import com.skald.data.compute.ComputeReport
 import com.skald.data.embeddings.Accelerator
 import com.skald.data.models.LlmModel
+import com.skald.data.tts.TtsInstallState
+import com.skald.data.tts.service.ModelDownloadService
+import com.skald.domain.tts.TtsEngineId
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.settings.voice.TtsModelRow
 
 /**
  * Choose the model for one job.
@@ -55,7 +60,14 @@ fun AiModelPickerSheet(
     onSelectEmbedding: (EmbeddingChoice) -> Unit,
     onDeleteLlm: (LlmModel) -> Unit,
     onDeleteEmbedding: (EmbeddingChoice) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    narrationModels: List<TtsModelRow> = emptyList(),
+    narrationDownload: ModelDownloadService.TtsDownloadState? = null,
+    computeReports: Map<String, ComputeReport> = emptyMap(),
+    onSelectNarrationEngine: (TtsEngineId) -> Unit = {},
+    onDownloadNarrationModel: (TtsEngineId) -> Unit = {},
+    onCancelNarrationDownload: () -> Unit = {},
+    onDeleteNarrationModel: (TtsEngineId) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -71,6 +83,7 @@ fun AiModelPickerSheet(
                         AiJob.CHARACTERS -> R.string.ai_job_characters
                         AiJob.QUESTIONS -> R.string.ai_job_questions
                         AiJob.SEARCH -> R.string.ai_job_search
+                        AiJob.NARRATION -> R.string.ai_job_narration
                     }
                 ),
                 modifier = Modifier.padding(horizontal = 24.dp),
@@ -79,7 +92,23 @@ fun AiModelPickerSheet(
             Spacer(Modifier.height(12.dp))
 
             LazyColumn(Modifier.fillMaxWidth()) {
-                if (job == AiJob.SEARCH) {
+                if (job == AiJob.NARRATION) {
+                    items(narrationModels, key = { "narration-${it.model.engineId.name}" }) { row ->
+                        val active = narrationDownload?.engineId == row.model.engineId
+                        NarrationModelCard(
+                            row = row,
+                            install = if (active) narrationDownload?.install else null,
+                            report = computeReports[row.model.displayName],
+                            onSelect = {
+                                onSelectNarrationEngine(row.model.engineId)
+                                onDismiss()
+                            },
+                            onDownload = { onDownloadNarrationModel(row.model.engineId) },
+                            onCancel = onCancelNarrationDownload,
+                            onDelete = { onDeleteNarrationModel(row.model.engineId) }
+                        )
+                    }
+                } else if (job == AiJob.SEARCH) {
                     items(state.embeddingModels, key = { it.model.id }) { row ->
                         PickerRow(
                             name = row.model.displayName,

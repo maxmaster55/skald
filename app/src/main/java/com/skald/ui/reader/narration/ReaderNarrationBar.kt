@@ -98,6 +98,25 @@ fun ReaderNarrationBar(
                     }
                 }
 
+                NarrationStatus.ERROR -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StyledText(
+                            text = state.errorMessage
+                                ?: stringResource(id = R.string.tts_narration_error),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 8.dp),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.error
+                            ),
+                            maxLines = 2
+                        )
+                        IconButton(onClick = { model.stop() }) {
+                            Icon(Icons.Outlined.Close, contentDescription = null)
+                        }
+                    }
+                }
+
                 else -> {
                     val playing = state.status == NarrationStatus.PLAYING
                     Row(verticalAlignment = Alignment.CenterVertically) {

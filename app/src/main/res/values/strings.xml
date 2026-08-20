@@ -555,6 +555,7 @@
     <string name="tts_download_failed">Download failed</string>
     <string name="tts_playback_channel">Narration playback</string>
     <string name="tts_playing">Reading aloud</string>
+    <string name="tts_narration_error">Reading aloud stopped unexpectedly</string>
     <string name="tts_play">Play</string>
     <string name="tts_pause">Pause</string>
     <string name="tts_previous">Previous</string>
@@ -643,6 +644,8 @@
     <string name="ai_job_questions_desc">Answers questions about a novel from passages it retrieves.</string>
     <string name="ai_job_search">Semantic search</string>
     <string name="ai_job_search_desc">Finds passages by meaning rather than exact words.</string>
+    <string name="ai_job_narration">Reading aloud</string>
+    <string name="ai_job_narration_desc">Turns the book into spoken audio, live or as an audiobook.</string>
     <string name="ai_model_none">No model selected</string>
     <string name="ai_gpu">GPU acceleration</string>
     <string name="ai_gpu_desc">Offload model layers to the GPU. Turn off if answers look wrong or playback stutters.</string>

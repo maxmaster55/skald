@@ -189,7 +189,14 @@ private fun AiSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSetting
             onSelectEmbedding = model::selectEmbeddingModel,
             onDeleteLlm = model::deleteModel,
             onDeleteEmbedding = model::deleteEmbeddingModel,
-            onDismiss = { picker = null }
+            onDismiss = { picker = null },
+            narrationModels = narrationState.models,
+            narrationDownload = narrationDownload,
+            computeReports = state.computeReports,
+            onSelectNarrationEngine = voiceModel::selectEngine,
+            onDownloadNarrationModel = { ModelDownloadService.start(context, it) },
+            onCancelNarrationDownload = { ModelDownloadService.cancel(context) },
+            onDeleteNarrationModel = voiceModel::deleteModel
         )
     }
 }

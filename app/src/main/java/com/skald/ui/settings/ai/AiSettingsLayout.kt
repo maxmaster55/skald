@@ -187,15 +187,26 @@ fun AiSettingsLayout(
             )
         }
 
-        NarrationModelSection(
-            models = narrationModels,
-            download = narrationDownload,
-            computeReports = computeReports,
-            onSelectEngine = onSelectNarrationEngine,
-            onDownload = onDownloadNarrationModel,
-            onCancelDownload = onCancelNarrationDownload,
-            onDeleteModel = onDeleteNarrationModel
-        )
+        item(key = "job-narration") {
+            val selectedRow = narrationModels.firstOrNull { it.selected }
+            val activeDownload = narrationDownload
+                ?.takeIf { it.engineId == selectedRow?.model?.engineId }
+                ?.install
+            JobCard(
+                title = stringResource(R.string.ai_job_narration),
+                description = stringResource(R.string.ai_job_narration_desc),
+                modelName = selectedRow?.model?.displayName,
+                installed = selectedRow?.installed == true,
+                bytes = selectedRow?.model?.totalDownloadBytes ?: 0,
+                bytesOnDisk = selectedRow?.model?.installedBytes ?: 0,
+                download = activeDownload,
+                report = computeReports[selectedRow?.model?.displayName],
+                onChange = { onOpenPicker(AiJob.NARRATION) },
+                onDownload = {
+                    selectedRow?.model?.engineId?.let(onDownloadNarrationModel)
+                }
+            )
+        }
 
         item(key = "hardware-test") {
             Row(

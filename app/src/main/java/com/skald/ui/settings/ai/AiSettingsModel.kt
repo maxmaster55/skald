@@ -56,7 +56,7 @@ data class EmbeddingModelUi(
  * and "what answers my questions" are, and those happen to be answerable by the
  * same catalogue.
  */
-enum class AiJob { CHARACTERS, QUESTIONS, SEARCH }
+enum class AiJob { CHARACTERS, QUESTIONS, SEARCH, NARRATION }
 
 data class AiSettingsState(
     val deepScanEnabled: Boolean = false,
@@ -352,7 +352,7 @@ class AiSettingsModel @Inject constructor(
         when (job) {
             AiJob.CHARACTERS -> analyzers.selectModel(model)
             AiJob.QUESTIONS -> analyzers.selectQaModel(model)
-            AiJob.SEARCH -> Unit
+            AiJob.SEARCH, AiJob.NARRATION -> Unit
         }
         refreshModels()
     }

@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,52 +29,17 @@ import androidx.compose.ui.unit.dp
 import com.skald.R
 import com.skald.data.compute.ComputeReport
 import com.skald.data.tts.TtsInstallState
-import com.skald.data.tts.service.ModelDownloadService
-import com.skald.domain.tts.TtsEngineId
 import com.skald.ui.common.components.common.StyledText
-import com.skald.ui.settings.components.SettingsSectionHeader
 import com.skald.ui.settings.voice.TtsModelRow
 import kotlin.math.roundToInt
 
 /**
- * Which narration engine/model reads a book aloud, moved here from the Voice
- * tab so every job's model — characters, questions, search, and now narration
- * — is chosen from the same place. The Voice tab keeps only what happens once
- * a model is already selected: which voice, how fast, how it sounds.
+ * One narration engine/model, presented as a picker-sheet row. Chosen from the
+ * same job-card + sheet pattern the other AI jobs use — see [AiModelPickerSheet]
+ * and the "job-narration" card in [AiSettingsLayout].
  */
-fun LazyListScope.NarrationModelSection(
-    models: List<TtsModelRow>,
-    download: ModelDownloadService.TtsDownloadState?,
-    computeReports: Map<String, ComputeReport>,
-    onSelectEngine: (TtsEngineId) -> Unit,
-    onDownload: (TtsEngineId) -> Unit,
-    onCancelDownload: () -> Unit,
-    onDeleteModel: (TtsEngineId) -> Unit
-) {
-    item(key = "narration-model-header") {
-        SettingsSectionHeader(stringResource(id = R.string.tts_model))
-    }
-
-    items(models, key = { "narration-${it.model.engineId.name}" }) { row ->
-        val active = download?.engineId == row.model.engineId
-        NarrationModelCard(
-            row = row,
-            install = if (active) download?.install else null,
-            // Published by TtsEngineProvider.probeSpeech, keyed the same way
-            // the AI tab's own job cards key into this map — by the model's
-            // display name, since that is what a SPEECH ComputeReport is
-            // filed under.
-            report = computeReports[row.model.displayName],
-            onSelect = { onSelectEngine(row.model.engineId) },
-            onDownload = { onDownload(row.model.engineId) },
-            onCancel = onCancelDownload,
-            onDelete = { onDeleteModel(row.model.engineId) }
-        )
-    }
-}
-
 @Composable
-private fun NarrationModelCard(
+internal fun NarrationModelCard(
     row: TtsModelRow,
     install: TtsInstallState?,
     report: ComputeReport?,

@@ -62,6 +62,7 @@ import coil.compose.AsyncImage
 import com.skald.R
 import com.skald.data.tts.playback.CastMember
 import com.skald.data.tts.playback.NarrationState
+import com.skald.data.tts.playback.NarrationStatus
 import com.skald.ui.common.components.common.StyledText
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -164,7 +165,10 @@ fun PlayerContent(
                 )
             }
 
-            if (state.text.isNotBlank()) {
+            if (state.status == NarrationStatus.ERROR) {
+                Spacer(Modifier.height(20.dp))
+                ErrorBanner(state.errorMessage)
+            } else if (state.text.isNotBlank()) {
                 Spacer(Modifier.height(20.dp))
                 NowReading(state)
             }
@@ -251,6 +255,35 @@ private fun NowReading(state: NarrationState) {
                         color = MaterialTheme.colorScheme.primary
                     ),
                     maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** Shown instead of [NowReading] when narration has stopped with an error. */
+@Composable
+private fun ErrorBanner(message: String?) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            StyledText(
+                text = stringResource(R.string.tts_narration_error),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            )
+            if (!message.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                StyledText(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    maxLines = 3
                 )
             }
         }

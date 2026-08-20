@@ -384,7 +384,7 @@ class NarrationPlayer(
         const val BUFFER_SECONDS = 3
 
         /** How often the audible position is republished. */
-        const val POSITION_INTERVAL_MS = 1000L
+        const val POSITION_INTERVAL_MS = 100L
 
         /**
          * Average speech rate at 1.0x, used to estimate the parts of the book
