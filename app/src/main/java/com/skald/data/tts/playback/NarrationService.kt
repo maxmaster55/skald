@@ -107,8 +107,8 @@ class NarrationService : Service() {
                             .notifySafely(notification)
                     // IDLE is also the state before the first sentence is ready,
                     // so it must not tear the service down — only a finished book
-                    // (ENDED) or an explicit stop does that.
-                    NarrationStatus.ENDED -> stopPlayback()
+                    // (ENDED), a failed start (ERROR), or an explicit stop does that.
+                    NarrationStatus.ENDED, NarrationStatus.ERROR -> stopPlayback()
                     NarrationStatus.IDLE -> Unit
                 }
             }
