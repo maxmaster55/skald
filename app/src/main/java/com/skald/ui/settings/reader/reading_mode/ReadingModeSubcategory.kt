@@ -21,6 +21,7 @@ import com.skald.ui.settings.reader.reading_mode.components.HorizontalGestureOpt
 import com.skald.ui.settings.reader.reading_mode.components.HorizontalGesturePullAnimOption
 import com.skald.ui.settings.reader.reading_mode.components.HorizontalGestureScrollOption
 import com.skald.ui.settings.reader.reading_mode.components.HorizontalGestureSensitivityOption
+import com.skald.ui.settings.reader.reading_mode.components.ReadingModeOption
 
 fun LazyListScope.ReadingModeSubcategory(
     titleColor: @Composable () -> Color = { MaterialTheme.colorScheme.primary },
@@ -34,6 +35,10 @@ fun LazyListScope.ReadingModeSubcategory(
         showTitle = showTitle,
         showDivider = showDivider
     ) {
+        item {
+            ReadingModeOption()
+        }
+
         item {
             HorizontalGestureOption()
         }

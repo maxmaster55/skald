@@ -7,6 +7,7 @@
 package com.skald.ui.reader
 
 import android.os.Build
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
@@ -21,7 +22,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,6 +41,7 @@ import com.skald.domain.model.reader.ReaderText
 import com.skald.presentation.reader.ReaderEvent
 import com.skald.presentation.reader.model.ReaderFontThickness
 import com.skald.presentation.reader.model.ReaderHorizontalGesture
+import com.skald.presentation.reader.model.ReaderReadingMode
 import com.skald.presentation.reader.model.ReaderTextAlignment
 import com.skald.ui.common.components.common.AnimatedVisibility
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
@@ -54,6 +59,7 @@ fun ReaderLayout(
     listState: LazyListState,
     contentPadding: PaddingValues,
     verticalPadding: Dp,
+    readingMode: ReaderReadingMode = ReaderReadingMode.CONTINUOUS,
     horizontalGesture: ReaderHorizontalGesture,
     horizontalGestureScroll: Float,
     horizontalGestureSensitivity: Dp,
@@ -200,66 +206,145 @@ fun ReaderLayout(
                     isLoading = isLoading
                 )
         ) {
-            LazyColumnWithScrollbar(
-                state = listState,
-                enableScrollbar = false,
-                parentModifier = Modifier.weight(1f),
-                modifier = Modifier,
-                userScrollEnabled = !horizontalGestureDisableScrolling,
-                contentPadding = PaddingValues(
-                    top = (WindowInsets.displayCutout.asPaddingValues()
-                        .calculateTopPadding() + paragraphHeight)
-                        .coerceAtLeast(18.dp),
-                    bottom = (WindowInsets.displayCutout.asPaddingValues()
-                        .calculateBottomPadding() + paragraphHeight)
-                        .coerceAtLeast(18.dp),
+            val renderEntry: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int, ReaderText) -> Unit = { index, entry ->
+                ReaderLayoutText(
+                    showMenu = showMenu,
+                    entry = entry,
+                    imagesCornersRoundness = imagesCornersRoundness,
+                    imagesAlignment = imagesAlignment,
+                    imagesWidth = imagesWidth,
+                    imagesColorEffects = imagesColorEffects,
+                    fontFamily = fontFamily,
+                    fontColor = fontColor,
+                    lineHeight = lineHeight,
+                    fontThickness = fontThickness,
+                    fontStyle = fontStyle,
+                    chapterTitleAlignment = chapterTitleAlignment,
+                    textAlignment = textAlignment,
+                    horizontalAlignment = horizontalAlignment,
+                    fontSize = fontSize,
+                    letterSpacing = letterSpacing,
+                    sidePadding = sidePadding,
+                    paragraphIndentation = paragraphIndentation,
+                    doubleClickTranslation = doubleClickTranslation,
+                    highlightedReading = highlightedReading,
+                    highlightedReadingThickness = highlightedReadingThickness,
+                    highlightedReadingAlpha = highlightedReadingAlpha,
+                    currentReadingBlockIndex = currentReadingBlockIndex,
+                    toolbarHidden = toolbarHidden,
+                    highlights = highlightsByIndex[index].orEmpty(),
+                    readerIndex = index,
+                    showHighlight = showHighlight,
+                    openTranslator = openTranslator,
+                    menuVisibility = menuVisibility
                 )
-            ) {
-                itemsIndexed(
-                    text,
-                    key = { index, _ -> index }
-                ) { index, entry ->
-                    val previousEntry = text.getOrNull(index - 1)
+            }
 
-                    when {
-                        !images && (entry is ReaderText.Image || previousEntry is ReaderText.Image) -> return@itemsIndexed
-                        !imagesCaptions && previousEntry is ReaderText.Image -> return@itemsIndexed
-                        else -> {
-                            SpacedItem(
-                                index = index,
-                                spacing = paragraphHeight
-                            ) {
-                                ReaderLayoutText(
-                                    showMenu = showMenu,
-                                    entry = entry,
-                                    imagesCornersRoundness = imagesCornersRoundness,
-                                    imagesAlignment = imagesAlignment,
-                                    imagesWidth = imagesWidth,
-                                    imagesColorEffects = imagesColorEffects,
-                                    fontFamily = fontFamily,
-                                    fontColor = fontColor,
-                                    lineHeight = lineHeight,
-                                    fontThickness = fontThickness,
-                                    fontStyle = fontStyle,
-                                    chapterTitleAlignment = chapterTitleAlignment,
-                                    textAlignment = textAlignment,
-                                    horizontalAlignment = horizontalAlignment,
-                                    fontSize = fontSize,
-                                    letterSpacing = letterSpacing,
-                                    sidePadding = sidePadding,
-                                    paragraphIndentation = paragraphIndentation,
-                                    doubleClickTranslation = doubleClickTranslation,
-                                    highlightedReading = highlightedReading,
-                                    highlightedReadingThickness = highlightedReadingThickness,
-                                    highlightedReadingAlpha = highlightedReadingAlpha,
-                                    currentReadingBlockIndex = currentReadingBlockIndex,
-                                    toolbarHidden = toolbarHidden,
-                                    highlights = highlightsByIndex[index].orEmpty(),
-                                    readerIndex = index,
-                                    showHighlight = showHighlight,
-                                    openTranslator = openTranslator,
-                                    menuVisibility = menuVisibility
-                                )
+            when (readingMode) {
+                ReaderReadingMode.CONTINUOUS -> {
+                    LazyColumnWithScrollbar(
+                        state = listState,
+                        enableScrollbar = false,
+                        parentModifier = Modifier.weight(1f),
+                        modifier = Modifier,
+                        userScrollEnabled = !horizontalGestureDisableScrolling,
+                        contentPadding = PaddingValues(
+                            top = (WindowInsets.displayCutout.asPaddingValues()
+                                .calculateTopPadding() + paragraphHeight)
+                                .coerceAtLeast(18.dp),
+                            bottom = (WindowInsets.displayCutout.asPaddingValues()
+                                .calculateBottomPadding() + paragraphHeight)
+                                .coerceAtLeast(18.dp),
+                        )
+                    ) {
+                        itemsIndexed(
+                            text,
+                            key = { index, _ -> index }
+                        ) { index, entry ->
+                            val previousEntry = text.getOrNull(index - 1)
+
+                            when {
+                                !images && (entry is ReaderText.Image || previousEntry is ReaderText.Image) -> return@itemsIndexed
+                                !imagesCaptions && previousEntry is ReaderText.Image -> return@itemsIndexed
+                                else -> {
+                                    SpacedItem(
+                                        index = index,
+                                        spacing = paragraphHeight
+                                    ) {
+                                        renderEntry(index, entry)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ReaderReadingMode.PAGINATED -> {
+                    // Genuine pagination is a text-measurement problem (fitting
+                    // paragraphs exactly to the viewport). As a pragmatic,
+                    // well-scoped approximation, each *chapter* becomes a page:
+                    // content is split into discrete, full-screen pages and
+                    // swiping left/right animates a page-turn (slide)
+                    // transition between them via HorizontalPager. A chapter
+                    // longer than one screen still scrolls vertically inside
+                    // its own page.
+                    val pages = remember(text) {
+                        val ranges = mutableListOf<IntRange>()
+                        var start = 0
+                        text.forEachIndexed { index, entry ->
+                            if (entry is ReaderText.Chapter && index != 0) {
+                                ranges += start until index
+                                start = index
+                            }
+                        }
+                        if (start <= text.lastIndex) ranges += start..text.lastIndex
+                        if (ranges.isEmpty() && text.isNotEmpty()) ranges += 0..text.lastIndex
+                        ranges
+                    }
+                    val pagerState = rememberPagerState(pageCount = { pages.size })
+
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.weight(1f),
+                        userScrollEnabled = !horizontalGestureDisableScrolling
+                    ) { page ->
+                        val range = pages.getOrNull(page) ?: return@HorizontalPager
+                        val pageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+                        LazyColumnWithScrollbar(
+                            state = pageListState,
+                            enableScrollbar = false,
+                            parentModifier = Modifier.fillMaxSize(),
+                            modifier = Modifier,
+                            userScrollEnabled = true,
+                            contentPadding = PaddingValues(
+                                top = (WindowInsets.displayCutout.asPaddingValues()
+                                    .calculateTopPadding() + paragraphHeight)
+                                    .coerceAtLeast(18.dp),
+                                bottom = (WindowInsets.displayCutout.asPaddingValues()
+                                    .calculateBottomPadding() + paragraphHeight)
+                                    .coerceAtLeast(18.dp),
+                            )
+                        ) {
+                            itemsIndexed(
+                                range.map { it to text[it] },
+                                key = { _, pair -> pair.first }
+                            ) { _, pair ->
+                                val (index, entry) = pair
+                                val previousEntry = text.getOrNull(index - 1)
+
+                                when {
+                                    !images && (entry is ReaderText.Image || previousEntry is ReaderText.Image) -> return@itemsIndexed
+                                    !imagesCaptions && previousEntry is ReaderText.Image -> return@itemsIndexed
+                                    else -> {
+                                        SpacedItem(
+                                            index = index,
+                                            spacing = paragraphHeight
+                                        ) {
+                                            renderEntry(index, entry)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

@@ -338,6 +338,15 @@
     <string name="screen_orientation_locked_portrait">Locked portrait</string>
     <string name="screen_orientation_locked_landscape">Locked landscape</string>
 
+    <!-- Reading Mode properties -->
+    <string name="reading_mode_option">Reading mode</string>
+    <string name="reading_mode_continuous">Continuous scroll</string>
+    <string name="reading_mode_paginated">Paginated (page turn)</string>
+
+    <!-- Reader color auto theme -->
+    <string name="reader_color_auto_theme_option">Match system theme</string>
+    <string name="reader_color_auto_theme_option_desc">Automatically switch the reader\'s background and text colors to a dark preset when your phone is in dark mode. Turns off if you pick a color preset manually.</string>
+
     <!-- Horizontal Gesture properties -->
     <string name="horizontal_gesture_off">Off</string>
     <string name="horizontal_gesture_on">On</string>

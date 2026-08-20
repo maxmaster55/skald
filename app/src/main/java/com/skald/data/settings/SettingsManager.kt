@@ -36,6 +36,7 @@ import com.skald.presentation.reader.model.ReaderColorEffects
 import com.skald.presentation.reader.model.ReaderFontThickness
 import com.skald.presentation.reader.model.ReaderHorizontalGesture
 import com.skald.presentation.reader.model.ReaderProgressCount
+import com.skald.presentation.reader.model.ReaderReadingMode
 import com.skald.presentation.reader.model.ReaderScreenOrientation
 import com.skald.presentation.reader.model.ReaderTextAlignment
 import com.skald.ui.reader.data.ReaderData
@@ -210,6 +211,13 @@ class SettingsManager @Inject constructor(
     val screenBrightness = setting<Float, Double>(
         key = doublePreferencesKey("screen_brightness"), default = 0.5f,
         serialize = { it.toDouble() }, deserialize = { it.toFloat() }
+    )
+    val readerColorAutoTheme = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("reader_color_auto_theme"), default = true
+    )
+    val readingMode = setting<ReaderReadingMode, String>(
+        key = stringPreferencesKey("reading_mode"), default = ReaderReadingMode.CONTINUOUS,
+        serialize = { it.name }, deserialize = { ReaderReadingMode.valueOf(it) }
     )
     val horizontalGesture = setting<ReaderHorizontalGesture, String>(
         key = stringPreferencesKey("horizontal_gesture"), default = ReaderHorizontalGesture.OFF,

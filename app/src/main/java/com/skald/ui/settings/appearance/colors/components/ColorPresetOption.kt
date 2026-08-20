@@ -70,6 +70,7 @@ import com.skald.ui.common.components.common.AnimatedVisibility
 import com.skald.ui.common.components.common.IconButton
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.components.settings.ColorPickerWithTitle
+import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.settings.components.SettingsSubcategoryTitle
 import com.skald.ui.theme.FadeTransitionPreservingSpace
 import com.skald.ui.theme.Transitions
@@ -78,6 +79,7 @@ import com.skald.ui.theme.Transitions
 fun ColorPresetOption(backgroundColor: Color) {
     val settingsModel = hiltViewModel<SettingsModel>()
     val state = settingsModel.state.collectAsStateWithLifecycle()
+    val settings = LocalSettings.current
 
     val reorderableListState = rememberReorderableLazyListState(
         lazyListState = state.value.colorPresetListState
@@ -136,6 +138,9 @@ fun ColorPresetOption(backgroundColor: Color) {
                             settingsModel.onEvent(SettingsEvent.OnConfirmReorderColorPresets)
                         },
                         onClick = {
+                            // An explicit manual pick opts the reader out of
+                            // auto-matching the system theme.
+                            settings.readerColorAutoTheme.update(false)
                             settingsModel.onEvent(
                                 SettingsEvent.OnSelectColorPreset(
                                     id = colorPreset.id
@@ -200,6 +205,7 @@ fun ColorPresetOption(backgroundColor: Color) {
                 presetId = state.value.selectedColorPreset.id,
                 title = stringResource(id = R.string.background_color_option),
                 onValueChange = {
+                    settings.readerColorAutoTheme.update(false)
                     settingsModel.onEvent(
                         SettingsEvent.OnUpdateColorPresetColor(
                             id = state.value.selectedColorPreset.id,
@@ -214,6 +220,7 @@ fun ColorPresetOption(backgroundColor: Color) {
                 presetId = state.value.selectedColorPreset.id,
                 title = stringResource(id = R.string.font_color_option),
                 onValueChange = {
+                    settings.readerColorAutoTheme.update(false)
                     settingsModel.onEvent(
                         SettingsEvent.OnUpdateColorPresetColor(
                             id = state.value.selectedColorPreset.id,

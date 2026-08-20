@@ -52,7 +52,14 @@ class AndroidSystemTtsEngine @Inject constructor(
 
     override val model = SYSTEM_TTS
 
+    // Written on the TextToSpeech init callback (main thread) and on
+    // release (main thread), but read from synthesize() on Dispatchers.IO —
+    // without @Volatile the IO thread can observe a stale null/empty value
+    // (a JMM visibility race), which is what made the device-voice tier
+    // intermittently fail to play or throw "System TTS is not loaded".
+    @Volatile
     private var tts: TextToSpeech? = null
+    @Volatile
     private var availableVoices: List<Voice> = emptyList()
 
     // System engines vary their output rate, so it is probed once at load from
@@ -79,18 +86,24 @@ class AndroidSystemTtsEngine @Inject constructor(
     override suspend fun onLoad(modelDir: File): Result<Unit> = runCatching {
         val engine = awaitInit()
 
-        // Prefer real Voice objects (each is a distinct speaker); fall back to
-        // languages on engines that expose no voices. Sorted for a stable index,
-        // since our voice ids are positions in this list.
-        availableVoices = runCatching {
-            engine.voices
-                ?.filterNot { it.isNetworkConnectionRequired || it.features.orEmpty()
-                    .contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-                ?.sortedBy { it.name }
-                .orEmpty()
-        }.getOrDefault(emptyList())
+        // awaitInit() resumes on whatever thread TextToSpeech's init callback
+        // ran on (the main thread), so hop back to IO before doing the file
+        // I/O below (probing the sample rate renders and reads a WAV) — this
+        // used to run on the main thread and could jank/ANR the first load.
+        withContext(Dispatchers.IO) {
+            // Prefer real Voice objects (each is a distinct speaker); fall back to
+            // languages on engines that expose no voices. Sorted for a stable index,
+            // since our voice ids are positions in this list.
+            availableVoices = runCatching {
+                engine.voices
+                    ?.filterNot { it.isNetworkConnectionRequired || it.features.orEmpty()
+                        .contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+                    ?.sortedBy { it.name }
+                    .orEmpty()
+            }.getOrDefault(emptyList())
 
-        probedSampleRate = probeSampleRate(engine)
+            probedSampleRate = probeSampleRate(engine)
+        }
     }
 
     override suspend fun synthesize(

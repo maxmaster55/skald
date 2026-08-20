@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import com.skald.R
+import com.skald.ui.settings.appearance.colors.components.ColorPresetAutoThemeOption
 import com.skald.ui.settings.appearance.colors.components.ColorPresetOption
 import com.skald.ui.settings.appearance.colors.components.FastColorPresetChangeOption
 import com.skald.ui.settings.appearance.colors.components.HighlightedReadingAlphaOption
@@ -32,6 +33,10 @@ fun LazyListScope.ColorsSubcategory(
         showTitle = showTitle,
         showDivider = showDivider
     ) {
+        item {
+            ColorPresetAutoThemeOption()
+        }
+
         item {
             ColorPresetOption(
                 backgroundColor = backgroundColor.invoke()
