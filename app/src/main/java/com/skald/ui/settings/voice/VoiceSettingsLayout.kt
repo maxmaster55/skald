@@ -51,7 +51,6 @@ fun VoiceSettingsLayout(
     onPitchChange: (Float) -> Unit,
     onSleepTimerChange: (Int) -> Unit,
     onSkipIntervalChange: (Int) -> Unit,
-    onDefaultSpeedChange: (Float) -> Unit,
     onCharacterVoicesChange: (Boolean) -> Unit,
     onProviderChange: (String) -> Unit
 ) {
@@ -257,22 +256,6 @@ fun VoiceSettingsLayout(
             }
         }
 
-        item {
-            SectionHeader(stringResource(id = R.string.default_playback_speed))
-            Column(Modifier.padding(horizontal = 20.dp)) {
-                StyledText(
-                    text = "%.2fx".format(state.defaultPlaybackSpeed),
-                    style = MaterialTheme.typography.bodyMedium
-                        .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                )
-                Slider(
-                    value = state.defaultPlaybackSpeed,
-                    onValueChange = onDefaultSpeedChange,
-                    valueRange = 0.5f..3.0f,
-                    steps = 9
-                )
-            }
-        }
     }
 }
 

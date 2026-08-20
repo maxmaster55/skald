@@ -224,7 +224,6 @@ private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSett
         onPitchChange = model::setPitch,
         onSleepTimerChange = model::setSleepTimer,
         onSkipIntervalChange = model::setSkipIntervalSeconds,
-        onDefaultSpeedChange = model::setDefaultPlaybackSpeed,
         onCharacterVoicesChange = model::setCharacterVoices,
         onProviderChange = model::setTtsProvider
     )

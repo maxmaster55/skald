@@ -51,9 +51,7 @@ data class VoiceSettingsState(
     /** "cpu" or "nnapi" — the ONNX Runtime execution provider for synthesis. */
     val ttsProvider: String = "cpu",
     /** How many seconds to skip with rewind/fast-forward controls. */
-    val skipIntervalSeconds: Int = 10,
-    /** Default playback speed for new audiobook sessions. */
-    val defaultPlaybackSpeed: Float = 1.0f
+    val skipIntervalSeconds: Int = 10
 )
 
 @HiltViewModel
@@ -99,8 +97,7 @@ class VoiceSettingsModel @Inject constructor(
             deepScanModelInstalled = analyzers.isDeepScanModelInstalled(),
             ttsProvider = ttsProviderValue,
             pitch = pitchValue,
-            skipIntervalSeconds = skipIntervalSecondsValue,
-            defaultPlaybackSpeed = defaultPlaybackSpeedValue
+            skipIntervalSeconds = skipIntervalSecondsValue
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VoiceSettingsState())
 
@@ -129,9 +126,6 @@ class VoiceSettingsModel @Inject constructor(
     @Volatile
     private var skipIntervalSecondsValue: Int = 10
 
-    @Volatile
-    private var defaultPlaybackSpeedValue: Float = 1.0f
-
     init {
         viewModelScope.launch {
             preferences.ttsProvider.collect {
@@ -148,12 +142,6 @@ class VoiceSettingsModel @Inject constructor(
         viewModelScope.launch {
             preferences.skipIntervalSeconds.collect {
                 skipIntervalSecondsValue = it
-                refresh.update { n -> n + 1 }
-            }
-        }
-        viewModelScope.launch {
-            preferences.defaultPlaybackSpeed.collect {
-                defaultPlaybackSpeedValue = it
                 refresh.update { n -> n + 1 }
             }
         }
@@ -177,10 +165,6 @@ class VoiceSettingsModel @Inject constructor(
 
     fun setSkipIntervalSeconds(seconds: Int) = viewModelScope.launch {
         preferences.setSkipIntervalSeconds(seconds)
-    }
-
-    fun setDefaultPlaybackSpeed(speed: Float) = viewModelScope.launch {
-        preferences.setDefaultPlaybackSpeed(speed)
     }
 
     fun setSleepTimer(minutes: Int) = viewModelScope.launch {
