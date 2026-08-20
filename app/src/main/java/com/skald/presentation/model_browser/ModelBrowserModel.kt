@@ -11,6 +11,8 @@ import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.skald.data.analysis.EmbeddingChoice
+import com.skald.data.analysis.EmbeddingEngineProvider
 import com.skald.data.models.CustomModelStore
 import com.skald.data.models.HuggingFaceCatalog
 import com.skald.data.models.HuggingFaceFile
@@ -96,6 +98,7 @@ class ModelBrowserModel @Inject constructor(
     private val catalog: HuggingFaceCatalog,
     private val store: CustomModelStore,
     private val analyzers: CharacterAnalyzerProvider,
+    private val embeddings: EmbeddingEngineProvider,
     application: Application
 ) : ViewModel() {
 
@@ -131,6 +134,18 @@ class ModelBrowserModel @Inject constructor(
         viewModelScope.launch {
             TtsDownloadService.deepScanState.collect { tagged ->
                 val install = tagged?.second
+
+                // Only a download this screen started should ever move the active
+                // model: state.downloading is scoped to addOrDownload, so a deep
+                // scan download kicked off elsewhere (e.g. the AI settings picker
+                // re-fetching an already-selected model) is still mirrored here for
+                // progress but never triggers a selection change.
+                if (install is TtsInstallState.Installed) {
+                    _state.value.downloading?.modelId
+                        ?.let { id -> _state.value.added.firstOrNull { it.id == id } }
+                        ?.let { completed -> autoSelect(completed) }
+                }
+
                 _state.update { state ->
                     when (install) {
                         is TtsInstallState.Downloading -> state.copy(
@@ -277,6 +292,32 @@ class ModelBrowserModel @Inject constructor(
 
     fun remove(model: LlmModel) = viewModelScope.launch(Dispatchers.Default) {
         store.remove(model.id)
+    }
+
+    /**
+     * Makes a model that just finished downloading the active one for its job,
+     * so downloading is the whole gesture and picking it again on another
+     * screen is not required.
+     *
+     * Only ever called from a successful [TtsInstallState.Installed] event — a
+     * failed or cancelled download must never touch the current selection, so
+     * this is not wired to any other state.
+     *
+     * Both jobs this can touch — the deep scan and the search embedder — only
+     * run between narration sessions (scanning a chapter on import, indexing
+     * for search), never while audio is actually being generated or played.
+     * The active TTS voice itself is a separate system this browser does not
+     * manage. So there is nothing here that would interrupt playback, and the
+     * switch is safe to apply immediately rather than deferring it until the
+     * app is idle.
+     */
+    private fun autoSelect(model: LlmModel) {
+        viewModelScope.launch(Dispatchers.Default) {
+            when (model.kind) {
+                ModelKind.GENERATION -> analyzers.selectModel(model)
+                ModelKind.EMBEDDING -> embeddings.selectModel(EmbeddingChoice.of(model))
+            }
+        }
     }
 
     private fun toLlmModel(file: HuggingFaceFile): LlmModel = LlmModel(
