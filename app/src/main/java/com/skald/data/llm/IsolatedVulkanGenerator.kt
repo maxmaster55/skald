@@ -65,6 +65,14 @@ class IsolatedVulkanGenerator private constructor(
     private val deathRecipient = object : IBinder.DeathRecipient {
         override fun binderDied() = onServiceDied()
     }
+
+    /**
+     * Callers awaiting the connection callback. [bindAndGetMessenger] suspends on
+     * this instead of busy-waiting with Thread.sleep; [onServiceConnected] /
+     * [onServiceDisconnected] complete it from the main Looper.
+     */
+    private val pendingBind = AtomicReference<CompletableDeferred<Messenger?>?>(null)
+
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             val messenger = Messenger(binder)
@@ -75,11 +83,15 @@ class IsolatedVulkanGenerator private constructor(
             } catch (e: RemoteException) {
                 logE(TAG, "linkToDeath failed: ${e.message}")
                 onServiceDied()
+                pendingBind.getAndSet(null)?.complete(null)
+                return
             }
+            pendingBind.getAndSet(null)?.complete(messenger)
         }
         override fun onServiceDisconnected(name: ComponentName) {
             logD(TAG, "Vulkan isolate service disconnected")
             serviceRef.set(null)
+            pendingBind.getAndSet(null)?.complete(null)
         }
     }
 
@@ -365,28 +377,35 @@ class IsolatedVulkanGenerator private constructor(
      * Synchronised because several callers can arrive here at once (the startup
      * backend probe, the GPU-layers pre-flight, the first model load), and two
      * of them calling bindService() with the same connection would register the
-     * DeathRecipient twice.
+     * DeathRecipient twice. Callers that arrive while a bind is already pending
+     * share the same [pendingBind] deferred rather than issuing a second
+     * bindService() call. Suspends instead of busy-waiting; the deferred is
+     * completed from [ServiceConnection] callbacks running on the main Looper.
      */
-    @Synchronized
-    private fun bindAndGetMessenger(): Messenger? {
-        if (serviceRef.get() != null) return serviceRef.get()
+    private suspend fun bindAndGetMessenger(): Messenger? {
+        serviceRef.get()?.let { return it }
 
-        if (!bound) {
-            val intent = Intent(context, VulkanIsolateService::class.java)
-            bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        val deferred = synchronized(this) {
+            serviceRef.get()?.let { return it }
+
+            pendingBind.get()?.let { return@synchronized it }
+
+            val newDeferred = CompletableDeferred<Messenger?>()
+            pendingBind.set(newDeferred)
+
             if (!bound) {
-                logE(TAG, "bindService returned false")
-                return null
+                val intent = Intent(context, VulkanIsolateService::class.java)
+                bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+                if (!bound) {
+                    logE(TAG, "bindService returned false")
+                    pendingBind.set(null)
+                    newDeferred.complete(null)
+                }
             }
+            newDeferred
         }
 
-        // Wait briefly for connection
-        var waited = 0
-        while (waited < 5000 && serviceRef.get() == null) {
-            Thread.sleep(50)
-            waited += 50
-        }
-        return serviceRef.get()
+        return withTimeoutOrNull(5_000) { deferred.await() }
     }
 
     private fun onServiceDied() {
