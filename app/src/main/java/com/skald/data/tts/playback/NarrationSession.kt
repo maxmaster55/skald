@@ -269,6 +269,16 @@ class NarrationSession @Inject constructor(
         _state.value = NarrationState()
     }
 
+    /** Set the playback state to ERROR with a user-facing message. */
+    fun setError(message: String) {
+        player?.stop()
+        mirrorJob?.cancel()
+        _state.value = _state.value.copy(
+            status = NarrationStatus.ERROR,
+            errorMessage = message
+        )
+    }
+
     fun release() {
         scanJob?.cancel()
         mirrorJob?.cancel()

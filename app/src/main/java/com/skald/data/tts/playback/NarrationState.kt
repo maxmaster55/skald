@@ -12,7 +12,7 @@ import androidx.compose.runtime.Immutable
 import com.skald.domain.tts.narration.Speaker
 
 /** What the player is doing, for the UI and the notification. */
-enum class NarrationStatus { IDLE, PREPARING, PLAYING, PAUSED, ENDED }
+enum class NarrationStatus { IDLE, PREPARING, PLAYING, PAUSED, ENDED, ERROR }
 
 /**
  * Everything any surface needs to render playback — the mini bar, the full
@@ -75,7 +75,10 @@ data class NarrationState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
 
-    val speed: Float = 1f
+    val speed: Float = 1f,
+
+    /** Error message if status is ERROR, null otherwise. */
+    val errorMessage: String? = null
 ) {
     val isActive: Boolean
         get() = status == NarrationStatus.PLAYING ||

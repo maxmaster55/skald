@@ -48,7 +48,9 @@ class NarrationController @Inject constructor(
         )
         scope.launch {
             runCatching { session.start(book, readerText, startIndex) }
-                .onFailure { stop() }
+                .onFailure { exception ->
+                    session.setError("Failed to start narration: ${exception.message}")
+                }
         }
     }
 
