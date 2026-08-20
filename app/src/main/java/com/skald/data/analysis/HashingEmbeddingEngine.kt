@@ -7,6 +7,7 @@
 
 package com.skald.data.analysis
 
+import com.skald.core.log.logE
 import com.skald.domain.analysis.EmbeddingEngine
 import com.skald.domain.analysis.Vectors
 import javax.inject.Inject
@@ -36,32 +37,37 @@ class HashingEmbeddingEngine @Inject constructor() : EmbeddingEngine {
     override suspend fun isReady(): Boolean = true
 
     override suspend fun embed(text: String): FloatArray {
-        val vector = FloatArray(dimension)
-        val words = tokenise(text)
-        if (words.isEmpty()) return vector
+        return runCatching {
+            val vector = FloatArray(dimension)
+            val words = tokenise(text)
+            if (words.isEmpty()) return@runCatching vector
 
-        words.forEach { word ->
-            add(vector, word, 1f)
-            // Character 4-grams: catches "cathedral"/"cathedrals" and typos, and
-            // gives short queries something to match on beyond exact words.
-            if (word.length > 4) {
-                for (i in 0..word.length - 4) add(vector, word.substring(i, i + 4), 0.35f)
+            words.forEach { word ->
+                add(vector, word, 1f)
+                // Character 4-grams: catches "cathedral"/"cathedrals" and typos, and
+                // gives short queries something to match on beyond exact words.
+                if (word.length > 4) {
+                    for (i in 0..word.length - 4) add(vector, word.substring(i, i + 4), 0.35f)
+                }
             }
-        }
-        // Word bigrams carry the little word-order signal this model can hold.
-        for (i in 0 until words.size - 1) {
-            add(vector, "${words[i]}_${words[i + 1]}", 0.6f)
-        }
+            // Word bigrams carry the little word-order signal this model can hold.
+            for (i in 0 until words.size - 1) {
+                add(vector, "${words[i]}_${words[i + 1]}", 0.6f)
+            }
 
-        // Sublinear scaling, so a chunk that says "church" nine times does not
-        // outrank one that is actually about a church.
-        for (i in vector.indices) {
-            val magnitude = vector[i]
-            vector[i] = if (magnitude > 0) ln(1f + magnitude)
-            else if (magnitude < 0) -ln(1f - magnitude)
-            else 0f
+            // Sublinear scaling, so a chunk that says "church" nine times does not
+            // outrank one that is actually about a church.
+            for (i in vector.indices) {
+                val magnitude = vector[i]
+                vector[i] = if (magnitude > 0) ln(1f + magnitude)
+                else if (magnitude < 0) -ln(1f - magnitude)
+                else 0f
+            }
+            Vectors.normalise(vector)
+        }.getOrElse { e ->
+            logE(TAG, "Hashing embedding failed, returning a zero vector: ${e.message}")
+            FloatArray(dimension)
         }
-        return Vectors.normalise(vector)
     }
 
     /** Signed hashing: the sign bit keeps unrelated features from piling up. */
@@ -76,6 +82,7 @@ class HashingEmbeddingEngine @Inject constructor() : EmbeddingEngine {
         SPLIT.split(text.lowercase()).filter { it.length > 1 }
 
     private companion object {
+        private const val TAG = "HashingEmbedding"
         val SPLIT = Regex("[^\\p{L}\\p{N}]+")
     }
 }
