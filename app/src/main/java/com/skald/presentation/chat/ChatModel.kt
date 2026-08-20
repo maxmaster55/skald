@@ -117,34 +117,38 @@ class ChatModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            database.chatMessageDao.insert(
-                ChatMessageEntity(
-                    bookId = bookId,
-                    role = ChatMessageEntity.ROLE_USER,
-                    text = text,
-                    answered = true,
-                    createdAt = System.currentTimeMillis()
+            try {
+                database.chatMessageDao.insert(
+                    ChatMessageEntity(
+                        bookId = bookId,
+                        role = ChatMessageEntity.ROLE_USER,
+                        text = text,
+                        answered = true,
+                        createdAt = System.currentTimeMillis()
+                    )
                 )
-            )
 
-            val answer = ragService.ask(bookId, current.bookTitle, text)
-            val newMsg = ChatMessage.Assistant(
-                text = answer.answer,
-                sources = answer.sources,
-                answered = answer.answered
-            )
-
-            database.chatMessageDao.insert(
-                ChatMessageEntity(
-                    bookId = bookId,
-                    role = ChatMessageEntity.ROLE_ASSISTANT,
+                val answer = ragService.ask(bookId, current.bookTitle, text)
+                val newMsg = ChatMessage.Assistant(
                     text = answer.answer,
-                    answered = answer.answered,
-                    createdAt = System.currentTimeMillis()
+                    sources = answer.sources,
+                    answered = answer.answered
                 )
-            )
 
-            _state.update { it.copy(generating = false, messages = it.messages + newMsg) }
+                database.chatMessageDao.insert(
+                    ChatMessageEntity(
+                        bookId = bookId,
+                        role = ChatMessageEntity.ROLE_ASSISTANT,
+                        text = answer.answer,
+                        answered = answer.answered,
+                        createdAt = System.currentTimeMillis()
+                    )
+                )
+
+                _state.update { it.copy(generating = false, messages = it.messages + newMsg) }
+            } catch (e: Exception) {
+                _state.update { it.copy(generating = false) }
+            }
         }
     }
 
