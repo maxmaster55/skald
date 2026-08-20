@@ -11,6 +11,7 @@ import android.app.Application
 import com.skald.data.local.dto.AudiobookChapterEntity
 import com.skald.data.local.dto.AudiobookEntity
 import com.skald.data.local.room.BookDatabase
+import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.playback.NarrationController
 import com.skald.domain.audiobook.AudiobookEstimate
 import com.skald.domain.audiobook.AudiobookMath
@@ -18,8 +19,10 @@ import com.skald.domain.audiobook.AudiobookPlaybackState
 import com.skald.domain.audiobook.AudiobookProgress
 import com.skald.domain.audiobook.AudiobookRepository
 import com.skald.domain.audiobook.AudiobookStatus
+import com.skald.domain.audiobook.AudiobookVoiceOption
 import com.skald.domain.audiobook.ChapterPlanner
 import com.skald.domain.repository.BookRepository
+import com.skald.domain.tts.TtsEngineId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,7 +46,8 @@ class AudiobookRepositoryImpl @Inject constructor(
     private val storage: AudiobookStorage,
     private val preferences: AudiobookPreferences,
     private val player: AudiobookPlayer,
-    private val narration: NarrationController
+    private val narration: NarrationController,
+    private val engines: TtsEngineProvider
 ) : AudiobookRepository {
 
     private val planner = ChapterPlanner()
@@ -73,8 +77,8 @@ class AudiobookRepositoryImpl @Inject constructor(
         stored?.let { toProgress(it, chapters, generator.progress.value, bookId) }
     }
 
-    override fun requestGeneration(bookId: Int, force: Boolean) {
-        AudiobookGenerationService.generate(application, bookId)
+    override fun requestGeneration(bookId: Int, engineId: TtsEngineId?, force: Boolean) {
+        AudiobookGenerationService.generate(application, bookId, engineId)
     }
 
     override fun resumeUnfinished() {
@@ -107,6 +111,47 @@ class AudiobookRepositoryImpl @Inject constructor(
             durationMs = durationMs,
             bytes = AudiobookMath.estimateBytes(durationMs, ESTIMATE_SAMPLE_RATE)
         )
+    }
+
+    /**
+     * Ranks every installed voice/engine by how long it is expected to take to
+     * convert this specific book, fastest first.
+     *
+     * The per-engine speed comes from [com.skald.domain.tts.TtsModel.realTimeFactor]
+     * — seconds of compute per second of resulting audio, measured on reference
+     * hardware — rather than a fresh on-device benchmark: every engine already
+     * publishes this number for the exact same "how fast is this going to be"
+     * question the voice-quality settings screen asks, so reusing it keeps one
+     * source of truth and makes the picker open instantly instead of running a
+     * multi-engine synthesis race first. It is a baseline, not a live
+     * measurement of this phone, so actual conversion time can differ with
+     * thermal throttling or background load.
+     */
+    override suspend fun voiceOptions(bookId: Int): List<AudiobookVoiceOption> = withContext(Dispatchers.IO) {
+        val text = bookRepository.getText(bookId).getOrElse { emptyList() }
+        val plans = planner.plan(text)
+        val totalChars = plans.sumOf { it.charCount }
+        val audioSeconds = totalChars / AudiobookMath.CHARS_PER_SECOND
+
+        val options = TtsEngineId.entries
+            .filter { engines.isInstalled(it) }
+            .map { id ->
+                val model = engines.engine(id).model
+                val conversionMs = (audioSeconds * model.realTimeFactor * 1000).toLong().coerceAtLeast(0)
+                Triple(id, model, conversionMs)
+            }
+            .sortedBy { it.third }
+
+        val fastestMs = options.minOfOrNull { it.third }
+        options.map { (id, model, conversionMs) ->
+            AudiobookVoiceOption(
+                engineId = id,
+                displayName = model.displayName,
+                summary = model.summary,
+                conversionMs = conversionMs,
+                isFastest = conversionMs == fastestMs
+            )
+        }
     }
 
     override suspend fun isAvailable(bookId: Int): Boolean = withContext(Dispatchers.IO) {

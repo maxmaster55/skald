@@ -9,9 +9,10 @@ package com.skald.presentation.audiobook
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.skald.domain.audiobook.AudiobookEstimate
 import com.skald.domain.audiobook.AudiobookProgress
 import com.skald.domain.audiobook.AudiobookRepository
+import com.skald.domain.audiobook.AudiobookVoiceOption
+import com.skald.domain.tts.TtsEngineId
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,9 +43,13 @@ class AudiobookModel @Inject constructor(
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
-    /** The up-front cost shown in the confirm dialog before generation starts. */
-    private val _estimate = MutableStateFlow<AudiobookEstimate?>(null)
-    val estimate: StateFlow<AudiobookEstimate?> = _estimate.asStateFlow()
+    /** The voice/engine options shown in the picker before generation starts. */
+    private val _voiceOptions = MutableStateFlow<List<AudiobookVoiceOption>>(emptyList())
+    val voiceOptions: StateFlow<List<AudiobookVoiceOption>> = _voiceOptions.asStateFlow()
+
+    /** Whether the voice picker sheet should be shown. */
+    private val _pickingVoice = MutableStateFlow(false)
+    val pickingVoice: StateFlow<Boolean> = _pickingVoice.asStateFlow()
 
     private val _measuring = MutableStateFlow(false)
     val measuring: StateFlow<Boolean> = _measuring.asStateFlow()
@@ -72,24 +77,26 @@ class AudiobookModel @Inject constructor(
         }
     }
 
-    /** Measure the book so the confirm dialog can show the size and duration. */
+    /** Open the voice/engine picker, loading a per-book time estimate for each option. */
     fun measure() {
         if (bookId == -1 || _measuring.value) return
         _measuring.value = true
+        _pickingVoice.value = true
         viewModelScope.launch(Dispatchers.Default) {
-            _estimate.value = repository.estimate(bookId)
+            _voiceOptions.value = repository.voiceOptions(bookId)
             _measuring.value = false
         }
     }
 
-    fun confirmGenerate() {
-        val estimate = _estimate.value ?: return
-        repository.requestGeneration(estimate.bookId)
-        _estimate.value = null
+    /** The user picked a voice/engine in the sheet; start generation with it. */
+    fun selectVoice(engineId: TtsEngineId) {
+        if (bookId == -1) return
+        repository.requestGeneration(bookId, engineId)
+        _pickingVoice.value = false
     }
 
-    fun dismissEstimate() {
-        _estimate.value = null
+    fun dismissVoicePicker() {
+        _pickingVoice.value = false
     }
 
     fun resume() {

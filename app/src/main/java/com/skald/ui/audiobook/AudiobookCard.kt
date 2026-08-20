@@ -34,7 +34,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skald.R
 import com.skald.data.audiobook.AudiobookGenerator
-import com.skald.domain.audiobook.AudiobookEstimate
 import com.skald.domain.audiobook.AudiobookProgress
 import com.skald.domain.audiobook.AudiobookStatus
 import com.skald.domain.audiobook.AudiobookMath
@@ -56,7 +55,8 @@ fun AudiobookCard(bookId: Int, modifier: Modifier = Modifier) {
     val model = hiltViewModel<AudiobookModel>()
     val progress by model.progress.collectAsStateWithLifecycle()
     val loaded by model.loaded.collectAsStateWithLifecycle()
-    val estimate by model.estimate.collectAsStateWithLifecycle()
+    val voiceOptions by model.voiceOptions.collectAsStateWithLifecycle()
+    val pickingVoice by model.pickingVoice.collectAsStateWithLifecycle()
     val measuring by model.measuring.collectAsStateWithLifecycle()
     val playback by model.playback.collectAsStateWithLifecycle()
 
@@ -110,12 +110,12 @@ fun AudiobookCard(bookId: Int, modifier: Modifier = Modifier) {
         }
     }
 
-    val currentEstimate = estimate
-    if (currentEstimate != null) {
-        EstimateDialog(
-            estimate = currentEstimate,
-            onConfirm = model::confirmGenerate,
-            onDismiss = model::dismissEstimate
+    if (pickingVoice) {
+        AudiobookVoicePickerSheet(
+            options = voiceOptions,
+            loading = measuring,
+            onSelect = model::selectVoice,
+            onDismiss = model::dismissVoicePicker
         )
     }
 
@@ -321,37 +321,6 @@ private fun Ready(
             )
         }
     }
-}
-
-@Composable
-private fun EstimateDialog(
-    estimate: AudiobookEstimate,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                StyledText(stringResource(R.string.audiobook_estimate_start))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                StyledText(stringResource(R.string.cancel))
-            }
-        },
-        title = { StyledText(stringResource(R.string.audiobook_estimate_title)) },
-        text = {
-            StyledText(
-                stringResource(
-                    R.string.audiobook_estimate_body,
-                    AudiobookMath.formatBytes(estimate.bytes),
-                    formatDuration(estimate.durationMs)
-                )
-            )
-        }
-    )
 }
 
 @Composable
