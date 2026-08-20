@@ -371,7 +371,16 @@ private fun Bubble(
                 )
             } else {
                 // Empty text slot — used for the thinking indicator while generating.
-                content()
+                // The content (ThinkingIndicator) has its own padding, so we only need
+                // to center it vertically without adding extra padding.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    content()
+                }
             }
         }
     }
