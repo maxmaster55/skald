@@ -34,6 +34,8 @@ data object PlayerScreen : Screen, Parcelable {
             onTogglePlayPause = screenModel::togglePlayPause,
             onPreviousChapter = screenModel::previousChapter,
             onNextChapter = screenModel::nextChapter,
+            onSkipBackward = { screenModel.skip(forward = false) },
+            onSkipForward = { screenModel.skip(forward = true) },
             onSeekToChapter = screenModel::seekToChapter,
             onSeek = screenModel::seekToMs,
             onSpeedChange = screenModel::setSpeed,

@@ -27,6 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -80,6 +82,8 @@ fun PlayerContent(
     onTogglePlayPause: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
+    onSkipBackward: () -> Unit,
+    onSkipForward: () -> Unit,
     onSeekToChapter: (Int) -> Unit,
     onSeek: (Long) -> Unit,
     onSpeedChange: (Float) -> Unit,
@@ -173,7 +177,9 @@ fun PlayerContent(
                 state = state,
                 onTogglePlayPause = onTogglePlayPause,
                 onPreviousChapter = onPreviousChapter,
-                onNextChapter = onNextChapter
+                onNextChapter = onNextChapter,
+                onSkipBackward = onSkipBackward,
+                onSkipForward = onSkipForward
             )
 
             Spacer(Modifier.height(24.dp))
@@ -449,18 +455,28 @@ private fun Transport(
     state: NarrationState,
     onTogglePlayPause: () -> Unit,
     onPreviousChapter: () -> Unit,
-    onNextChapter: () -> Unit
+    onNextChapter: () -> Unit,
+    onSkipBackward: () -> Unit,
+    onSkipForward: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onPreviousChapter, modifier = Modifier.size(56.dp)) {
+        IconButton(onClick = onPreviousChapter, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Filled.SkipPrevious,
                 contentDescription = stringResource(R.string.tts_previous),
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(30.dp)
+            )
+        }
+
+        IconButton(onClick = onSkipBackward, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Filled.FastRewind,
+                contentDescription = stringResource(R.string.tts_skip_backward),
+                modifier = Modifier.size(26.dp)
             )
         }
 
@@ -482,11 +498,19 @@ private fun Transport(
             }
         }
 
-        IconButton(onClick = onNextChapter, modifier = Modifier.size(56.dp)) {
+        IconButton(onClick = onSkipForward, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Filled.FastForward,
+                contentDescription = stringResource(R.string.tts_skip_forward),
+                modifier = Modifier.size(26.dp)
+            )
+        }
+
+        IconButton(onClick = onNextChapter, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Filled.SkipNext,
                 contentDescription = stringResource(R.string.tts_next),
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(30.dp)
             )
         }
     }

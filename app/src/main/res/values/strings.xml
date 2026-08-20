@@ -559,6 +559,8 @@
     <string name="tts_pause">Pause</string>
     <string name="tts_previous">Previous</string>
     <string name="tts_next">Next</string>
+    <string name="tts_skip_backward">Skip backward</string>
+    <string name="tts_skip_forward">Skip forward</string>
     <string name="tts_listen">Listen</string>
     <string name="tts_character_voices">Character voices</string>
     <string name="tts_character_voices_desc">Give each character their own voice</string>
@@ -860,7 +862,6 @@
 
     <!-- Settings customization round 2 -->
     <string name="skip_interval_option">Skip interval</string>
-    <string name="default_playback_speed">Default playback speed</string>
     <string name="notify_analysis_complete_option">Analysis complete notifications</string>
     <string name="notify_analysis_complete_option_desc">Show notifications when analysis finishes</string>
 </resources>
