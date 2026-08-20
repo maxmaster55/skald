@@ -29,6 +29,7 @@ import com.skald.R
 import com.skald.core.data.LinkData
 import com.skald.presentation.about.AboutEvent
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
+import com.skald.ui.settings.components.SettingsSectionHeader
 
 @Composable
 fun AboutLayout(
@@ -66,6 +67,91 @@ fun AboutLayout(
 
         item {
             Spacer(modifier = Modifier.height(36.dp))
+            HorizontalDivider(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+        }
+
+        // What the app does, in plain language.
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.about_app_summary_title),
+                description = stringResource(id = R.string.about_app_summary_desc),
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
+            HorizontalDivider(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+        }
+
+        // A map of where every major feature lives, so Settings' sections are
+        // discoverable from a single place instead of by trial and error.
+        item {
+            SettingsSectionHeader(text = stringResource(id = R.string.about_feature_map_title))
+        }
+
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.reader_settings),
+                description = stringResource(id = R.string.about_feature_map_reader_desc),
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.appearance_settings),
+                description = stringResource(id = R.string.about_feature_map_appearance_desc),
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.ai_settings),
+                description = stringResource(id = R.string.about_feature_map_ai_desc),
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.tts_settings),
+                description = stringResource(id = R.string.about_feature_map_voice_desc),
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.library_settings),
+                description = stringResource(id = R.string.about_feature_map_library_desc),
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.browse_settings),
+                description = stringResource(id = R.string.about_feature_map_browse_desc),
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.general_settings),
+                description = stringResource(id = R.string.about_feature_map_general_desc),
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
             HorizontalDivider(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.outlineVariant

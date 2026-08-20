@@ -23,6 +23,7 @@ fun SettingsContent(
     navigateToAiSettings: () -> Unit,
     navigateToLibrarySettings: () -> Unit,
     navigateToBrowseSettings: () -> Unit,
+    navigateToAbout: () -> Unit,
     navigateToStart: () -> Unit,
     navigateBack: () -> Unit
 ) {
@@ -36,6 +37,7 @@ fun SettingsContent(
         navigateToAiSettings = navigateToAiSettings,
         navigateToLibrarySettings = navigateToLibrarySettings,
         navigateToBrowseSettings = navigateToBrowseSettings,
+        navigateToAbout = navigateToAbout,
         navigateToStart = navigateToStart,
         navigateBack = navigateBack
     )

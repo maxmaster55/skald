@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.DisplaySettings
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -35,7 +36,8 @@ fun SettingsLayout(
     navigateToVoiceSettings: () -> Unit,
     navigateToAiSettings: () -> Unit,
     navigateToLibrarySettings: () -> Unit,
-    navigateToBrowseSettings: () -> Unit
+    navigateToBrowseSettings: () -> Unit,
+    navigateToAbout: () -> Unit
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -118,6 +120,17 @@ fun SettingsLayout(
                 description = stringResource(id = R.string.browse_settings_desc)
             ) {
                 navigateToBrowseSettings()
+            }
+        }
+
+        item {
+            SettingsLayoutItem(
+                index = 7,
+                icon = Icons.Outlined.Info,
+                title = stringResource(id = R.string.about_screen),
+                description = stringResource(id = R.string.about_settings_desc)
+            ) {
+                navigateToAbout()
             }
         }
     }

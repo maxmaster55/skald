@@ -25,8 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.receiveAsFlow
 import com.skald.presentation.navigator.Screen
 import com.skald.ui.common.helpers.LocalActivity
 
@@ -44,13 +42,6 @@ fun NavigatorTabs(
         windowClass.widthSizeClass != WindowWidthSizeClass.Compact
     }
     val layoutDirection = LocalLayoutDirection.current
-    val showNavigatorBottomSheet = navigatorBottomSheetChannel
-        .receiveAsFlow()
-        .collectAsStateWithLifecycle(false)
-
-    if (showNavigatorBottomSheet.value) {
-        NavigatorBottomSheet()
-    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
