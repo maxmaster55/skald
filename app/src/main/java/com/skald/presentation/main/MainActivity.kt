@@ -179,7 +179,7 @@ class MainActivity : AppCompatActivity() {
                             },
                             contentKey = {
                                 when (it) {
-                                    LibraryScreen, HistoryScreen, BrowseScreen -> "tabs"
+                                    is LibraryScreen, is HistoryScreen, is ChatScreen, is BrowseScreen -> "tabs"
                                     else -> it
                                 }
                             },
@@ -196,7 +196,7 @@ class MainActivity : AppCompatActivity() {
                             }
 
                             when (screen) {
-                                LibraryScreen, HistoryScreen, BrowseScreen -> {
+                                is LibraryScreen, is HistoryScreen, is ChatScreen, is BrowseScreen -> {
                                     NavigatorTabs(
                                         currentTab = screen,
                                         transitionSpec = {
