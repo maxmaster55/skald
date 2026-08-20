@@ -18,7 +18,6 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -33,8 +32,7 @@ fun SettingsLayout(
     navigateToGeneralSettings: () -> Unit,
     navigateToAppearanceSettings: () -> Unit,
     navigateToReaderSettings: () -> Unit,
-    navigateToVoiceSettings: () -> Unit,
-    navigateToAiSettings: () -> Unit,
+    navigateToAiVoiceSettings: () -> Unit,
     navigateToLibrarySettings: () -> Unit,
     navigateToBrowseSettings: () -> Unit,
     navigateToAbout: () -> Unit
@@ -82,28 +80,17 @@ fun SettingsLayout(
         item {
             SettingsLayoutItem(
                 index = 3,
-                icon = Icons.Outlined.RecordVoiceOver,
-                title = stringResource(id = R.string.tts_settings),
-                description = stringResource(id = R.string.tts_settings_desc)
+                icon = Icons.Outlined.AutoAwesome,
+                title = stringResource(id = R.string.ai_voice_settings),
+                description = stringResource(id = R.string.ai_voice_settings_desc)
             ) {
-                navigateToVoiceSettings()
+                navigateToAiVoiceSettings()
             }
         }
 
         item {
             SettingsLayoutItem(
                 index = 4,
-                icon = Icons.Outlined.AutoAwesome,
-                title = stringResource(id = R.string.ai_settings),
-                description = stringResource(id = R.string.ai_settings_desc)
-            ) {
-                navigateToAiSettings()
-            }
-        }
-
-        item {
-            SettingsLayoutItem(
-                index = 5,
                 icon = Icons.Outlined.CollectionsBookmark,
                 title = stringResource(id = R.string.library_settings),
                 description = stringResource(id = R.string.library_settings_desc)
@@ -114,7 +101,7 @@ fun SettingsLayout(
 
         item {
             SettingsLayoutItem(
-                index = 6,
+                index = 5,
                 icon = Icons.Outlined.Explore,
                 title = stringResource(id = R.string.browse_settings),
                 description = stringResource(id = R.string.browse_settings_desc)
