@@ -11,6 +11,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import kotlinx.parcelize.Parcelize
+import com.skald.presentation.about.AboutScreen
 import com.skald.presentation.navigator.Screen
 import com.skald.presentation.start.StartScreen
 import com.skald.ui.common.components.top_bar.collapsibleTopAppBarScrollBehavior
@@ -51,6 +52,9 @@ object SettingsScreen : Screen, Parcelable {
             },
             navigateToBrowseSettings = {
                 navigator.push(BrowseSettingsScreen)
+            },
+            navigateToAbout = {
+                navigator.push(AboutScreen)
             },
             navigateToStart = {
                 settings.showStartScreen.update(true)

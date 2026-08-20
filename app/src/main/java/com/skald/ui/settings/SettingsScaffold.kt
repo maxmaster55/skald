@@ -31,6 +31,7 @@ fun SettingsScaffold(
     navigateToAiSettings: () -> Unit,
     navigateToLibrarySettings: () -> Unit,
     navigateToBrowseSettings: () -> Unit,
+    navigateToAbout: () -> Unit,
     navigateToStart: () -> Unit,
     navigateBack: () -> Unit
 ) {
@@ -57,7 +58,8 @@ fun SettingsScaffold(
             navigateToVoiceSettings = navigateToVoiceSettings,
             navigateToAiSettings = navigateToAiSettings,
             navigateToLibrarySettings = navigateToLibrarySettings,
-            navigateToBrowseSettings = navigateToBrowseSettings
+            navigateToBrowseSettings = navigateToBrowseSettings,
+            navigateToAbout = navigateToAbout
         )
     }
 }

@@ -15,6 +15,7 @@
     <string name="browse_screen">Browse</string>
     <string name="settings_screen">Settings</string>
     <string name="about_screen">About app</string>
+    <string name="about_settings_desc">App info, features, credits</string>
 
     <!-- Dialog Labels -->
     <string name="add_books">Add books?</string>
@@ -415,6 +416,16 @@
     <string name="chapters">Chapters</string>
 
     <!-- About -->
+    <string name="about_app_summary_title">What is Skald?</string>
+    <string name="about_app_summary_desc">Skald is a free, open-source novel and eBook reader. Bring in books from your device or the built-in catalog, read them with a fully customizable reader, and optionally have them narrated aloud or summarized with on-device AI.</string>
+    <string name="about_feature_map_title">Find your way around</string>
+    <string name="about_feature_map_reader_desc">Settings > Reader — font, text, margins, chapters, images, reading mode</string>
+    <string name="about_feature_map_appearance_desc">Settings > Appearance — theme, colors, dark mode</string>
+    <string name="about_feature_map_ai_desc">Settings > AI — on-device models for characters, search and images</string>
+    <string name="about_feature_map_voice_desc">Settings > Voice — narration model, voice and speed</string>
+    <string name="about_feature_map_library_desc">Settings > Library — categories, display, tabs, sorting</string>
+    <string name="about_feature_map_browse_desc">Settings > Browse — scan, display, filters</string>
+    <string name="about_feature_map_general_desc">Settings > General — app language and general behavior</string>
     <!-- Options -->
     <string name="app_version_option">App version</string>
     <string name="report_bug_option">Report a bug</string>
