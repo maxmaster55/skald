@@ -21,9 +21,12 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.helpers.LocalSettings
 
 @Composable
 fun SwitchWithTitle(
@@ -35,9 +38,15 @@ fun SwitchWithTitle(
     verticalPadding: Dp = 8.dp,
     onClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalSettings.current.hapticFeedback.value
+
     Row(
         modifier = modifier
-            .clickable { onClick() }
+            .clickable {
+                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                onClick()
+            }
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {

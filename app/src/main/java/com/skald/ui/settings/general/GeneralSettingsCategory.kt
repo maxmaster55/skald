@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import com.skald.ui.settings.general.components.AppLanguageOption
 import com.skald.ui.settings.general.components.DoublePressExitOption
+import com.skald.ui.settings.general.components.HapticFeedbackOption
 
 fun LazyListScope.GeneralSettingsCategory(
     topPadding: Dp = 16.dp,
@@ -32,6 +33,10 @@ fun LazyListScope.GeneralSettingsCategory(
 
     item {
         DoublePressExitOption()
+    }
+
+    item {
+        HapticFeedbackOption()
     }
 
     item {

@@ -187,6 +187,8 @@
     <string name="double_press_exit_option_desc">Press back twice to exit the app</string>
     <string name="show_navigation_labels_option">Show navigation labels</string>
     <string name="show_navigation_labels_option_desc">Show navigation bar labels under icons</string>
+    <string name="haptic_feedback_option">Haptic feedback</string>
+    <string name="haptic_feedback_option_desc">Vibrate when toggling switches and settings</string>
 
     <!-- Reader -->
     <string name="font_family_option">Font family</string>
@@ -547,6 +549,8 @@
     <string name="tts_realtime_slow">Convert ahead only — slower than playback</string>
     <string name="tts_voice">Voice</string>
     <string name="tts_speed">Speed</string>
+    <string name="tts_pitch">Pitch</string>
+    <string name="tts_measured_latency">%1$dms per sentence, measured on this device</string>
     <string name="tts_sleep_timer">Sleep timer</string>
     <string name="tts_download_failed">Download failed</string>
     <string name="tts_playback_channel">Narration playback</string>
@@ -591,6 +595,8 @@
     <string name="analysis_stage_metadata">Book details</string>
     <string name="ai_online_metadata">Book details online</string>
     <string name="ai_online_metadata_desc">Look up a cover and description from Open Library when a book is missing them. Never replaces a cover or text you already have.</string>
+    <string name="ai_wifi_only_downloads">Wi-Fi only downloads</string>
+    <string name="ai_wifi_only_downloads_desc">Refuse to download voice and AI models on mobile data</string>
 
     <!-- Character page -->
     <string name="character_voice">Voice: %1$s</string>

@@ -114,6 +114,9 @@ class SettingsManager @Inject constructor(
     val showNavigationLabels = setting<Boolean, Boolean>(
         key = booleanPreferencesKey("show_navigation_labels"), default = true
     )
+    val hapticFeedback = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("haptic_feedback"), default = true
+    )
 
     /* ------ Reader ----------------------------- */
     val fontFamily = setting<FontWithName, String>(
