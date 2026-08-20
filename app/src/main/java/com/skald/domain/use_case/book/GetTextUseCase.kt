@@ -6,6 +6,9 @@
 
 package com.skald.domain.use_case.book
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import com.skald.core.log.logE
 import com.skald.core.log.logI
 import com.skald.domain.model.reader.ReaderText
@@ -41,5 +44,20 @@ class GetTextUseCase @Inject constructor(
                 return emptyList()
             }
         )
+    }
+
+    /**
+     * Streamed counterpart to [invoke]: emits the book's text as a growing
+     * prefix so the reader can render as soon as the first chapter/chunk is
+     * ready instead of waiting for the whole book to parse. The final
+     * emission is equivalent to what [invoke] would have returned.
+     */
+    fun stream(bookId: Int): Flow<List<ReaderText>> {
+        logI(TAG, "Getting streamed text from: [$bookId].")
+        if (bookId == -1) return emptyFlow()
+
+        return bookRepository.getTextStream(bookId).map { readerText ->
+            readerText
+        }
     }
 }

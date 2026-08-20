@@ -7,6 +7,9 @@
 package com.skald.data.parser.text
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import com.skald.core.log.logE
 import com.skald.data.model.file.CachedFile
@@ -69,5 +72,27 @@ class TextParserImpl @Inject constructor(
                 }
             }
         }
+    }
+
+    override fun parseStream(cachedFile: CachedFile): Flow<List<ReaderText>> {
+        if (!cachedFile.canAccess()) {
+            logE(TAG, "File does not exist or no read access is granted.")
+            return emptyFlow()
+        }
+
+        val fileFormat = ".${cachedFile.name.substringAfterLast(".")}".lowercase().trim()
+        return when (fileFormat) {
+            ".pdf" -> pdfTextParser.parseStream(cachedFile)
+            ".epub" -> epubTextParser.parseStream(cachedFile)
+            ".txt" -> txtTextParser.parseStream(cachedFile)
+            ".fb2" -> xmlTextParser.parseStream(cachedFile)
+            ".html" -> htmlTextParser.parseStream(cachedFile)
+            ".htm" -> htmlTextParser.parseStream(cachedFile)
+            ".md" -> htmlTextParser.parseStream(cachedFile)
+            else -> {
+                logE(TAG, "Wrong file format, could not find supported extension.")
+                emptyFlow()
+            }
+        }.flowOn(Dispatchers.IO)
     }
 }

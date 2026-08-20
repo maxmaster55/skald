@@ -13,6 +13,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.jsoup.Jsoup
@@ -42,6 +45,76 @@ private val dispatcher = Dispatchers.IO.limitedParallelism(3)
 class EpubTextParser @Inject constructor(
     private val documentParser: DocumentParser
 ) : TextParser {
+
+    /**
+     * Same as [parse], but emits a growing prefix of the book's text as
+     * chapters finish parsing instead of waiting for all of them. Chapters
+     * are still parsed with the same bounded parallelism as before; they are
+     * simply awaited and appended in original book order so every emission
+     * is a valid, stable prefix of the final list (safe for index-based
+     * scrolling/restore).
+     */
+    override fun parseStream(cachedFile: CachedFile): Flow<List<ReaderText>> = flow {
+        logI(TAG, "Started streaming EPUB parsing: ${cachedFile.name}.")
+
+        val rawFile = cachedFile.rawFile
+        if (rawFile == null || !rawFile.exists() || !rawFile.canRead()) return@flow
+
+        try {
+            yield()
+
+            ZipFile(rawFile).use { zip ->
+                val tocEntry = zip.entries().toList().find { entry ->
+                    entry.name.endsWith(".ncx", ignoreCase = true)
+                }
+                val opfEntry = zip.entries().toList().find { entry ->
+                    entry.name.endsWith(".opf", ignoreCase = true)
+                }
+
+                val chapterEntries = zip.getChapterEntries(opfEntry)
+                val imageEntries = zip.entries().toList().filter {
+                    ExtensionsData.imageExtensions.any { format ->
+                        it.name.endsWith(format, ignoreCase = true)
+                    }
+                }
+                val chapterTitleEntries = zip.getChapterTitleMapFromToc(tocEntry)
+
+                val readerText = mutableListOf<ReaderText>()
+
+                // Launch parsing for every chapter up-front (bounded parallelism),
+                // then await/append them strictly in book order so each emission
+                // is a valid growing prefix, never reordered.
+                coroutineScope {
+                    val deferredChapters = chapterEntries.mapIndexed { index, entry ->
+                        async(dispatcher) {
+                            yield()
+                            val queue = ConcurrentLinkedQueue<Pair<Int, List<ReaderText>>>()
+                            queue.parseZipEntry(
+                                zip = zip,
+                                index = index,
+                                entry = entry,
+                                imageEntries = imageEntries,
+                                chapterTitleMap = chapterTitleEntries
+                            )
+                            queue.toList().firstOrNull()?.second.orEmpty()
+                        }
+                    }
+
+                    for (deferred in deferredChapters) {
+                        val chapterText = deferred.await()
+                        if (chapterText.isNotEmpty()) {
+                            readerText.addAll(chapterText)
+                            emit(readerText.toList())
+                        }
+                    }
+                }
+            }
+
+            logI(TAG, "Successfully finished streaming EPUB parsing.")
+        } catch (e: Exception) {
+            logE(TAG, "Could not stream-parse text with message: ${e.message}.")
+        }
+    }
 
     override suspend fun parse(cachedFile: CachedFile): List<ReaderText> {
         logI(TAG, "Started EPUB parsing: ${cachedFile.name}.")

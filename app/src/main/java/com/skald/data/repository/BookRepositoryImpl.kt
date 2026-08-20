@@ -7,8 +7,13 @@
 package com.skald.data.repository
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import com.skald.core.CoverImage
+import com.skald.core.log.logE
 import com.skald.data.local.room.BookDatabase
 import com.skald.data.mapper.book.BookMapper
 import com.skald.data.mapper.file.FileMapper
@@ -21,6 +26,8 @@ import com.skald.domain.repository.BookRepository
 import com.skald.domain.service.FileProvider
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private const val TAG = "BookRepository"
 
 @Singleton
 class BookRepositoryImpl @Inject constructor(
@@ -53,6 +60,21 @@ class BookRepositoryImpl @Inject constructor(
                 .mapCatching { fileProvider.getFileFromBook(it).getOrThrow() }
                 .mapCatching { textParser.parse(it) }
         }
+    }
+
+    override fun getTextStream(bookId: Int): Flow<List<ReaderText>> = flow {
+        val file = getBook(bookId)
+            .mapCatching { fileProvider.getFileFromBook(it).getOrThrow() }
+            .getOrElse {
+                logE(TAG, "Could not resolve file for streamed text: ${it.message}")
+                return@flow
+            }
+
+        textParser.parseStream(file).collect { chunk ->
+            emit(chunk)
+        }
+    }.flowOn(Dispatchers.IO).catch { e ->
+        logE(TAG, "Streamed text parsing failed: ${e.message}")
     }
 
     override suspend fun getFileFromBook(bookId: Int): Result<File> {

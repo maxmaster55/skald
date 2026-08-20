@@ -6,6 +6,7 @@
 
 package com.skald.domain.repository
 
+import kotlinx.coroutines.flow.Flow
 import com.skald.core.CoverImage
 import com.skald.domain.model.file.File
 import com.skald.domain.model.library.Book
@@ -23,6 +24,18 @@ interface BookRepository {
     suspend fun getText(
         bookId: Int
     ): Result<List<ReaderText>>
+
+    /**
+     * Same content as [getText], but emitted incrementally as chapters (or,
+     * for formats without chapter boundaries, chunks) are parsed, so a
+     * caller can render the book before the whole file has been read.
+     * Each emission is the full text parsed so far; the last emission is
+     * equivalent to what [getText] would have returned. Emits nothing on
+     * failure.
+     */
+    fun getTextStream(
+        bookId: Int
+    ): Flow<List<ReaderText>>
 
     suspend fun getFileFromBook(
         bookId: Int

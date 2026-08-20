@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -76,10 +77,73 @@ class ReaderModel @Inject constructor(
             when (event) {
                 is ReaderEvent.OnLoadText -> {
                     withContext(Dispatchers.Default) {
-                        val text = getTextUseCase(_state.value.book.id)
+                        // Chapters (or, for chapter-less formats, chunks) stream in
+                        // one at a time so the reader can render — and, once the
+                        // requested/saved position is within what's loaded so far,
+                        // scroll to it — without waiting for the whole book to be
+                        // parsed. Parsing of the remaining chapters keeps going in
+                        // the background after that first render.
+                        var receivedAny = false
+                        var announcedOpen = false
+                        var restored = false
+
+                        getTextUseCase.stream(_state.value.book.id).collect { chunk ->
+                            ensureActive()
+                            if (chunk.isEmpty()) return@collect
+                            receivedAny = true
+
+                            if (!announcedOpen) {
+                                announcedOpen = true
+                                _effects.emit(ReaderEffect.OnSystemBarsVisibility(show = null))
+
+                                val lastOpened = getHistoryForBookUseCase(_state.value.book.id)?.time
+                                _state.update {
+                                    it.copy(
+                                        showMenu = false,
+                                        book = it.book.copy(lastOpened = lastOpened)
+                                    )
+                                }
+                            }
+
+                            _state.update { it.copy(text = chunk) }
+                            ensureActive()
+
+                            if (!restored) {
+                                val requested = _state.value.startReaderIndex
+                                    .takeIf { it in chunk.indices }
+                                val index = requested ?: _state.value.book.scrollIndex
+
+                                if (index in chunk.indices) {
+                                    _state.value.listState.requestScrollToItem(
+                                        index = index,
+                                        scrollOffset = if (requested != null) 0
+                                        else _state.value.book.scrollOffset
+                                    )
+
+                                    _state.update {
+                                        val (currentChapter, currentChapterProgress) =
+                                            getChapterProgressUseCase(index, it.text)
+                                        it.copy(
+                                            currentChapter = currentChapter,
+                                            currentChapterProgress = currentChapterProgress,
+                                            isLoading = false,
+                                            errorMessage = null,
+                                            startReaderIndex = -1
+                                        )
+                                    }
+                                    restored = true
+                                } else {
+                                    // Target position not loaded yet: still let the
+                                    // first available chapter render so the screen
+                                    // is interactive, then jump once it arrives.
+                                    _state.update { it.copy(isLoading = false, errorMessage = null) }
+                                }
+                            }
+                        }
+
                         ensureActive()
 
-                        if (text.isEmpty()) {
+                        if (!receivedAny) {
                             _state.update {
                                 it.copy(
                                     isLoading = false,
@@ -92,26 +156,28 @@ class ReaderModel @Inject constructor(
                             return@withContext
                         }
 
-                        _effects.emit(ReaderEffect.OnSystemBarsVisibility(show = null))
-
-                        val lastOpened = getHistoryForBookUseCase(_state.value.book.id)?.time
-                        _state.update {
-                            it.copy(
-                                showMenu = false,
-                                book = it.book.copy(
-                                    lastOpened = lastOpened
-                                ),
-                                text = text
-                            )
+                        // Saved index never showed up in any chunk (e.g. stale
+                        // progress on a shorter re-import): fall back to the end.
+                        if (!restored) {
+                            val index = _state.value.text.lastIndex.coerceAtLeast(0)
+                            _state.value.listState.requestScrollToItem(index = index, scrollOffset = 0)
+                            _state.update {
+                                val (currentChapter, currentChapterProgress) =
+                                    getChapterProgressUseCase(index, it.text)
+                                it.copy(
+                                    currentChapter = currentChapter,
+                                    currentChapterProgress = currentChapterProgress,
+                                    isLoading = false,
+                                    errorMessage = null,
+                                    startReaderIndex = -1
+                                )
+                            }
                         }
-                        ensureActive()
 
                         updateBookUseCase(_state.value.book)
 
                         LibraryScreen.refreshListChannel.trySend(0)
                         HistoryScreen.refreshListChannel.trySend(0)
-
-                        onEvent(ReaderEvent.OnRestoreScroll)
                     }
                 }
 
