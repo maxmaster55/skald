@@ -117,6 +117,9 @@ class SettingsManager @Inject constructor(
     val hapticFeedback = setting<Boolean, Boolean>(
         key = booleanPreferencesKey("haptic_feedback"), default = true
     )
+    val notifyAnalysisComplete = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("notify_analysis_complete"), default = true
+    )
 
     /* ------ Reader ----------------------------- */
     val fontFamily = setting<FontWithName, String>(
