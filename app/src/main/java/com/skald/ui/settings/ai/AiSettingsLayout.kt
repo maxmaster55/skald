@@ -196,7 +196,12 @@ fun AiSettingsLayout(
                 title = stringResource(R.string.ai_job_narration),
                 description = stringResource(R.string.ai_job_narration_desc),
                 modelName = selectedRow?.model?.displayName,
-                installed = selectedRow?.installed == true,
+                // A built-in engine (the device's own TTS) has no marker
+                // file to check and never will, so it reads back as "not
+                // installed" from disk alone — treat it as always installed
+                // rather than showing a Download button for a voice that's
+                // already there.
+                installed = selectedRow?.installed == true || selectedRow?.model?.isBuiltIn == true,
                 bytes = selectedRow?.model?.totalDownloadBytes ?: 0,
                 bytesOnDisk = selectedRow?.model?.installedBytes ?: 0,
                 download = activeDownload,
