@@ -46,9 +46,14 @@ class RelationshipExtractionStage : AnalysisStageRunner<AnalysisContext> {
 
         report(StageProgress(0, chunks.size))
 
+        // One query for every chunk's mentions instead of one query per chunk —
+        // a long novel can have thousands of chunks, and Room round-trips add up.
+        val mentionsByChunk = entityDao.getMentionsForBook(context.bookId)
+            .groupBy { it.chunkId }
+
         for ((i, chunk) in chunks.withIndex()) {
             coroutineContext.ensureActive()
-            val mentions = context.database.novelEntityDao.getMentionsForChunks(context.bookId, listOf(chunk.id))
+            val mentions = mentionsByChunk[chunk.id].orEmpty()
             val entityIds = mentions.map { it.entityId }.distinct().sorted()
             for (j in entityIds.indices) {
                 for (k in j + 1 until entityIds.size) {

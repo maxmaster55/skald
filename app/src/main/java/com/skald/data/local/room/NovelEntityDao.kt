@@ -87,6 +87,10 @@ interface NovelEntityDao {
     @Query("SELECT * FROM EntityMentionEntity WHERE bookId = :bookId AND chunkId IN (:chunkIds)")
     suspend fun getMentionsForChunks(bookId: Int, chunkIds: List<Long>): List<EntityMentionEntity>
 
+    /** All mentions for a book in one query — avoids an IN(:chunkIds) list large enough to hit SQLite's variable limit. */
+    @Query("SELECT * FROM EntityMentionEntity WHERE bookId = :bookId")
+    suspend fun getMentionsForBook(bookId: Int): List<EntityMentionEntity>
+
     @Query("DELETE FROM EntityMentionEntity WHERE bookId = :bookId")
     suspend fun deleteMentions(bookId: Int)
 
