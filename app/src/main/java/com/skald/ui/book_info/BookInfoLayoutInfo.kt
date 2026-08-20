@@ -30,7 +30,7 @@ fun BookInfoLayoutInfo(
             .fillMaxWidth()
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         BookInfoLayoutInfoCover(
             book = book,
@@ -38,7 +38,8 @@ fun BookInfoLayoutInfo(
         )
 
         Column(
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             BookInfoLayoutInfoTitle(
                 book = book,

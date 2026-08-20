@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.skald.R
@@ -126,7 +127,9 @@ fun PlayerContent(
             Spacer(Modifier.height(28.dp))
             StyledText(
                 text = state.bookTitle,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    textAlign = TextAlign.Center
+                ),
                 modifier = Modifier.fillMaxWidth(),
                 maxLines = 2
             )
@@ -135,7 +138,8 @@ fun PlayerContent(
                 StyledText(
                     text = state.chapterTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -148,7 +152,8 @@ fun PlayerContent(
                 StyledText(
                     text = state.author,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     ),
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 1

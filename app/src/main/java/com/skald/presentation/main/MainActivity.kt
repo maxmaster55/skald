@@ -9,6 +9,7 @@
 package com.skald.presentation.main
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.database.CursorWindow
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -16,14 +17,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.collections.immutable.persistentListOf
 import com.skald.R
 import com.skald.data.settings.SettingsManager
+import com.skald.data.tts.playback.NarrationService
 import com.skald.domain.repository.AnalysisRepository
 import com.skald.presentation.browse.BrowseModel
 import com.skald.presentation.browse.BrowseScreen
@@ -34,12 +39,14 @@ import com.skald.presentation.library.LibraryScreen
 import com.skald.presentation.chat.ChatScreen
 import com.skald.presentation.navigator.NavigatorItem
 import com.skald.presentation.navigator.StackEvent
+import com.skald.presentation.player.PlayerScreen
 import com.skald.presentation.settings.SettingsModel
 import com.skald.presentation.start.StartScreen
 import com.skald.ui.common.components.navigation_bar.NavigationBar
 import com.skald.ui.common.components.navigation_rail.NavigationRail
 import com.skald.ui.common.helpers.ProvideSettings
 import com.skald.ui.main.MainActivityKeyboardManager
+import com.skald.ui.navigator.LocalNavigator
 import com.skald.ui.navigator.Navigator
 import com.skald.ui.navigator.NavigatorTabs
 import com.skald.ui.settings.SettingsEffects
@@ -64,12 +71,31 @@ class MainActivity : AppCompatActivity() {
 
     private val settingsModel: SettingsModel by viewModels()
 
+    /** The activity-scoped stack navigator, shared with the Navigator composable. */
+    private val navigator: com.skald.presentation.navigator.Navigator by viewModels(
+        extrasProducer = {
+            defaultViewModelCreationExtras
+                .withCreationCallback<com.skald.presentation.navigator.Navigator.Factory> { factory ->
+                    factory.create(LibraryScreen)
+                }
+        }
+    )
+
+    /** Set when this launch came from the media notification. */
+    private val pendingOpenPlayer = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition {
             !settings.initialized.value || !settingsModel.initialized.value
         }
 
         super.onCreate(savedInstanceState)
+
+        // A notification tap lands here with an explicit action; route it to the
+        // full player once the UI composes.
+        if (intent?.action == NarrationService.ACTION_OPEN_PLAYER) {
+            pendingOpenPlayer.value = true
+        }
 
         // Bigger Cursor size for Room
         try {
@@ -159,6 +185,16 @@ class MainActivity : AppCompatActivity() {
                             },
                             backHandlerEnabled = { it != StartScreen }
                         ) { screen ->
+                            // A cold start from the notification: wait for the
+                            // navigator to exist, then surface the full player.
+                            if (pendingOpenPlayer.value) {
+                                val navigatorNow = LocalNavigator.current
+                                LaunchedEffect(Unit) {
+                                    pendingOpenPlayer.value = false
+                                    navigatorNow.push(PlayerScreen)
+                                }
+                            }
+
                             when (screen) {
                                 LibraryScreen, HistoryScreen, BrowseScreen -> {
                                     NavigatorTabs(
@@ -192,6 +228,18 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+
+        // A media-notification tap while the activity is already up (e.g. the
+        // reader is open and playing): surface the full player on the existing
+        // stack rather than the cold-start path above.
+        if (intent.action == NarrationService.ACTION_OPEN_PLAYER) {
+            navigator.push(PlayerScreen)
         }
     }
 

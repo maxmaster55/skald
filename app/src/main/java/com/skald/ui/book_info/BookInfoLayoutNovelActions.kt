@@ -31,7 +31,6 @@ import com.skald.R
 import com.skald.presentation.analysis.NovelAnalysisModel
 import com.skald.presentation.chapters.ChaptersScreen
 import com.skald.presentation.novel_search.NovelSearchScreen
-import com.skald.ui.audiobook.AudiobookCard
 import com.skald.ui.common.components.common.AnalysisProgressCard
 import com.skald.ui.navigator.LocalNavigator
 
@@ -94,8 +93,5 @@ fun BookInfoLayoutNovelActions(bookId: Int) {
                 onCancel = { analysisModel.cancel() }
             )
         }
-
-        Spacer(Modifier.height(12.dp))
-        AudiobookCard(bookId = bookId, modifier = Modifier.padding(horizontal = 18.dp))
     }
 }

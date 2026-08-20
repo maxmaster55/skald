@@ -26,6 +26,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.media.session.MediaButtonReceiver
 import com.skald.R
+import com.skald.presentation.main.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -276,9 +277,21 @@ class NarrationService : Service() {
      */
     private fun buildNotification(state: NarrationState): Notification {
         val playing = state.status == NarrationStatus.PLAYING
-        val contentIntent = packageManager.getLaunchIntentForPackage(packageName)?.let {
-            PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
-        }
+        // Tapping the shade lands on the full player rather than whatever screen
+        // the app last happened to show — the notification is a media surface,
+        // and a media surface opens the player. The launch mode delivers this
+        // intent to the running MainActivity when it exists, and cold-starts it
+        // otherwise.
+        val contentIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java)
+                .setAction(ACTION_OPEN_PLAYER)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                ),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(state.bookTitle.ifBlank { getString(R.string.tts_playing) })
@@ -363,6 +376,7 @@ class NarrationService : Service() {
         const val ACTION_PREVIOUS = "com.skald.action.PREVIOUS"
         const val ACTION_STOP = "com.skald.action.STOP_PLAYBACK"
         const val ACTION_SLEEP = "com.skald.action.SLEEP"
+        const val ACTION_OPEN_PLAYER = "com.skald.action.OPEN_PLAYER"
         const val EXTRA_SLEEP_MINUTES = "sleep_minutes"
 
         /** Covers are display-sized here, not print-sized. */

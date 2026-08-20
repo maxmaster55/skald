@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import com.skald.domain.model.library.Book
 import com.skald.presentation.book_info.BookInfoEvent
 import com.skald.ui.common.components.common.StyledText
@@ -30,8 +31,9 @@ fun BookInfoLayoutInfoTitle(
                     showTitleDialog(BookInfoEvent.OnShowTitleDialog)
                 }
             ),
-        style = MaterialTheme.typography.headlineSmall.copy(
-            color = MaterialTheme.colorScheme.onSurface
+        style = MaterialTheme.typography.headlineMedium.copy(
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold
         ),
         maxLines = 4
     )

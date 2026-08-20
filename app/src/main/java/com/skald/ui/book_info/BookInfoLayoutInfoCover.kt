@@ -35,7 +35,7 @@ fun BookInfoLayoutInfoCover(
     book: Book,
     showChangeCoverBottomSheet: (BookInfoEvent.OnShowChangeCoverBottomSheet) -> Unit
 ) {
-    val height = remember { 220.dp }
+    val height = remember { 240.dp }
     val width = remember(height) { height * 0.66f }
 
     Box(

@@ -695,6 +695,7 @@
     <string name="audiobook_ready_summary">Ready · %1$d chapters · %2$s</string>
     <string name="audiobook_play">Play</string>
     <string name="audiobook_pause">Pause</string>
+    <string name="listen">Listen</string>
     <string name="audiobook_playing">Audiobook</string>
     <string name="audiobook_chapter_progress">Chapter %1$d of %2$d</string>
     <string name="audiobook_delete">Delete audiobook</string>

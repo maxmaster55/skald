@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.skald.domain.model.library.Book
 import com.skald.presentation.book_info.BookInfoEvent
+import com.skald.ui.audiobook.AudiobookCard
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.common.data.ScrollbarData
 
@@ -47,7 +49,7 @@ fun BookInfoLayout(
             Box(modifier = Modifier.fillMaxWidth()) {
                 if (book.coverImage != null) {
                     BookInfoLayoutBackground(
-                        height = paddingValues.calculateTopPadding() + 232.dp,
+                        height = paddingValues.calculateTopPadding() + 252.dp,
                         image = book.coverImage
                     )
                 }
@@ -66,11 +68,15 @@ fun BookInfoLayout(
 
         item {
             Spacer(Modifier.height(18.dp))
-            BookInfoLayoutActions(
-                showMoveDialog = showMoveDialog,
-                showDeleteDialog = showDeleteDialog,
-                showMetadataSearchBottomSheet = showMetadataSearchBottomSheet
+            BookInfoLayoutHeroActions(
+                book = book,
+                navigateToReader = navigateToReader
             )
+        }
+
+        item {
+            Spacer(Modifier.height(18.dp))
+            AudiobookCard(bookId = book.id, modifier = Modifier.padding(horizontal = 18.dp))
         }
 
         item {
@@ -88,9 +94,10 @@ fun BookInfoLayout(
 
         item {
             Spacer(Modifier.height(18.dp))
-            BookInfoLayoutButton(
-                book = book,
-                navigateToReader = navigateToReader
+            BookInfoLayoutActions(
+                showMoveDialog = showMoveDialog,
+                showDeleteDialog = showDeleteDialog,
+                showMetadataSearchBottomSheet = showMetadataSearchBottomSheet
             )
         }
     }
