@@ -43,6 +43,16 @@ class TtsEngineProvider @Inject constructor(
     }
 
     /**
+     * Which engine is currently loaded, so switching to a different one can
+     * release it first. Every [TtsEngine] is a `@Singleton` (see `TtsModule`),
+     * so an engine left loaded after a switch stays resident indefinitely —
+     * this is what keeps voice comparison in the picker from piling up two or
+     * three ONNX sessions at once.
+     */
+    @Volatile
+    private var loadedId: TtsEngineId? = null
+
+    /**
      * Returns a loaded, ready-to-use engine, or a failure if its model has not
      * been downloaded yet — the caller is expected to send the user to the
      * download prompt rather than silently pulling 150 MB over mobile data.
@@ -54,12 +64,29 @@ class TtsEngineProvider @Inject constructor(
         (engine as? SherpaTtsEngine)?.provider = resolveProvider(engine)
         if (engine.model.isBuiltIn) {
             // No files to point at; the engine sources everything from the OS.
+            releasePrevious(id)
             return engine.load(installer.modelDir(engine.model)).map { engine }
+                .onSuccess { loadedId = id }
         }
         if (!installer.isInstalled(engine.model)) {
             return Result.failure(TtsModelNotInstalled(engine.model))
         }
+        releasePrevious(id)
         return engine.load(installer.modelDir(engine.model)).map { engine }
+            .onSuccess { loadedId = id }
+    }
+
+    /**
+     * Frees the previously active engine before switching to [id], mirroring
+     * the release-before-switch discipline `EmbeddingEngineProvider.selectModel`
+     * already uses — otherwise the outgoing engine's ONNX session (and its
+     * couple hundred MB of weights) simply stays resident alongside the new one.
+     */
+    private suspend fun releasePrevious(id: TtsEngineId) {
+        val previous = loadedId
+        if (previous != null && previous != id) {
+            engines[previous]?.release()
+        }
     }
 
     /**
