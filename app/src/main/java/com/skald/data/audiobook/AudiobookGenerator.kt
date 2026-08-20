@@ -23,6 +23,7 @@ import com.skald.domain.audiobook.ChapterPlanner
 import com.skald.domain.audiobook.ChapterResume
 import com.skald.domain.model.library.Book
 import com.skald.domain.repository.BookRepository
+import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsRequest
 import com.skald.domain.tts.TtsVoice
 import com.skald.domain.tts.narration.CharacterVoiceRegistry
@@ -91,7 +92,12 @@ class AudiobookGenerator @Inject constructor(
         _progress.value = null
     }
 
-    suspend fun generate(bookId: Int) {
+    /**
+     * @param engineId Pins this run to one voice/engine, as chosen in the
+     * generation picker. Null uses the user's globally active engine — the
+     * behaviour before per-book selection existed, still used for resume/retry.
+     */
+    suspend fun generate(bookId: Int, engineId: TtsEngineId? = null) {
         val book = bookRepository.getBook(bookId).getOrThrow()
         val readerText = bookRepository.getText(bookId).getOrThrow()
         val plans = planner.plan(readerText)
@@ -105,8 +111,8 @@ class AudiobookGenerator @Inject constructor(
 
         // Load the engine up front so a missing model fails before any chapter
         // state is touched, landing in a consistent FAILED row.
-        val engineId = preferences.engineId.first()
-        val engine = engines.loaded(engineId).getOrElse { failure ->
+        val resolvedEngineId = engineId ?: preferences.engineId.first()
+        val engine = engines.loaded(resolvedEngineId).getOrElse { failure ->
             markFailed(bookId, friendly(failure))
             return
         }

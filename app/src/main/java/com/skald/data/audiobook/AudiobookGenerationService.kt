@@ -23,6 +23,7 @@ import com.skald.R
 import com.skald.data.local.room.BookDatabase
 import com.skald.domain.audiobook.AudiobookProgress
 import com.skald.domain.audiobook.AudiobookStatus
+import com.skald.domain.tts.TtsEngineId
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -124,9 +125,11 @@ class AudiobookGenerationService : Service() {
             )
         )
         currentBookId = bookId
+        val engineId = intent.getStringExtra(EXTRA_ENGINE_ID)
+            ?.let { runCatching { TtsEngineId.valueOf(it) }.getOrNull() }
         generationJob = scope.launch {
             try {
-                generator.generate(bookId)
+                generator.generate(bookId, engineId)
             } catch (e: CancellationException) {
                 // User cancellation; the generator already marked PAUSED.
             } catch (t: Throwable) {
@@ -316,6 +319,7 @@ class AudiobookGenerationService : Service() {
         // NovelAnalysisService (4023).
         private const val NOTIFICATION_ID = 4024
         private const val EXTRA_BOOK_ID = "book_id"
+        private const val EXTRA_ENGINE_ID = "engine_id"
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_AUDIOBOOK_GENERATION"
         private const val ACTION_RESUME_ALL = "com.skald.action.RESUME_AUDIOBOOK_GENERATION"
 
@@ -325,9 +329,10 @@ class AudiobookGenerationService : Service() {
         val active: kotlinx.coroutines.flow.StateFlow<AudiobookProgress?> =
             _active.asStateFlow()
 
-        fun generate(context: Context, bookId: Int) {
+        fun generate(context: Context, bookId: Int, engineId: TtsEngineId? = null) {
             val intent = Intent(context, AudiobookGenerationService::class.java)
                 .putExtra(EXTRA_BOOK_ID, bookId)
+            if (engineId != null) intent.putExtra(EXTRA_ENGINE_ID, engineId.name)
             runCatching { context.startForegroundService(intent) }
         }
 

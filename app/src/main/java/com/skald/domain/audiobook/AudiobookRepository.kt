@@ -8,6 +8,7 @@
 package com.skald.domain.audiobook
 
 import com.skald.domain.model.reader.ReaderText
+import com.skald.domain.tts.TtsEngineId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -25,8 +26,21 @@ interface AudiobookRepository {
 
     suspend fun getProgress(bookId: Int): AudiobookProgress?
 
-    /** Queue a book for generation, resuming rather than restarting where possible. */
-    fun requestGeneration(bookId: Int, force: Boolean = false)
+    /**
+     * Queue a book for generation, resuming rather than restarting where possible.
+     *
+     * [engineId] pins this run to one voice/engine, as chosen in
+     * [AudiobookVoiceOption] picker; null falls back to the user's globally
+     * active voice (e.g. resuming a paused run keeps whatever it started with).
+     */
+    fun requestGeneration(bookId: Int, engineId: TtsEngineId? = null, force: Boolean = false)
+
+    /**
+     * Every installed voice/engine with a per-book conversion time estimate for
+     * [bookId], fastest first. Powers the voice picker shown before generation
+     * starts.
+     */
+    suspend fun voiceOptions(bookId: Int): List<AudiobookVoiceOption>
 
     /** Resume everything left mid-generation by a previous process. Called at startup. */
     fun resumeUnfinished()
@@ -64,4 +78,23 @@ data class AudiobookEstimate(
     val chapterCount: Int,
     val durationMs: Long,
     val bytes: Long
+)
+
+/**
+ * One selectable voice/engine in the "which voice should convert this book?"
+ * picker, with a conversion-time estimate for the specific book in hand.
+ *
+ * [conversionMs] is a compute-time estimate — how long this device is expected
+ * to spend synthesising, not the length of the resulting audio — derived from
+ * [TtsModel.realTimeFactor] (seconds of compute per second of audio, measured
+ * on reference hardware) scaled by this book's character count. It is a
+ * baseline, not a live measurement of this specific phone, so treat it as
+ * "roughly" rather than exact.
+ */
+data class AudiobookVoiceOption(
+    val engineId: TtsEngineId,
+    val displayName: String,
+    val summary: String,
+    val conversionMs: Long,
+    val isFastest: Boolean
 )

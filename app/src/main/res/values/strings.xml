@@ -707,6 +707,13 @@
     <string name="audiobook_estimate_title">Generate an audiobook?</string>
     <string name="audiobook_estimate_body">This will create about %1$s of audio — roughly %2$s of listening. It plays offline and can be deleted to reclaim the space.</string>
     <string name="audiobook_estimate_start">Start</string>
+    <string name="audiobook_pick_voice_title">Choose a voice</string>
+    <string name="audiobook_pick_voice_subtitle">Pick which voice converts this book. Times are estimates for this device.</string>
+    <string name="audiobook_pick_voice_empty">No voice models are installed. Download one in Voice settings first.</string>
+    <string name="audiobook_fastest_badge">Fastest</string>
+    <string name="audiobook_conversion_time_hours">~%1$dh %2$dm</string>
+    <string name="audiobook_conversion_time_minutes">~%1$dm %2$ds</string>
+    <string name="audiobook_conversion_time_seconds">~%1$ds</string>
     <string name="audiobook_generating_progress">Chapter %1$d of %2$d</string>
     <string name="audiobook_generating_percent">%1$d%%</string>
     <string name="audiobook_cancel_generation">Stop generation</string>
