@@ -122,6 +122,9 @@ class AndroidSystemTtsEngine @Inject constructor(
             }
             // Android's rate is a multiplier where 1.0 is normal, matching ours.
             engine.setSpeechRate(request.speed)
+            // Same for pitch — this is the one engine of the three that can
+            // actually shift it; see TtsRequest.pitch.
+            engine.setPitch(request.pitch)
 
             val wav = File(cacheDir, "${UUID.randomUUID()}.wav")
             try {

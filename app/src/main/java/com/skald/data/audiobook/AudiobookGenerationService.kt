@@ -315,7 +315,7 @@ class AudiobookGenerationService : Service() {
     companion object {
         private const val TAG = "AudiobookGenerationService"
         private const val CHANNEL_ID = "audiobook_generation"
-        // After TtsDownloadService (4021), NarrationService (4022) and
+        // After ModelDownloadService (4021), NarrationService (4022) and
         // NovelAnalysisService (4023).
         private const val NOTIFICATION_ID = 4024
         private const val EXTRA_BOOK_ID = "book_id"

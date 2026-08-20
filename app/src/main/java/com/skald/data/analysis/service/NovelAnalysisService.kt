@@ -387,7 +387,7 @@ class NovelAnalysisService : Service() {
     companion object {
         private const val TAG = "NovelAnalysisService"
         private const val CHANNEL_ID = "novel_analysis"
-        // Distinct from TtsDownloadService (4021) and NarrationService (4022).
+        // Distinct from ModelDownloadService (4021) and NarrationService (4022).
         // Notification ids are per-app, so a collision here means analysis and
         // narration overwrite each other's notification — and whichever service
         // stops last takes the survivor down with it.

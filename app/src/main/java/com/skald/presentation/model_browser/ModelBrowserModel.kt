@@ -25,7 +25,7 @@ import com.skald.data.models.ModelKind
 import com.skald.data.models.curatedSuggestions
 import com.skald.data.tts.CharacterAnalyzerProvider
 import com.skald.data.tts.TtsInstallState
-import com.skald.data.tts.service.TtsDownloadService
+import com.skald.data.tts.service.ModelDownloadService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import java.io.IOException
@@ -132,7 +132,7 @@ class ModelBrowserModel @Inject constructor(
         // Progress comes from the download service, which owns the download; the
         // browser only mirrors it so a row can render live progress and cancel.
         viewModelScope.launch {
-            TtsDownloadService.deepScanState.collect { tagged ->
+            ModelDownloadService.deepScanState.collect { tagged ->
                 val install = tagged?.second
 
                 // Only a download this screen started should ever move the active

@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.skald.data.tts.service.TtsDownloadService
+import com.skald.data.tts.service.ModelDownloadService
 import com.skald.presentation.navigator.Screen
 import com.skald.ui.model_browser.ModelBrowserContent
 import com.skald.ui.navigator.LocalNavigator
@@ -41,11 +41,11 @@ data object ModelBrowserScreen : Screen, Parcelable {
                 // Added and downloaded in one gesture: a model in the picker that
                 // is not on disk is just a row that fails when selected.
                 screenModel.addOrDownload(file) { model ->
-                    TtsDownloadService.downloadModel(context, model)
+                    ModelDownloadService.downloadModel(context, model)
                 }
             },
             onCancelDownload = {
-                TtsDownloadService.cancel(context)
+                ModelDownloadService.cancel(context)
                 screenModel.cancelDownload()
             },
             onBack = { navigator.pop() }

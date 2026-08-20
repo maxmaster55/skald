@@ -86,6 +86,7 @@ class NarrationSession @Inject constructor(
     val cast: StateFlow<List<CastMember>> = _cast.asStateFlow()
 
     private var currentSpeed = 1.0f
+    private var currentPitch = 1.0f
     private var voices: List<TtsVoice> = emptyList()
 
     private val scanScope =
@@ -109,6 +110,7 @@ class NarrationSession @Inject constructor(
         val narratorVoiceId = preferences.voiceId.first()
             .coerceIn(0, (voices.size - 1).coerceAtLeast(0))
         currentSpeed = preferences.speed.first()
+        currentPitch = preferences.pitch.first()
         val characterVoicesOn = preferences.characterVoices.first()
 
         val utterances = buildUtterances(readerText).also { this.utterances = it }
@@ -137,7 +139,8 @@ class NarrationSession @Inject constructor(
                 if (characterVoicesOn) registry.voiceFor(utterance.speaker)
                 else narratorVoiceId
             },
-            speed = { currentSpeed }
+            speed = { currentSpeed },
+            pitch = { currentPitch }
         )
         player?.release()
         player = newPlayer
@@ -244,6 +247,13 @@ class NarrationSession @Inject constructor(
         currentSpeed = speed
         // Speed is a synthesis parameter, so it takes effect by re-rendering the
         // current sentence rather than resampling what is already buffered.
+        player?.restartCurrent()
+    }
+
+    fun setPitch(pitch: Float) {
+        currentPitch = pitch
+        // Same reasoning as setSpeed: pitch is baked in at synthesis, not
+        // resampled after the fact.
         player?.restartCurrent()
     }
 

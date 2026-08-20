@@ -35,7 +35,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skald.R
 import com.skald.data.tts.TtsInstallState
-import com.skald.data.tts.service.TtsDownloadService
+import com.skald.data.tts.service.ModelDownloadService
 import com.skald.presentation.model_browser.ModelBrowserScreen
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.navigator.LocalNavigator
@@ -65,6 +65,12 @@ fun AiVoiceSettingsContent(
 ) {
     var tab by remember { mutableIntStateOf(TAB_AI) }
 
+    // Hoisted here rather than inside each tab: the narration model list moved
+    // to the AI tab (picking which engine reads a book aloud is the same kind
+    // of decision as the other AI jobs), while voice/speed/pitch stayed on the
+    // Voice tab, so both tabs now need this one view model's state.
+    val voiceModel: VoiceSettingsModel = hiltViewModel()
+
     Scaffold(
         Modifier
             .fillMaxSize()
@@ -79,8 +85,8 @@ fun AiVoiceSettingsContent(
         }
     ) { paddingValues ->
         when (tab) {
-            TAB_AI -> AiSettingsTab(paddingValues = paddingValues)
-            else -> VoiceSettingsTab(paddingValues = paddingValues)
+            TAB_AI -> AiSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel)
+            else -> VoiceSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel)
         }
     }
 }
@@ -119,7 +125,7 @@ private fun AiVoiceSettingsTopBar(
 }
 
 @Composable
-private fun AiSettingsTab(paddingValues: PaddingValues) {
+private fun AiSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSettingsModel) {
     val listState = rememberLazyListState()
     val navigator = LocalNavigator.current
     val model: AiSettingsModel = hiltViewModel()
@@ -127,6 +133,8 @@ private fun AiSettingsTab(paddingValues: PaddingValues) {
     val characterModelDownload by model.characterModelDownload.collectAsStateWithLifecycle()
     val qaModelDownload by model.qaModelDownload.collectAsStateWithLifecycle()
     val searchModelDownload by model.searchModelDownload.collectAsStateWithLifecycle()
+    val narrationState by voiceModel.state.collectAsStateWithLifecycle()
+    val narrationDownload by voiceModel.download.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var picker by remember { mutableStateOf<AiJob?>(null) }
@@ -148,22 +156,29 @@ private fun AiSettingsTab(paddingValues: PaddingValues) {
         searchModelDownload = searchModelDownload,
         onOpenPicker = { picker = it },
         onDownloadCharacterModel = {
-            state.characterModel?.model?.let { TtsDownloadService.downloadModel(context, it) }
+            state.characterModel?.model?.let { ModelDownloadService.downloadModel(context, it) }
         },
         onDownloadQaModel = {
-            state.qaModel?.model?.let { TtsDownloadService.downloadModel(context, it) }
+            state.qaModel?.model?.let { ModelDownloadService.downloadModel(context, it) }
         },
         computeReports = state.computeReports,
         benchmarking = state.benchmarking,
         onRunBenchmark = model::runBenchmark,
         onOpenRanking = { navigator.push(com.skald.presentation.hardware_ranking.HardwareRankingScreen) },
-        onDownloadSearchModel = { TtsDownloadService.downloadSearchModel(context) },
+        onDownloadSearchModel = { ModelDownloadService.downloadSearchModel(context) },
         onDeepScanChange = model::setDeepScan,
         onOnlineMetadataChange = model::setOnlineMetadata,
         onGpuChange = model::setGpuAcceleration,
         onModelPriorityChange = model::setModelPriority,
         onTtsProviderAutoChange = model::setTtsProviderAuto,
-        onBrowseModels = { navigator.push(ModelBrowserScreen) }
+        onWifiOnlyDownloadsChange = model::setWifiOnlyDownloads,
+        onBrowseModels = { navigator.push(ModelBrowserScreen) },
+        narrationModels = narrationState.models,
+        narrationDownload = narrationDownload,
+        onSelectNarrationEngine = voiceModel::selectEngine,
+        onDownloadNarrationModel = { ModelDownloadService.start(context, it) },
+        onCancelNarrationDownload = { ModelDownloadService.cancel(context) },
+        onDeleteNarrationModel = voiceModel::deleteModel
     )
 
     picker?.let { job ->
@@ -180,12 +195,11 @@ private fun AiSettingsTab(paddingValues: PaddingValues) {
 }
 
 @Composable
-private fun VoiceSettingsTab(paddingValues: PaddingValues) {
+private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSettingsModel) {
     val listState = rememberLazyListState()
-    val model: VoiceSettingsModel = hiltViewModel()
+    val model = voiceModel
     val state by model.state.collectAsStateWithLifecycle()
     val download by model.download.collectAsStateWithLifecycle()
-    val context = LocalContext.current
 
     var showVoicePicker by remember { mutableStateOf(false) }
 
@@ -204,14 +218,10 @@ private fun VoiceSettingsTab(paddingValues: PaddingValues) {
         listState = listState,
         paddingValues = paddingValues,
         state = state,
-        download = download,
-        onSelectEngine = model::selectEngine,
-        onDownload = { TtsDownloadService.start(context, it) },
-        onCancelDownload = { TtsDownloadService.cancel(context) },
-        onDeleteModel = model::deleteModel,
         onSelectVoice = model::setVoice,
         onOpenVoicePicker = { showVoicePicker = true },
         onSpeedChange = model::setSpeed,
+        onPitchChange = model::setPitch,
         onSleepTimerChange = model::setSleepTimer,
         onCharacterVoicesChange = model::setCharacterVoices,
         onProviderChange = model::setTtsProvider

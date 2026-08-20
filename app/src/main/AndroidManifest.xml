@@ -63,7 +63,7 @@
 
         <!-- Crash activity -->
         <service
-            android:name=".data.tts.service.TtsDownloadService"
+            android:name=".data.tts.service.ModelDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

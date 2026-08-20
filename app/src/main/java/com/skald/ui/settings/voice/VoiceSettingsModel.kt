@@ -13,7 +13,7 @@ import com.skald.data.tts.CharacterAnalyzerProvider
 import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsModelInstaller
 import com.skald.data.tts.TtsPreferences
-import com.skald.data.tts.service.TtsDownloadService
+import com.skald.data.tts.service.ModelDownloadService
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
 import com.skald.domain.tts.TtsVoice
@@ -41,6 +41,7 @@ data class VoiceSettingsState(
     val voices: List<TtsVoice> = emptyList(),
     val selectedVoiceId: Int = 0,
     val speed: Float = 1.0f,
+    val pitch: Float = 1.0f,
     val sleepTimerMinutes: Int = 0,
     val characterVoices: Boolean = false,
     val deepScan: Boolean = false,
@@ -92,15 +93,16 @@ class VoiceSettingsModel @Inject constructor(
             characterVoices = characterVoices,
             deepScan = deepScan,
             deepScanModelInstalled = analyzers.isDeepScanModelInstalled(),
-            ttsProvider = ttsProviderValue
+            ttsProvider = ttsProviderValue,
+            pitch = pitchValue
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VoiceSettingsState())
 
     /** Progress of any running download, mirrored from the foreground service. */
-    val download = TtsDownloadService.state
+    val download = ModelDownloadService.state
 
     /** Progress of the deep-scan model download. */
-    val deepScanDownload = TtsDownloadService.deepScanState
+    val deepScanDownload = ModelDownloadService.deepScanState
 
     fun selectEngine(id: TtsEngineId) = viewModelScope.launch {
         preferences.setEngine(id)
@@ -114,10 +116,20 @@ class VoiceSettingsModel @Inject constructor(
     @Volatile
     private var ttsProviderValue: String = "cpu"
 
+    /** Same reasoning as [ttsProviderValue] — kept off the five-flow combine. */
+    @Volatile
+    private var pitchValue: Float = 1.0f
+
     init {
         viewModelScope.launch {
             preferences.ttsProvider.collect {
                 ttsProviderValue = it
+                refresh.update { n -> n + 1 }
+            }
+        }
+        viewModelScope.launch {
+            preferences.pitch.collect {
+                pitchValue = it
                 refresh.update { n -> n + 1 }
             }
         }
@@ -136,6 +148,8 @@ class VoiceSettingsModel @Inject constructor(
     fun setVoice(id: Int) = viewModelScope.launch { preferences.setVoice(id) }
 
     fun setSpeed(value: Float) = viewModelScope.launch { preferences.setSpeed(value) }
+
+    fun setPitch(value: Float) = viewModelScope.launch { preferences.setPitch(value) }
 
     fun setSleepTimer(minutes: Int) = viewModelScope.launch {
         preferences.setSleepTimerMinutes(minutes)

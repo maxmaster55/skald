@@ -14,7 +14,7 @@ import com.skald.data.analysis.service.NovelAnalysisService
 import com.skald.data.local.dto.ChapterEntity
 import com.skald.data.local.dto.HighlightEntity
 import com.skald.data.local.room.BookDatabase
-import com.skald.data.tts.service.TtsDownloadService
+import com.skald.data.tts.service.ModelDownloadService
 import com.skald.domain.model.analysis.AnalysisProgress
 import com.skald.domain.model.analysis.AnalysisStage
 import com.skald.domain.model.analysis.AnalysisStatus
@@ -173,7 +173,7 @@ class AnalysisRepositoryImpl @Inject constructor(
         embeddings.isSemanticModelInstalled()
 
     override fun downloadSemanticSearchModel() {
-        TtsDownloadService.downloadSearchModel(application)
+        ModelDownloadService.downloadSearchModel(application)
     }
 
     override fun observeChapters(bookId: Int): Flow<List<BookChapter>> =

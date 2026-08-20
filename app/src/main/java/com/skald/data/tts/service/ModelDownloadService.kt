@@ -31,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -43,7 +44,7 @@ import javax.inject.Inject
  * UI is only an observer, which is why navigating away cannot cancel a download.
  */
 @AndroidEntryPoint
-class TtsDownloadService : Service() {
+class ModelDownloadService : Service() {
 
     @Inject
     lateinit var installer: TtsModelInstaller
@@ -57,6 +58,9 @@ class TtsDownloadService : Service() {
     @Inject
     lateinit var embeddings: com.skald.data.analysis.EmbeddingEngineProvider
 
+    @Inject
+    lateinit var preferences: com.skald.data.tts.TtsPreferences
+
     private val scope = CoroutineScope(SupervisorJob())
     private var job: Job? = null
 
@@ -67,7 +71,34 @@ class TtsDownloadService : Service() {
         createChannel()
     }
 
+    /**
+     * Whether the current network is unmetered (Wi-Fi, ethernet). Checked
+     * synchronously against the live [android.net.NetworkCapabilities] rather
+     * than trusting `ConnectivityManager.isActiveNetworkMetered`'s "unknown"
+     * case, so a device with no network at all is treated as metered — refusing
+     * to start is the safe failure there, not silently trying anyway.
+     */
+    private fun isOnUnmeteredNetwork(): Boolean {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // The Wi-Fi-only preference guards every download this service starts,
+        // checked once here rather than in each branch below. Cancel is exempt:
+        // stopping an in-flight download should never itself be blocked by a
+        // network check.
+        if (intent?.action != ACTION_CANCEL &&
+            runCatching { kotlinx.coroutines.runBlocking { preferences.wifiOnlyDownloads.first() } }
+                .getOrDefault(false) &&
+            !isOnUnmeteredNetwork()
+        ) {
+            android.util.Log.i("SkaldDownload", "Refusing download: Wi-Fi-only is on and no unmetered network is active.")
+            return START_NOT_STICKY
+        }
+
         when (intent?.action) {
             ACTION_CANCEL -> {
                 job?.cancel()
@@ -255,7 +286,7 @@ installer.installFile(
         val cancel = PendingIntent.getService(
             this,
             0,
-            Intent(this, TtsDownloadService::class.java).setAction(ACTION_CANCEL),
+            Intent(this, ModelDownloadService::class.java).setAction(ACTION_CANCEL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
@@ -287,7 +318,7 @@ installer.installFile(
     ): android.app.Notification {
         val cancel = PendingIntent.getService(
             this, 1,
-            Intent(this, TtsDownloadService::class.java).setAction(ACTION_CANCEL),
+            Intent(this, ModelDownloadService::class.java).setAction(ACTION_CANCEL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val status = if (indeterminate) getString(R.string.tts_download_starting)
@@ -369,14 +400,14 @@ installer.installFile(
         val searchModelState = _searchModelState.asStateFlow()
 
         fun start(context: Context, engineId: TtsEngineId) {
-            val intent = Intent(context, TtsDownloadService::class.java)
+            val intent = Intent(context, ModelDownloadService::class.java)
                 .putExtra(EXTRA_ENGINE_ID, engineId.name)
             context.startForegroundService(intent)
         }
 
         /** Download a model added from the Hub, which has no catalog entry. */
         fun downloadModel(context: Context, model: com.skald.data.models.LlmModel) {
-            val intent = Intent(context, TtsDownloadService::class.java)
+            val intent = Intent(context, ModelDownloadService::class.java)
                 .setAction(ACTION_DEEP_SCAN_MODEL)
                 .putExtra(EXTRA_MODEL_ID, model.id)
                 .putExtra(EXTRA_MODEL_NAME, model.displayName)
@@ -387,20 +418,20 @@ installer.installFile(
         }
 
         fun downloadDeepScanModel(context: Context, modelId: String) {
-            val intent = Intent(context, TtsDownloadService::class.java)
+            val intent = Intent(context, ModelDownloadService::class.java)
                 .setAction(ACTION_DEEP_SCAN_MODEL)
                 .putExtra(EXTRA_MODEL_ID, modelId)
             context.startForegroundService(intent)
         }
 
         fun downloadSearchModel(context: Context) {
-            val intent = Intent(context, TtsDownloadService::class.java)
+            val intent = Intent(context, ModelDownloadService::class.java)
                 .setAction(ACTION_SEARCH_MODEL)
             context.startForegroundService(intent)
         }
 
         fun cancel(context: Context) {
-            val intent = Intent(context, TtsDownloadService::class.java)
+            val intent = Intent(context, ModelDownloadService::class.java)
                 .setAction(ACTION_CANCEL)
             context.startService(intent)
         }

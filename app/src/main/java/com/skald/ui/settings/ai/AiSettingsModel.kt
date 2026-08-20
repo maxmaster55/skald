@@ -19,7 +19,7 @@ import com.skald.data.models.LlmModel
 import com.skald.data.tts.CharacterAnalyzerProvider
 import com.skald.data.tts.SherpaTtsEngine
 import com.skald.data.tts.TtsPreferences
-import com.skald.data.tts.service.TtsDownloadService
+import com.skald.data.tts.service.ModelDownloadService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +65,7 @@ data class AiSettingsState(
     /** "manual" (default), "speed" or "quality" — see [com.skald.data.tts.TtsPreferences.modelPriority]. */
     val modelPriority: String = com.skald.data.tts.TtsPreferences.PRIORITY_MANUAL,
     val ttsProviderAuto: Boolean = false,
+    val wifiOnlyDownloads: Boolean = false,
 
     val llmModels: List<LlmModelUi> = emptyList(),
     val embeddingModels: List<EmbeddingModelUi> = emptyList(),
@@ -232,6 +233,22 @@ class AiSettingsModel @Inject constructor(
     /** Bumped after an install or delete, since the filesystem cannot be observed. */
     private val refresh = MutableStateFlow(0)
 
+    /**
+     * Read outside the state combine() below, which is already at its
+     * five-flow ceiling (see the same pattern in VoiceSettingsModel).
+     */
+    @Volatile
+    private var wifiOnlyDownloadsValue: Boolean = false
+
+    init {
+        viewModelScope.launch {
+            preferences.wifiOnlyDownloads.collect {
+                wifiOnlyDownloadsValue = it
+                refresh.update { n -> n + 1 }
+            }
+        }
+    }
+
     val state: StateFlow<AiSettingsState> = combine(
         preferences.deepCharacterScan,
         preferences.deepScanModelId,
@@ -258,6 +275,7 @@ class AiSettingsModel @Inject constructor(
             benchmarking = busy,
             modelPriority = priority,
             ttsProviderAuto = ttsProviderAuto,
+            wifiOnlyDownloads = wifiOnlyDownloadsValue,
 
             llmModels = analyzers.availableModels().map { model ->
                 val file = analyzers.modelFileFor(model)
@@ -304,16 +322,16 @@ class AiSettingsModel @Inject constructor(
      * StateFlow. Each job now only ever sees progress for its own model.
      */
     val characterModelDownload: StateFlow<com.skald.data.tts.TtsInstallState?> = combine(
-        state, TtsDownloadService.deepScanState
+        state, ModelDownloadService.deepScanState
     ) { s, download -> download?.takeIf { it.first == s.characterModelId }?.second }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val qaModelDownload: StateFlow<com.skald.data.tts.TtsInstallState?> = combine(
-        state, TtsDownloadService.deepScanState
+        state, ModelDownloadService.deepScanState
     ) { s, download -> download?.takeIf { it.first == s.qaModelId }?.second }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val searchModelDownload = TtsDownloadService.searchModelState
+    val searchModelDownload = ModelDownloadService.searchModelState
 
     fun setDeepScan(enabled: Boolean) = viewModelScope.launch {
         preferences.setDeepCharacterScan(enabled)
@@ -372,6 +390,10 @@ class AiSettingsModel @Inject constructor(
     fun setModelPriority(priority: String) = viewModelScope.launch {
         preferences.setModelPriority(priority)
         applyModelPriority()
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) = viewModelScope.launch {
+        preferences.setWifiOnlyDownloads(enabled)
     }
 
     fun setTtsProviderAuto(enabled: Boolean) = viewModelScope.launch {

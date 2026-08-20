@@ -45,6 +45,7 @@ import com.skald.data.compute.BackendTrial
 import com.skald.data.compute.ComputeReport
 import com.skald.data.tts.TtsInstallState
 import com.skald.data.tts.TtsPreferences
+import com.skald.data.tts.service.ModelDownloadService
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.components.settings.SegmentedButtonWithTitle
@@ -78,7 +79,14 @@ fun AiSettingsLayout(
     onGpuChange: (Boolean) -> Unit,
     onModelPriorityChange: (String) -> Unit,
     onTtsProviderAutoChange: (Boolean) -> Unit,
+    onWifiOnlyDownloadsChange: (Boolean) -> Unit,
     onBrowseModels: () -> Unit,
+    narrationModels: List<com.skald.ui.settings.voice.TtsModelRow>,
+    narrationDownload: ModelDownloadService.TtsDownloadState?,
+    onSelectNarrationEngine: (com.skald.domain.tts.TtsEngineId) -> Unit,
+    onDownloadNarrationModel: (com.skald.domain.tts.TtsEngineId) -> Unit,
+    onCancelNarrationDownload: () -> Unit,
+    onDeleteNarrationModel: (com.skald.domain.tts.TtsEngineId) -> Unit,
     computeReports: Map<String, ComputeReport>,
     benchmarking: Boolean,
     onRunBenchmark: () -> Unit,
@@ -178,6 +186,16 @@ fun AiSettingsLayout(
                 onDownload = onDownloadSearchModel
             )
         }
+
+        NarrationModelSection(
+            models = narrationModels,
+            download = narrationDownload,
+            computeReports = computeReports,
+            onSelectEngine = onSelectNarrationEngine,
+            onDownload = onDownloadNarrationModel,
+            onCancelDownload = onCancelNarrationDownload,
+            onDeleteModel = onDeleteNarrationModel
+        )
 
         item(key = "hardware-test") {
             Row(
@@ -301,6 +319,13 @@ fun AiSettingsLayout(
                 subtitle = stringResource(R.string.ai_tts_auto_provider_desc),
                 checked = state.ttsProviderAuto,
                 onChange = onTtsProviderAutoChange
+            )
+
+            SettingRow(
+                title = stringResource(R.string.ai_wifi_only_downloads),
+                subtitle = stringResource(R.string.ai_wifi_only_downloads_desc),
+                checked = state.wifiOnlyDownloads,
+                onChange = onWifiOnlyDownloadsChange
             )
         }
 

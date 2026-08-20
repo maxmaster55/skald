@@ -49,6 +49,16 @@ class TtsPreferences @Inject constructor(
 
     val speed: Flow<Float> = store.data.map { it[SPEED] ?: 1.0f }
 
+    /**
+     * Voice pitch, 1.0 being the engine's natural pitch. Only the system engine
+     * honours this — [AndroidSystemTtsEngine] wraps Android's own
+     * [android.speech.tts.TextToSpeech], which supports pitch shifting
+     * natively. The neural engines synthesize a fixed voice timbre per model
+     * and have no pitch knob to turn, so the setting quietly has no effect
+     * there rather than pretending to resample audio it was never asked to.
+     */
+    val pitch: Flow<Float> = store.data.map { it[PITCH] ?: 1.0f }
+
     val sleepTimerMinutes: Flow<Int> = store.data.map { it[SLEEP_TIMER] ?: 0 }
 
     /**
@@ -83,6 +93,8 @@ class TtsPreferences @Inject constructor(
     suspend fun setVoice(id: Int) = store.edit { it[VOICE] = id }
 
     suspend fun setSpeed(value: Float) = store.edit { it[SPEED] = value }
+
+    suspend fun setPitch(value: Float) = store.edit { it[PITCH] = value }
 
     suspend fun setSleepTimerMinutes(minutes: Int) = store.edit { it[SLEEP_TIMER] = minutes }
 
@@ -170,10 +182,24 @@ class TtsPreferences @Inject constructor(
     suspend fun setVulkanIsolateFailed(failed: Boolean) =
         store.edit { it[VULKAN_ISOLATE_FAILED] = failed }
 
+    /**
+     * Whether model downloads (voice engines, deep-scan/QA models, the search
+     * embedder) should refuse to start on a metered connection. Off by default
+     * — the app already never downloads without an explicit tap, so the risk
+     * this guards against is only someone tapping download while on mobile
+     * data without meaning to burn 100+ MB of it.
+     */
+    val wifiOnlyDownloads: Flow<Boolean> = store.data.map { it[WIFI_ONLY_DOWNLOADS] ?: false }
+
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) =
+        store.edit { it[WIFI_ONLY_DOWNLOADS] = enabled }
+
     companion object {
         val ENGINE = stringPreferencesKey("engine")
         val VOICE = intPreferencesKey("voice")
         val SPEED = floatPreferencesKey("speed")
+        val PITCH = floatPreferencesKey("pitch")
+        val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
         val SLEEP_TIMER = intPreferencesKey("sleep_timer")
         val CHARACTER_VOICES = booleanPreferencesKey("character_voices")
         val DEEP_SCAN = booleanPreferencesKey("deep_character_scan")

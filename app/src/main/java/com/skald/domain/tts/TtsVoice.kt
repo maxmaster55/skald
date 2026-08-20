@@ -32,5 +32,11 @@ data class TtsRequest(
     val text: String,
     val voiceId: Int,
     /** 1.0 is the model's natural pace; the reader exposes 0.5x–3.0x. */
-    val speed: Float = 1.0f
+    val speed: Float = 1.0f,
+    /**
+     * 1.0 is the voice's natural pitch. Only honoured by engines that can
+     * actually shift pitch (currently the system engine) — see
+     * [com.skald.data.tts.TtsPreferences.pitch].
+     */
+    val pitch: Float = 1.0f
 )

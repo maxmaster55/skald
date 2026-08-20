@@ -44,7 +44,8 @@ import kotlinx.coroutines.launch
 class NarrationPlayer(
     private val engine: TtsEngine,
     private val voiceSelector: (Utterance) -> Int,
-    private val speed: () -> Float
+    private val speed: () -> Float,
+    private val pitch: () -> Float = { 1.0f }
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -252,7 +253,8 @@ class NarrationPlayer(
             val request = TtsRequest(
                 text = utterance.text,
                 voiceId = voiceSelector(utterance),
-                speed = speed()
+                speed = speed(),
+                pitch = pitch()
             )
 
             android.util.Log.i("SkaldPlay", "render i=$i voice=${request.voiceId} text=${utterance.text.take(30)}")
