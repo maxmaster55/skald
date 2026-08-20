@@ -27,8 +27,7 @@ fun SettingsScaffold(
     navigateToGeneralSettings: () -> Unit,
     navigateToAppearanceSettings: () -> Unit,
     navigateToReaderSettings: () -> Unit,
-    navigateToVoiceSettings: () -> Unit,
-    navigateToAiSettings: () -> Unit,
+    navigateToAiVoiceSettings: () -> Unit,
     navigateToLibrarySettings: () -> Unit,
     navigateToBrowseSettings: () -> Unit,
     navigateToStart: () -> Unit,
@@ -54,8 +53,7 @@ fun SettingsScaffold(
             navigateToGeneralSettings = navigateToGeneralSettings,
             navigateToAppearanceSettings = navigateToAppearanceSettings,
             navigateToReaderSettings = navigateToReaderSettings,
-            navigateToVoiceSettings = navigateToVoiceSettings,
-            navigateToAiSettings = navigateToAiSettings,
+            navigateToAiVoiceSettings = navigateToAiVoiceSettings,
             navigateToLibrarySettings = navigateToLibrarySettings,
             navigateToBrowseSettings = navigateToBrowseSettings
         )

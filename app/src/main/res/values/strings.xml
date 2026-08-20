@@ -511,6 +511,8 @@
 
 
     <!-- Text-to-speech -->
+    <string name="ai_voice_settings">AI &amp; Voice</string>
+    <string name="ai_voice_settings_desc">On-device models and narration voice</string>
     <string name="tts_settings">Voice</string>
     <string name="tts_settings_desc">Narration model, voice and speed</string>
     <string name="tts_model">Narration model</string>
