@@ -96,7 +96,7 @@ fun ReaderSettingsBottomSheet(
         HorizontalPager(state = pagerState) { page ->
             when (page) {
                 0 -> {
-                    LazyColumnWithScrollbar(Modifier.fillMaxSize()) {
+                    LazyColumnWithScrollbar(Modifier.fillMaxHeight()) {
                         ReadingModeSubcategory(
                             titleColor = { MaterialTheme.colorScheme.onSurface }
                         )
@@ -117,7 +117,7 @@ fun ReaderSettingsBottomSheet(
                 }
 
                 1 -> {
-                    LazyColumnWithScrollbar(Modifier.fillMaxSize()) {
+                    LazyColumnWithScrollbar(Modifier.fillMaxHeight()) {
                         FontSubcategory(
                             titleColor = { MaterialTheme.colorScheme.onSurface }
                         )
@@ -141,7 +141,7 @@ fun ReaderSettingsBottomSheet(
                 }
 
                 2 -> {
-                    LazyColumnWithScrollbar(Modifier.fillMaxSize()) {
+                    LazyColumnWithScrollbar(Modifier.fillMaxHeight()) {
                         ColorsSubcategory(
                             showTitle = false,
                             showDivider = false,

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.model.reader.ReaderText.Chapter
@@ -73,6 +75,7 @@ fun ReaderScaffold(
     horizontalGestureDisableScrolling: Boolean,
     highlightedReading: Boolean,
     highlightedReadingThickness: FontWeight,
+    highlightedReadingAlpha: Float = 0.18f,
     progress: String,
     progressBar: Boolean,
     progressBarPadding: Dp,
@@ -120,6 +123,13 @@ fun ReaderScaffold(
     navigateToBookInfo: (ReaderEvent.OnNavigateToBookInfo) -> Unit,
     navigateBack: (ReaderEvent.OnNavigateBack) -> Unit
 ) {
+    // What paragraph is being read aloud right now, if any, so the layout can
+    // draw a small overlay on it. Collected here — not in the narration bar —
+    // so the overlay keeps tracking even when the mini player is hidden.
+    val narrationBarModel: com.skald.ui.reader.narration.NarrationBarModel =
+        androidx.hilt.navigation.compose.hiltViewModel()
+    val narrationState by narrationBarModel.state.collectAsStateWithLifecycle()
+
     Scaffold(
         Modifier
             .fillMaxSize()
@@ -186,6 +196,8 @@ fun ReaderScaffold(
             horizontalGestureDisableScrolling = horizontalGestureDisableScrolling,
             highlightedReading = highlightedReading,
             highlightedReadingThickness = highlightedReadingThickness,
+            highlightedReadingAlpha = highlightedReadingAlpha,
+            currentReadingBlockIndex = narrationState.readingBlockIndex,
             progress = progress,
             progressBar = progressBar,
             progressBarPadding = progressBarPadding,

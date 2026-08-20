@@ -1,0 +1,491 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.data.audiobook
+
+import com.skald.data.local.dto.AudiobookChapterEntity
+import com.skald.data.local.dto.AudiobookEntity
+import com.skald.data.local.room.BookDatabase
+import com.skald.data.tts.TtsEngineProvider
+import com.skald.data.tts.TtsModelNotInstalled
+import com.skald.data.tts.TtsPreferences
+import com.skald.data.tts.playback.NarrationSession
+import com.skald.data.tts.playback.VoiceGenderPools
+import com.skald.domain.audiobook.AudiobookMath
+import com.skald.domain.audiobook.AudiobookProgress
+import com.skald.domain.audiobook.AudiobookStatus
+import com.skald.domain.audiobook.ChapterPlan
+import com.skald.domain.audiobook.ChapterPlanner
+import com.skald.domain.audiobook.ChapterResume
+import com.skald.domain.model.library.Book
+import com.skald.domain.repository.BookRepository
+import com.skald.domain.tts.TtsRequest
+import com.skald.domain.tts.TtsVoice
+import com.skald.domain.tts.narration.CharacterVoiceRegistry
+import com.skald.domain.tts.narration.GenderInferrer
+import com.skald.domain.tts.narration.Speaker
+import com.skald.domain.tts.narration.Utterance
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Renders a whole book to per-chapter audio files, using the same narration
+ * pipeline as live playback.
+ *
+ * [ChapterPlanner] produces the utterance list and [CharacterVoiceRegistry]
+ * assigns the voices — the identical segmentation and casting the reader uses
+ * when it reads a book aloud — and this class's only job is to steer synthesis
+ * through the engine and land the output as WAV files, one chapter at a time.
+ *
+ * Resumability is the design centre of everything here:
+ *
+ *  - **Chapter-at-a-time files.** A chapter is written to a `.tmp` file and only
+ *    renamed to its final name once the whole chapter is on disk. The rename is
+ *    the commit point, so a process killed mid-chapter can never leave a
+ *    playable half-file.
+ *  - **Per-chapter state in Room.** Each chapter row flips to COMPLETE only
+ *    after its file is published. A restart asks "which chapters are not
+ *    COMPLETE" and starts from the first one, skipping everything already done.
+ *  - **Honest failure.** No model downloaded, disk full, engine error and
+ *    user cancellation each leave a distinct, consistent state instead of a
+ *    silent half-done book.
+ *
+ * Cooperative with coroutine cancellation: the service cancels the job this
+ * runs on to stop generation, and every suspension point here abandons the
+ * current chapter cleanly, leaving earlier chapters intact.
+ */
+@Singleton
+class AudiobookGenerator @Inject constructor(
+    private val database: BookDatabase,
+    private val bookRepository: BookRepository,
+    private val engines: TtsEngineProvider,
+    private val preferences: TtsPreferences,
+    private val storage: AudiobookStorage,
+    private val narration: NarrationSession
+) {
+
+    private val planner = ChapterPlanner()
+    private val genderInferrer = GenderInferrer()
+
+    private val _progress = MutableStateFlow<AudiobookProgress?>(null)
+    val progress: StateFlow<AudiobookProgress?> = _progress.asStateFlow()
+
+    /** Drop the in-memory progress snapshot, e.g. when the service shuts down. */
+    fun clear() {
+        _progress.value = null
+    }
+
+    suspend fun generate(bookId: Int) {
+        val book = bookRepository.getBook(bookId).getOrThrow()
+        val readerText = bookRepository.getText(bookId).getOrThrow()
+        val plans = planner.plan(readerText)
+        if (plans.isEmpty()) {
+            markFailed(bookId, NO_TEXT_ERROR)
+            return
+        }
+
+        val audiobookId = ensureRows(bookId, plans)
+        val totalChars = plans.sumOf { it.charCount }
+
+        // Load the engine up front so a missing model fails before any chapter
+        // state is touched, landing in a consistent FAILED row.
+        val engineId = preferences.engineId.first()
+        val engine = engines.loaded(engineId).getOrElse { failure ->
+            markFailed(bookId, friendly(failure))
+            return
+        }
+
+        try {
+            // Live narration must not synthesize into the same engine instance
+            // at the same time (engines are single-caller). Parking it is enough:
+            // a paused NarrationPlayer blocks on its audio track and synthesizes
+            // nothing, so there is no concurrent synthesize while we run.
+            narration.pause()
+
+            val voices = engine.voices()
+            val narratorVoiceId = preferences.voiceId.first()
+                .coerceIn(0, (voices.size - 1).coerceAtLeast(0))
+            val characterVoicesOn = preferences.characterVoices.first()
+
+            val registry = CharacterVoiceRegistry(narratorVoiceId, voices)
+            if (characterVoicesOn) primeCast(plans, registry, voices, narratorVoiceId)
+
+            // Generation always renders at natural pace; playback speed is a
+            // playback-time feature, so resampling a rendered file is free.
+            val speed = 1f
+            val sampleRate = engine.sampleRate
+            val estimatedDurationMs = plans.sumOf { AudiobookMath.estimateDurationMs(it.charCount, speed) }
+            val estimatedBytes = AudiobookMath.estimateBytes(estimatedDurationMs, sampleRate)
+
+            // The engine's per-sentence callback is not a coroutine; a scope that
+            // shares our job lets it still see a cancellation as it streams audio.
+            val generationScope = CoroutineScope(currentCoroutineContext())
+
+            // Re-seed progress from chapters a previous run already finished.
+            val chapters = database.audiobookDao.getChapters(audiobookId)
+            var completedChars = chapters
+                .filter { it.status == CHAPTER_COMPLETE }
+                .sumOf { plans.getOrNull(it.chapterIndex)?.charCount ?: 0L }
+            var durationMs = chapters.filter { it.status == CHAPTER_COMPLETE }.sumOf { it.durationMs }
+            var completedChapters = chapters.count { it.status == CHAPTER_COMPLETE }
+
+            for (plan in plans) {
+                currentCoroutineContext().ensureActive()
+                // A chapter already COMPLETE is skipped; anything else — PENDING,
+                // GENERATING, FAILED — is re-rendered on this run.
+                val done = chapters
+                    .firstOrNull { it.chapterIndex == plan.index }
+                    ?.let { ChapterResume.isComplete(it.status) } == true
+                if (done) {
+                    publish(
+                        book = book,
+                        plans = plans,
+                        sampleRate = sampleRate,
+                        completedChars = completedChars,
+                        totalChars = totalChars,
+                        completedChapters = completedChapters,
+                        currentChapter = -1,
+                        durationMs = durationMs,
+                        estimatedBytes = estimatedBytes,
+                        status = AudiobookStatus.GENERATING
+                    )
+                    continue
+                }
+
+                markChapterGenerating(audiobookId, plan.index)
+                val tmp = storage.tmpFile(bookId, plan.index)
+                tmp.delete()
+                val writer = WavWriter(tmp, sampleRate)
+                var chapterCharsDone = 0L
+                try {
+                    for (utterance in plan.utterances) {
+                        currentCoroutineContext().ensureActive()
+                        val request = TtsRequest(
+                            text = utterance.text,
+                            // Named per request rather than by setting a voice on
+                            // the engine: live narration shares this engine, and a
+                            // speaker id left behind here is one it would pick up.
+                            voiceId = if (characterVoicesOn) {
+                                registry.voiceFor(utterance.speaker)
+                            } else narratorVoiceId,
+                            speed = speed
+                        )
+                        // Returning false from the audio callback is the engine's
+                        // contract for "abandon the rest of this sentence".
+                        engine.synthesize(request) { samples ->
+                            writer.write(samples)
+                            generationScope.isActive
+                        }
+                        currentCoroutineContext().ensureActive()
+                        // A single sentence failing to render must not kill the
+                        // book; skip it and read on, as live playback does.
+                        chapterCharsDone += utterance.text.length
+                        publish(
+                            book = book,
+                            plans = plans,
+                            sampleRate = sampleRate,
+                            completedChars = completedChars + chapterCharsDone,
+                            totalChars = totalChars,
+                            completedChapters = completedChapters,
+                            currentChapter = plan.index,
+                            durationMs = durationMs,
+                            estimatedBytes = estimatedBytes,
+                            status = AudiobookStatus.GENERATING
+                        )
+                    }
+
+                    val chapterDurationMs = writer.finalize()
+                    currentCoroutineContext().ensureActive()
+                    val finalFile = storage.chapterFile(bookId, plan.index)
+                    finalFile.delete()
+                    if (!tmp.renameTo(finalFile)) {
+                        throw IOException("Could not publish ${finalFile.name}")
+                    }
+
+                    markChapterComplete(audiobookId, plan.index, chapterDurationMs, finalFile.absolutePath)
+                    completedChars += plan.charCount
+                    durationMs += chapterDurationMs
+                    completedChapters++
+                    publish(
+                        book = book,
+                        plans = plans,
+                        sampleRate = sampleRate,
+                        completedChars = completedChars,
+                        totalChars = totalChars,
+                        completedChapters = completedChapters,
+                        currentChapter = -1,
+                        durationMs = durationMs,
+                        estimatedBytes = estimatedBytes,
+                        status = AudiobookStatus.GENERATING
+                    )
+                } catch (e: CancellationException) {
+                    writer.abort()
+                    // NonCancellable is load-bearing. Room's suspend queries
+                    // check the job before they run, so writing PAUSED from an
+                    // already-cancelled coroutine throws instead of writing —
+                    // leaving the row GENERATING for ever, which is why Stop
+                    // appeared to do nothing and the button never went back to
+                    // Start.
+                    withContext(NonCancellable) { markPaused(audiobookId) }
+                    throw e
+                } catch (t: Throwable) {
+                    writer.abort()
+                    markFailed(bookId, friendly(t))
+                    return
+                }
+            }
+
+            database.audiobookDao.upsert(
+                AudiobookEntity(
+                    id = audiobookId,
+                    bookId = bookId,
+                    status = COMPLETE,
+                    progress = 1f,
+                    outputUri = storage.bookDir(bookId).absolutePath,
+                    durationMs = durationMs,
+                    error = null,
+                    createdAt = existingRow(audiobookId)?.createdAt ?: now(),
+                    updatedAt = now()
+                )
+            )
+            _progress.value = AudiobookProgress(
+                bookId = bookId,
+                status = AudiobookStatus.COMPLETE,
+                completedChapters = plans.size,
+                chapterCount = plans.size,
+                currentChapter = -1,
+                fraction = 1f,
+                durationMs = durationMs,
+                estimatedDurationMs = estimatedDurationMs,
+                writtenBytes = storage.sizeBytes(bookId),
+                estimatedBytes = estimatedBytes,
+                updatedAt = now()
+            )
+        } finally {
+            engine.release()
+        }
+    }
+
+    /**
+     * Create the audiobook row (if absent) and reconcile chapter rows with the
+     * freshly-planned chapter list. Chapters already COMPLETE are kept; anything
+     * else is reset to PENDING so a resume re-renders it rather than trusting a
+     * stale mid-flight marker.
+     */
+    private suspend fun ensureRows(bookId: Int, plans: List<ChapterPlan>): Long {
+        val existing = database.audiobookDao.getForBook(bookId)
+        val audiobookId = existing?.id ?: database.audiobookDao.upsert(
+            AudiobookEntity(
+                bookId = bookId,
+                status = GENERATING,
+                progress = 0f,
+                outputUri = null,
+                durationMs = 0,
+                error = null,
+                createdAt = now(),
+                updatedAt = now()
+            )
+        )
+        val current = database.audiobookDao.getChapters(audiobookId)
+        val byIndex = current.associateBy { it.chapterIndex }
+        val timestamp = now()
+        plans.forEach { plan ->
+            val row = byIndex[plan.index]
+            when {
+                row == null -> database.audiobookDao.upsertChapter(
+                    AudiobookChapterEntity(
+                        audiobookId = audiobookId,
+                        // The analysis pipeline's ChapterEntity id; the audiobook
+                        // has no separate chapter rows of its own to point at, so
+                        // the plan position stands in as a stable identity. The
+                        // resume key is the (audiobookId, chapterIndex) unique pair.
+                        chapterId = plan.index.toLong(),
+                        chapterIndex = plan.index,
+                        outputUri = null,
+                        durationMs = 0,
+                        status = CHAPTER_PENDING,
+                        error = null,
+                        updatedAt = timestamp
+                    )
+                )
+                row.status != CHAPTER_COMPLETE -> {
+                    if (storage.chapterFile(bookId, plan.index).exists()) {
+                        database.audiobookDao.upsertChapter(
+                            row.copy(
+                                status = CHAPTER_COMPLETE,
+                                outputUri = storage.chapterFile(bookId, plan.index).absolutePath,
+                                durationMs = 0,
+                                error = null,
+                                updatedAt = now()
+                            )
+                        )
+                    } else {
+                        database.audiobookDao.upsertChapter(
+                            row.copy(
+                                status = CHAPTER_PENDING,
+                                outputUri = null,
+                                durationMs = 0,
+                                error = null,
+                                updatedAt = timestamp
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return audiobookId
+    }
+
+    /** Seed each character's voice before rendering, as the live session does. */
+    private fun primeCast(
+        plans: List<ChapterPlan>,
+        registry: CharacterVoiceRegistry,
+        voices: List<TtsVoice>,
+        narratorVoiceId: Int
+    ) {
+        val genderPools = VoiceGenderPools(voices, narratorVoiceId)
+        val seen = LinkedHashSet<String>()
+        plans.forEach { plan ->
+            plan.utterances.forEach { utterance ->
+                val speaker = utterance.speaker
+                if (speaker is Speaker.Character && seen.add(speaker.name)) {
+                    val gender = genderInferrer.infer(speaker.name, utterance.text)
+                    registry.assign(speaker.name, genderPools.nextVoice(gender))
+                }
+            }
+        }
+    }
+
+    /** The live progress snapshot the notification and in-app card refine on. */
+    private fun publish(
+        book: Book,
+        plans: List<ChapterPlan>,
+        sampleRate: Int,
+        completedChars: Long,
+        totalChars: Long,
+        completedChapters: Int,
+        currentChapter: Int,
+        durationMs: Long,
+        estimatedBytes: Long,
+        status: AudiobookStatus
+    ) {
+        val estimatedDurationMs = plans.sumOf { AudiobookMath.estimateDurationMs(it.charCount) }
+        _progress.value = AudiobookProgress(
+            bookId = book.id,
+            status = status,
+            completedChapters = completedChapters,
+            chapterCount = plans.size,
+            currentChapter = currentChapter,
+            fraction = AudiobookMath.fraction(completedChars, totalChars),
+            durationMs = durationMs,
+            estimatedDurationMs = estimatedDurationMs,
+            writtenBytes = AudiobookMath.estimateBytes(
+                AudiobookMath.estimateDurationMs(completedChars),
+                sampleRate
+            ),
+            estimatedBytes = estimatedBytes,
+            updatedAt = now()
+        )
+    }
+
+    private suspend fun markChapterGenerating(audiobookId: Long, chapterIndex: Int) {
+        val row = database.audiobookDao.getChapter(audiobookId, chapterIndex) ?: return
+        database.audiobookDao.upsertChapter(
+            row.copy(status = CHAPTER_GENERATING, error = null, updatedAt = now())
+        )
+    }
+
+    private suspend fun markChapterComplete(
+        audiobookId: Long,
+        chapterIndex: Int,
+        durationMs: Long,
+        outputUri: String
+    ) {
+        val row = database.audiobookDao.getChapter(audiobookId, chapterIndex) ?: return
+        database.audiobookDao.upsertChapter(
+            row.copy(
+                status = CHAPTER_COMPLETE,
+                durationMs = durationMs,
+                outputUri = outputUri,
+                error = null,
+                updatedAt = now()
+            )
+        )
+    }
+
+    /** A run stopped by the user: PENDING the in-flight chapter, mark the row PAUSED. */
+    private suspend fun markPaused(audiobookId: Long) {
+        val row = existingRow(audiobookId) ?: return
+        database.audiobookDao.getChapters(audiobookId)
+            .filter { it.status == CHAPTER_GENERATING }
+            .forEach { database.audiobookDao.upsertChapter(it.copy(status = CHAPTER_PENDING, updatedAt = now())) }
+        database.audiobookDao.upsert(
+            row.copy(status = PAUSED, error = null, updatedAt = now())
+        )
+        _progress.value = null
+    }
+
+    /** A fatal error: PENDING the in-flight chapter, mark the row FAILED with a reason. */
+    private suspend fun markFailed(bookId: Int, message: String) {
+        val row = database.audiobookDao.getForBook(bookId)
+        if (row != null) {
+            database.audiobookDao.getChapters(row.id)
+                .filter { it.status == CHAPTER_GENERATING }
+                .forEach { database.audiobookDao.upsertChapter(it.copy(status = CHAPTER_PENDING, updatedAt = now())) }
+            database.audiobookDao.upsert(
+                row.copy(status = FAILED, error = message, updatedAt = now())
+            )
+        }
+        _progress.value = AudiobookProgress(
+            bookId = bookId,
+            status = AudiobookStatus.FAILED,
+            completedChapters = row?.let { runCatching { database.audiobookDao.countComplete(it.id) }.getOrDefault(0) } ?: 0,
+            chapterCount = row?.let { runCatching { database.audiobookDao.getChapters(it.id).size }.getOrDefault(0) } ?: 0,
+            currentChapter = -1,
+            error = message,
+            updatedAt = now()
+        )
+    }
+
+    private suspend fun existingRow(audiobookId: Long): AudiobookEntity? =
+        database.audiobookDao.getForBookById(audiobookId)
+
+    private fun friendly(t: Throwable): String = when (t) {
+        is TtsModelNotInstalled -> NO_MODEL_ERROR
+        is IOException -> if (t.message?.contains("No space", ignoreCase = true) == true) DISK_FULL_ERROR else GENERIC_ERROR
+        else -> GENERIC_ERROR
+    }
+
+    private fun now(): Long = System.currentTimeMillis()
+
+    companion object {
+        private const val GENERATING = "GENERATING"
+        private const val PAUSED = "PAUSED"
+        private const val COMPLETE = "COMPLETE"
+        private const val FAILED = "FAILED"
+        private const val CHAPTER_PENDING = "PENDING"
+        private const val CHAPTER_GENERATING = "GENERATING"
+        private const val CHAPTER_COMPLETE = "COMPLETE"
+
+        const val NO_MODEL_ERROR = "No voice model installed. Download one in Voice settings first."
+        const val DISK_FULL_ERROR = "Not enough storage space to finish this audiobook."
+        const val NO_TEXT_ERROR = "This book has no text to read aloud."
+        const val GENERIC_ERROR = "Audiobook generation failed."
+    }
+}

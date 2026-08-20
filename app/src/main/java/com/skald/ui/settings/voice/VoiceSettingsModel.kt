@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -45,7 +46,9 @@ data class VoiceSettingsState(
     val deepScan: Boolean = false,
     val deepScanModelInstalled: Boolean = false,
     /** True while the selected engine's weights are being loaded into memory. */
-    val loadingVoices: Boolean = false
+    val loadingVoices: Boolean = false,
+    /** "cpu" or "nnapi" — the ONNX Runtime execution provider for synthesis. */
+    val ttsProvider: String = "cpu"
 )
 
 @HiltViewModel
@@ -88,7 +91,8 @@ class VoiceSettingsModel @Inject constructor(
             sleepTimerMinutes = sleepTimer,
             characterVoices = characterVoices,
             deepScan = deepScan,
-            deepScanModelInstalled = analyzers.isDeepScanModelInstalled()
+            deepScanModelInstalled = analyzers.isDeepScanModelInstalled(),
+            ttsProvider = ttsProviderValue
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VoiceSettingsState())
 
@@ -101,6 +105,32 @@ class VoiceSettingsModel @Inject constructor(
     fun selectEngine(id: TtsEngineId) = viewModelScope.launch {
         preferences.setEngine(id)
         loadVoices(id)
+    }
+
+    /**
+     * Read separately rather than added to the combine above, which is already at
+     * its five-flow ceiling.
+     */
+    @Volatile
+    private var ttsProviderValue: String = "cpu"
+
+    init {
+        viewModelScope.launch {
+            preferences.ttsProvider.collect {
+                ttsProviderValue = it
+                refresh.update { n -> n + 1 }
+            }
+        }
+    }
+
+    fun setTtsProvider(provider: String) = viewModelScope.launch {
+        preferences.setTtsProvider(provider)
+        // The provider is fixed when the ONNX session is created, so the loaded
+        // engine has to be dropped for the change to take effect. release() now
+        // waits on the engine's own lock, so this can no longer free the handle
+        // while the voice list on this same screen is still loading it.
+        runCatching { engines.engine(preferences.engineId.first()).release() }
+        refresh.update { it + 1 }
     }
 
     fun setVoice(id: Int) = viewModelScope.launch { preferences.setVoice(id) }

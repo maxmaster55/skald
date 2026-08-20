@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Restore
@@ -33,6 +34,7 @@ import com.skald.ui.common.components.modal_bottom_sheet.ModalBottomSheet
 fun BookInfoChangeCoverBottomSheet(
     book: Book,
     canResetCover: Boolean,
+    searchOnlineCovers: (BookInfoEvent.OnSearchOnlineCovers) -> Unit,
     changeCover: (BookInfoEvent.OnChangeCover) -> Unit,
     resetCover: (BookInfoEvent.OnResetCover) -> Unit,
     deleteCover: (BookInfoEvent.OnDeleteCover) -> Unit,
@@ -78,6 +80,16 @@ fun BookInfoChangeCoverBottomSheet(
                     ) {
                         resetCover(BookInfoEvent.OnResetCover)
                     }
+                }
+            }
+
+            item {
+                BookInfoChangeCoverBottomSheetItem(
+                    icon = Icons.Default.CloudDownload,
+                    text = stringResource(id = R.string.online_cover),
+                    description = stringResource(id = R.string.online_cover_desc)
+                ) {
+                    searchOnlineCovers(BookInfoEvent.OnSearchOnlineCovers)
                 }
             }
 

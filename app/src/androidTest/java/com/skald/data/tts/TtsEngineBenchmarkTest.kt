@@ -58,6 +58,64 @@ class TtsEngineBenchmarkTest {
         }
     }
 
+    /**
+     * CPU against NNAPI, on the same engine and the same passage.
+     *
+     * The only way to answer whether the NPU helps. Live narration cannot answer
+     * it — that loop is paced by the speaker, so every provider looks identical
+     * — and "it feels slow" is not a measurement. What matters is the real-time
+     * factor of synthesis itself, which is what decides whether generating a
+     * whole audiobook takes twenty minutes or two hours.
+     */
+    @Test
+    fun compareProviders(): Unit = runBlocking {
+        val root = context.getExternalFilesDir(null)
+        assumeTrue("No external files dir", root != null)
+
+        val report = StringBuilder()
+        report.append("root=").append(root?.absolutePath).append('\n')
+        report.append("contains=")
+            .append(root?.list()?.joinToString(",") ?: "null").append('\n')
+
+        val candidates = listOf<Pair<String, () -> SherpaTtsEngine>>(
+            "vits-piper-en_US-libritts_r-medium" to { PiperTtsEngine() },
+            "matcha-icefall-en_US-ljspeech" to { MatchaTtsEngine() },
+            "kitten-nano-en-v0_8-int8" to { KittenTtsEngine() }
+        )
+
+        for ((dirName, factory) in candidates) {
+            val dir = root!!.resolve(dirName)
+            if (!dir.isDirectory) continue
+
+            for (provider in listOf(SherpaTtsEngine.PROVIDER_CPU, SherpaTtsEngine.PROVIDER_NNAPI)) {
+                val engine = factory()
+                // Set before load: the execution provider is fixed when the ONNX
+                // session is created and cannot be changed afterwards.
+                engine.provider = provider
+                val loaded = runCatching { engine.load(dir).getOrThrow() }
+                if (loaded.isFailure) {
+                    Log.e(TAG, "$dirName [$provider] load failed: " +
+                        "${loaded.exceptionOrNull()?.message}")
+                    continue
+                }
+
+                run(engine, WARMUP)
+                val best = minOf(run(engine, PASSAGE).rtf, run(engine, PASSAGE).rtf)
+                val line = "$dirName [$provider] RTF=${"%.3f".format(best)}"
+                Log.i(TAG, "PROVIDER $line")
+                // Logcat on this device rotates fast enough to lose a two-minute
+                // run's output, so the numbers go to a file as well.
+                report.append(line).append('\n')
+                engine.release()
+            }
+        }
+
+        // Reported through the assertion message: this device's logcat rotates
+        // fast enough to lose a two-minute run, and the XML report always keeps
+        // a failure string. The numbers are the deliverable, not a pass/fail.
+        throw AssertionError("TTS PROVIDER BENCHMARK\n$report")
+    }
+
     private suspend fun measure(name: String, dir: File, engine: SherpaTtsEngine) {
         val loadResult = runCatching {
             val loadMs = measureTimeMillis { engine.load(dir).getOrThrow() }

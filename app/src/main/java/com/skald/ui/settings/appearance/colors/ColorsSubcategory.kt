@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import com.skald.R
 import com.skald.ui.settings.appearance.colors.components.ColorPresetOption
 import com.skald.ui.settings.appearance.colors.components.FastColorPresetChangeOption
+import com.skald.ui.settings.appearance.colors.components.HighlightedReadingAlphaOption
 import com.skald.ui.settings.components.SettingsSubcategory
 
 fun LazyListScope.ColorsSubcategory(
@@ -39,6 +40,10 @@ fun LazyListScope.ColorsSubcategory(
 
         item {
             FastColorPresetChangeOption()
+        }
+
+        item {
+            HighlightedReadingAlphaOption()
         }
     }
 }

@@ -20,6 +20,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Analysis runs for many minutes in a foreground service; some OEM skins
+         still freeze it on screen-off without this. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Removing READ_EXTERNAL_STORAGE and WRITE_EXTERNAL_STORAGE explicitly -->
@@ -79,6 +82,26 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </service>
+
+        <!-- Audiobook generation: rendering a whole book to audio files. -->
+        <service
+            android:name=".data.audiobook.AudiobookGenerationService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Isolated Vulkan process for llama.cpp on Mali-G76 (Kirin 990).
+             Runs in :llamavk so a native crash inside ggml's Vulkan allocator
+             cannot take down the main app. Messenger IPC only. -->
+        <service
+            android:name=".data.llm.VulkanIsolateService"
+            android:exported="false"
+            android:process=":llamavk" />
+
+        <!-- Generated-audiobook playback, mirroring the narration service. -->
+        <service
+            android:name=".data.audiobook.AudiobookPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <receiver
             android:name="androidx.media.session.MediaButtonReceiver"

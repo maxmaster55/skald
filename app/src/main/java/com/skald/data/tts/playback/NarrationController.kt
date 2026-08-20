@@ -59,6 +59,7 @@ class NarrationController @Inject constructor(
     fun seekToMs(positionMs: Long) = session.seekToMs(positionMs)
     fun nextChapter() = session.nextChapter()
     fun previousChapter() = session.previousChapter()
+    fun seekToChapter(chapterIndex: Int) = session.seekToChapter(chapterIndex)
     fun setSpeed(speed: Float) = session.setSpeed(speed)
     fun assignVoice(name: String, voiceId: Int) = session.assignVoice(name, voiceId)
 

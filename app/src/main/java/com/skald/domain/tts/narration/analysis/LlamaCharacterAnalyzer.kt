@@ -9,11 +9,15 @@ package com.skald.domain.tts.narration.analysis
 
 import android.content.Context
 import com.skald.core.log.logE
+import com.skald.data.llm.IsolatedVulkanGenerator
 import com.skald.data.llm.LlamaJni
 import com.skald.domain.tts.narration.Gender
 import com.skald.domain.tts.narration.Utterance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.coroutineContext
@@ -30,39 +34,84 @@ import kotlin.coroutines.coroutineContext
  *
  * The model file is downloaded separately (a few hundred MB); [modelFile] points
  * at it. Inference is heavy, so the book is fed in chunks and results merged.
+ *
+ * When [isolatedVulkan] is provided, the ENTIRE llama.cpp lifecycle (load,
+ * generate/verify, free) runs in the separate :llamavk process so a driver crash
+ * inside ggml's Vulkan allocator cannot take down the main app. If the isolate
+ * crashes, the binder dies and future calls fall back to CPU in the main process.
  */
 class LlamaCharacterAnalyzer(
     private val context: Context,
     private val modelFile: File,
     /** Sentences per prompt. Small enough to fit the model's context comfortably. */
-    private val chunkSize: Int = 40
+    private val chunkSize: Int = 40,
+    /**
+     * Layers to offload, supplied by CharacterAnalyzerProvider. Zero is
+     * CPU-only, which is also the default for direct construction: the GPU
+     * path is only safe inside the isolated :llamavk process, and a caller
+     * that constructs this class without an [isolatedVulkan] must never ask
+     * the native side for GPU layers (see ggml-vulkan.cpp).
+     */
+    private val gpuLayers: Int = 0,
+    /** When non-null, the ENTIRE llama.cpp lifecycle runs in the isolated :llamavk process. */
+    private val isolatedVulkan: IsolatedVulkanGenerator? = null
 ) : CharacterAnalyzer {
 
     override val requiresModel = true
 
     private var handle: Long = 0L
+    private var isolateHandleId: Long = -1L
+
+    /**
+     * Serialises the handle's lifecycle (load and free).
+     *
+     * This must be a coroutine Mutex rather than `synchronized`: the isolate
+     * path suspends on IPC inside the critical section, and holding a JVM
+     * monitor across a suspension point can deadlock the thread pool. Same
+     * pattern as SherpaTtsEngine.nativeLock.
+     */
+    private val loadLock = Mutex()
 
     override suspend fun isReady(): Boolean = modelFile.exists()
 
-    private fun ensureLoaded(): Long = synchronized(this) {
-        if (handle != 0L) return handle
-        val created = LlamaJni.nativeInit(
-            modelPath = modelFile.absolutePath,
-            nCtx = N_CTX,
-            nGpuLayers = GPU_LAYERS,
-            nThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
-            seed = 0
-        )
-        if (created == 0L) throw IllegalStateException("llama.cpp failed to load model")
-        handle = created
-        created
+    private suspend fun ensureLoaded(): Long = loadLock.withLock {
+        if (handle != 0L) {
+            handle
+        } else if (isolateHandleId != -1L) {
+            isolateHandleId  // Already loaded in the isolate
+        } else if (isolatedVulkan != null) {
+            // Load in isolate
+            val loadedHandle = isolatedVulkan.loadModel(
+                modelPath = modelFile.absolutePath,
+                nCtx = N_CTX,
+                nGpuLayers = gpuLayers,
+                nThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
+                seed = 0
+            ) ?: throw IllegalStateException("llama.cpp failed to load model in isolate")
+            isolateHandleId = loadedHandle
+            loadedHandle
+        } else {
+            // Local (non-isolate) path. Only ever reached with zero layers or
+            // the OpenCL Adreno/Intel path — never 99 for Vulkan (see
+            // CharacterAnalyzerProvider.deepScanAnalyzer).
+            val created = LlamaJni.nativeInit(
+                modelPath = modelFile.absolutePath,
+                nCtx = N_CTX,
+                nGpuLayers = gpuLayers,
+                nThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
+                seed = 0
+            )
+            if (created == 0L) throw IllegalStateException("llama.cpp failed to load model")
+            handle = created
+            created
+        }
     }
 
     override suspend fun analyze(
         utterances: List<Utterance>,
         onProgress: suspend (Float) -> Unit
     ): List<CharacterProfile> = withContext(Dispatchers.IO) {
-        val engine = ensureLoaded()
+        ensureLoaded()
 
         val profiles = LinkedHashMap<String, Gender>()
 
@@ -75,11 +124,15 @@ class LlamaCharacterAnalyzer(
             coroutineContext.ensureActive()
             val prompt = buildPrompt(chunk.joinToString(" ") { it.text })
             val response = withContext(Dispatchers.IO) {
-                runCatching {
-                    LlamaJni.nativeGenerate(engine, prompt, MAX_PREDICT_TOKENS)
-                        ?.toString(Charsets.UTF_8) ?: ""
-                }.onFailure { logE(TAG, "generation failed: ${it.message}") }
-                    .getOrDefault("")
+                if (isolatedVulkan != null && isolateHandleId != -1L) {
+                    isolatedVulkan.generateWithHandle(isolateHandleId, prompt, MAX_PREDICT_TOKENS) ?: ""
+                } else {
+                    runCatching {
+                        LlamaJni.nativeGenerate(handle, prompt, MAX_PREDICT_TOKENS)
+                            ?.toString(Charsets.UTF_8) ?: ""
+                    }.onFailure { logE(TAG, "generation failed: ${it.message}") }
+                        .getOrDefault("")
+                }
             }
             parse(response).forEach { (name, gender) ->
                 // Keep the first confident gender; don't let a later "unknown"
@@ -108,18 +161,22 @@ class LlamaCharacterAnalyzer(
         onProgress: suspend (Float) -> Unit
     ): List<CharacterProfile> = withContext(Dispatchers.IO) {
         if (candidates.isEmpty()) return@withContext emptyList()
-        val engine = ensureLoaded()
+        ensureLoaded()
 
         val verified = mutableListOf<CharacterProfile>()
         val batches = candidates.chunked(VERIFY_BATCH)
 
         batches.forEachIndexed { index, batch ->
             coroutineContext.ensureActive()
-            val response = runCatching {
-                LlamaJni.nativeGenerate(engine, buildVerifyPrompt(batch), VERIFY_MAX_TOKENS)
-                    ?.toString(Charsets.UTF_8) ?: ""
-            }.onFailure { logE(TAG, "verify failed: ${it.message}") }
-                .getOrDefault("")
+            val response = if (isolatedVulkan != null && isolateHandleId != -1L) {
+                isolatedVulkan.generateWithHandle(isolateHandleId, buildVerifyPrompt(batch), VERIFY_MAX_TOKENS) ?: ""
+            } else {
+                runCatching {
+                    LlamaJni.nativeGenerate(handle, buildVerifyPrompt(batch), VERIFY_MAX_TOKENS)
+                        ?.toString(Charsets.UTF_8) ?: ""
+                }.onFailure { logE(TAG, "verify failed: ${it.message}") }
+                    .getOrDefault("")
+            }
 
             val answers = parseCharacterVerdicts(response)
             batch.forEach { candidate ->
@@ -164,10 +221,21 @@ class LlamaCharacterAnalyzer(
     }
 
     override fun close() {
-        synchronized(this) {
-            if (handle != 0L) {
-                LlamaJni.nativeFree(handle)
-                handle = 0L
+        // The interface declares a non-suspend close(), but freeing the
+        // isolate handle is an IPC round-trip. runBlocking is safe here: the
+        // caller is the analysis service's background job, and the free is
+        // bounded by the IPC timeout. It also serialises against any load
+        // still in flight via the same lock ensureLoaded() holds.
+        runBlocking {
+            loadLock.withLock {
+                if (isolatedVulkan != null && isolateHandleId != -1L) {
+                    isolatedVulkan.freeHandle(isolateHandleId)
+                    isolateHandleId = -1L
+                }
+                if (handle != 0L) {
+                    LlamaJni.nativeFree(handle)
+                    handle = 0L
+                }
             }
         }
     }
@@ -224,9 +292,6 @@ class LlamaCharacterAnalyzer(
          * limit every chunk, which is what made a deep scan take an hour.
          */
         const val MAX_PREDICT_TOKENS = 80
-
-        /** Offload everything to Vulkan when available. */
-        const val GPU_LAYERS = 99
 
         /** Prompt (3000 chars ≈ 1k tokens) plus a capped answer. */
         const val N_CTX = 2048

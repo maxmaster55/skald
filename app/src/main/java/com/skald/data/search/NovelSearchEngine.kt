@@ -189,8 +189,8 @@ class NovelSearchEngine @Inject constructor(
         val stored = database.chunkDao.countEmbeddings(bookId, engine.id)
         if (stored == 0) return emptyList()
 
-        val queryVector = engine.embed(query)
-        val best = java.util.PriorityQueue<Pair<Long, Float>>(compareBy { it.second })
+        val queryVector = engine.embedQuery(query)
+        val selector = TopKSelector(limit)
 
         var offset = 0
         while (offset < stored) {
@@ -199,18 +199,12 @@ class NovelSearchEngine @Inject constructor(
             if (page.isEmpty()) break
 
             page.forEach { row ->
-                val similarity = Vectors.cosine(queryVector, Vectors.fromBytes(row.vector))
-                if (best.size < limit) {
-                    best.add(row.chunkId to similarity)
-                } else if (similarity > (best.peek()?.second ?: 0f)) {
-                    best.poll()
-                    best.add(row.chunkId to similarity)
-                }
+                selector.add(row.chunkId, Vectors.fromBytes(row.vector), queryVector)
             }
             offset += page.size
         }
 
-        val ordered = best.sortedByDescending { it.second }.filter { it.second > MIN_SIMILARITY }
+        val ordered = selector.result().filter { it.second > MIN_SIMILARITY }
         if (ordered.isEmpty()) return emptyList()
 
         val chunks = database.chunkDao.getChunksByIds(ordered.map { it.first }).associateBy { it.id }

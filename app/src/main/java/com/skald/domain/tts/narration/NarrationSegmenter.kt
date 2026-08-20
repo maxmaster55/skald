@@ -42,6 +42,20 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
         var lastCharacter: Speaker.Character? = null
         var lastNarrationSubject: Speaker.Character? = null
 
+        // Pass one: who is explicitly attributed anywhere in this text.
+        //
+        // This is what separates a name from a capitalised word, and no stopword
+        // list can do it. Every sentence begins with a capital, so the action-beat
+        // rule proposes the first word of each one as a character — in
+        // first-person present-tense prose that yields "See", "Turned", "Found",
+        // "Check", "Swallowed". Requiring that a name also appear next to an
+        // attribution verb somewhere ("...", said Soleum) rules all of them out
+        // at once, because ordinary verbs never appear in that position.
+        //
+        // Real prose always attributes a speaking character explicitly at least
+        // once, so nothing genuine is lost.
+        val confident = confidentNames(blocks)
+
         for (block in blocks) {
             for ((start, end) in sentenceRanges(block.text)) {
                 val sentence = block.text.substring(start, end).trim()
@@ -57,7 +71,9 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
                 if (containsQuote(sentence)) {
                     lastNarrationSubject = null
                 } else {
-                    lastNarrationSubject = leadingSubject(sentence)?.let { Speaker.Character(it) }
+                    lastNarrationSubject = leadingSubject(sentence)
+                        ?.takeIf { it in confident }
+                        ?.let { Speaker.Character(it) }
                 }
 
                 out += Utterance(
@@ -70,6 +86,22 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
             }
         }
         return out
+    }
+
+    /**
+     * Names seen next to an attribution verb, which is the only position an
+     * ordinary word cannot reach.
+     */
+    private fun confidentNames(blocks: List<NarrationBlock>): Set<String> {
+        val names = mutableSetOf<String>()
+        for (block in blocks) {
+            for ((start, end) in sentenceRanges(block.text)) {
+                val sentence = block.text.substring(start, end)
+                if (!containsQuote(sentence)) continue
+                nameFromTag(outsideQuotes(sentence))?.let { names.add(it) }
+            }
+        }
+        return names
     }
 
     /**
@@ -299,6 +331,10 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
             "us", "me", "his", "hers", "their", "our", "your", "my", "its",
             "himself", "herself", "itself", "themselves", "someone", "everyone",
             "anyone", "nobody", "somebody", "everybody", "anybody",
+            // Collective nouns reach attribution position ("people said...")
+            // and so survive the corroboration rule that removes plain verbs.
+            "people", "everyone", "men", "women", "children", "others",
+            "crowd", "voice", "voices", "system", "world", "god", "gods",
             // articles, conjunctions, connectives
             "the", "a", "an", "but", "and", "then", "when", "after", "before",
             "while", "though", "although", "because", "so", "yet", "nor", "for",

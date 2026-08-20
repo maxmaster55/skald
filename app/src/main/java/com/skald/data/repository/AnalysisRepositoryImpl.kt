@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -104,6 +105,68 @@ class AnalysisRepositoryImpl @Inject constructor(
 
     override fun cancelAnalysis(bookId: Int) {
         NovelAnalysisService.cancel(application, bookId)
+    }
+
+    override suspend fun invalidateEmbeddings() = withContext(Dispatchers.IO) {
+        val dao = database.analysisDao
+
+        // Any book with chunks needs re-indexing under the new engine id.
+        database.bookDao.searchBooks("").forEach { book ->
+            if (database.chunkDao.countChunks(book.id) == 0) return@forEach
+
+            // Drop the stage's DONE marker so the pipeline runs it again...
+            dao.upsertStage(
+                com.skald.data.local.dto.AnalysisStageEntity(
+                    bookId = book.id,
+                    stage = AnalysisStage.EMBEDDING.name,
+                    status = AnalysisStatus.PENDING.name,
+                    completedItems = 0,
+                    totalItems = 0,
+                    error = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            // ...and take the book out of COMPLETE, or resumeUnfinished skips it.
+            dao.getAnalysis(book.id)?.let { analysis ->
+                dao.upsertAnalysis(
+                    analysis.copy(
+                        stage = AnalysisStage.EMBEDDING.name,
+                        status = AnalysisStatus.PENDING.name,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+        resumeUnfinished()
+    }
+
+    override fun refetchMetadata(bookId: Int) {
+        // Clearing the stage marker is enough: the pipeline resumes at the first
+        // stage that is not DONE, and everything after it is already DONE so
+        // nothing else is redone.
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            database.analysisDao.upsertStage(
+                com.skald.data.local.dto.AnalysisStageEntity(
+                    bookId = bookId,
+                    stage = AnalysisStage.METADATA_LOOKUP.name,
+                    status = AnalysisStatus.PENDING.name,
+                    completedItems = 0,
+                    totalItems = 0,
+                    error = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            database.analysisDao.getAnalysis(bookId)?.let { analysis ->
+                database.analysisDao.upsertAnalysis(
+                    analysis.copy(
+                        stage = AnalysisStage.METADATA_LOOKUP.name,
+                        status = AnalysisStatus.PENDING.name,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            requestAnalysis(bookId)
+        }
     }
 
     override fun isSemanticSearchModelInstalled(): Boolean =

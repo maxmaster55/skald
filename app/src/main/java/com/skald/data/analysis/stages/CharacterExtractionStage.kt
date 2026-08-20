@@ -24,7 +24,9 @@ import com.skald.domain.tts.narration.Gender
 import com.skald.domain.tts.narration.Speaker
 import com.skald.domain.tts.narration.analysis.CharacterCandidate
 import com.skald.domain.tts.narration.analysis.CharacterProfile
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlin.coroutines.coroutineContext
 
@@ -53,9 +55,6 @@ class CharacterExtractionStage(
     override suspend fun run(context: AnalysisContext, report: suspend (StageProgress) -> Unit) {
         val paragraphs = context.paragraphs()
         val entityDao = context.database.novelEntityDao
-
-        entityDao.deleteMentions(context.bookId)
-        entityDao.deleteEntities(context.bookId)
 
         report(StageProgress(0, 0, "Reading dialogue"))
 
@@ -196,6 +195,17 @@ class CharacterExtractionStage(
         // chunker never kept — drop it rather than store a character the reader
         // can never navigate to.
         val kept = names.indices.filter { counts[it] > 0 }
+
+        // The old cast is dropped here rather than at the top of the stage.
+        // Everything above this point is cancellable and can take minutes on the
+        // deep scan, so deleting first meant a Stop left the book with no
+        // characters at all until someone re-ran the whole analysis.
+        // NonCancellable because a cancellation between the delete and the
+        // inserts would do exactly the same damage.
+        withContext(NonCancellable) {
+        entityDao.deleteMentions(context.bookId)
+        entityDao.deleteEntities(context.bookId)
+
         entityDao.insertEntities(
             kept.map { index ->
                 val profile = names[index]
@@ -247,6 +257,7 @@ class CharacterExtractionStage(
         }
 
         report(StageProgress(chunks.size, chunks.size, "${stored.size} characters"))
+        }
     }
 }
 

@@ -13,7 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.skald.domain.tts.narration.NarrationBlock
 import com.skald.domain.tts.narration.NarrationSegmenter
-import com.skald.domain.tts.narration.analysis.LlmCharacterAnalyzer
+import com.skald.domain.tts.narration.analysis.LlamaCharacterAnalyzer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -48,7 +48,7 @@ class DeepScanTest {
             passage.mapIndexed { i, t -> NarrationBlock(i, t) }
         )
 
-        val analyzer = LlmCharacterAnalyzer(app, model)
+        val analyzer = LlamaCharacterAnalyzer(app, model)
         lateinit var profiles: List<com.skald.domain.tts.narration.analysis.CharacterProfile>
         val ms = measureTimeMillis {
             profiles = analyzer.analyze(utterances) { f -> Log.i(TAG, "progress=$f") }

@@ -8,6 +8,17 @@
 package com.skald.data.analysis
 
 import android.app.Application
+import com.skald.data.embeddings.EmbeddingModel
+import com.skald.data.embeddings.LlamaEmbeddingEngine
+import com.skald.data.compute.Backend
+import com.skald.data.compute.ComputeJob
+import com.skald.data.compute.ComputeReports
+import com.skald.data.embeddings.EmbeddingRuntime
+import com.skald.data.llm.LlamaJni
+import com.skald.data.llm.workingAccelerators
+import com.skald.data.embeddings.NnApiEmbeddingEngine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import com.skald.domain.analysis.EmbeddingEngine
 import java.io.File
 import javax.inject.Inject
@@ -25,33 +36,264 @@ import javax.inject.Singleton
 @Singleton
 class EmbeddingEngineProvider @Inject constructor(
     private val application: Application,
-    private val hashing: HashingEmbeddingEngine
+    private val hashing: HashingEmbeddingEngine,
+    private val preferences: com.skald.data.tts.TtsPreferences,
+    private val analyzers: com.skald.data.tts.CharacterAnalyzerProvider,
+    private val reports: com.skald.data.compute.ComputeReports
 ) {
 
-    val modelFile: File
-        get() = File(File(application.filesDir, "models"), MediaPipeEmbeddingEngine.MODEL_FILE)
+    /**
+     * The user's chosen embedder, cached because [engine] is called on the hot
+     * path of every indexed chunk and a DataStore read there would be file I/O
+     * in a loop.
+     */
+    @Volatile
+    private var selectedId: String = runBlocking {
+        runCatching { preferences.embeddingModelId.first() }
+            .getOrDefault(EmbeddingModel.DEFAULT.id)
+    }
 
-    fun isSemanticModelInstalled(): Boolean = modelFile.exists()
+    /**
+     * Every embedder on offer: the four built in, plus any the user added from
+     * the Hub that was recognised as an embedding model.
+     */
+    fun choices(): List<EmbeddingChoice> =
+        EmbeddingModel.entries.map { EmbeddingChoice.of(it) } +
+            analyzers.customEmbeddingModels().map { EmbeddingChoice.of(it) }
+
+    val selectedModel: EmbeddingChoice
+        get() = choices().firstOrNull { it.id == selectedId }
+            ?: EmbeddingChoice.of(EmbeddingModel.DEFAULT)
+
+    fun selectModel(model: EmbeddingChoice) {
+        if (model.id == selectedId) return
+        // Release the old native context before the id changes, or the handle
+        // leaks and the next embed loads a second model alongside it.
+        release()
+        selectedId = model.id
+        runBlocking { preferences.setEmbeddingModelId(model.id) }
+    }
+
+    fun modelFileFor(model: EmbeddingChoice): File? = model.fileName?.let {
+        File(File(application.filesDir, "models"), it)
+    }
+
+    fun isInstalled(model: EmbeddingChoice): Boolean =
+        !model.requiresDownload || modelFileFor(model)?.exists() == true
+
+    val modelFile: File
+        get() = modelFileFor(selectedModel)
+            ?: File(File(application.filesDir, "models"), LlamaEmbeddingEngine.MODEL_FILE)
+
+    fun isSemanticModelInstalled(): Boolean =
+        selectedModel.requiresDownload && modelFile.exists()
 
     @Volatile
-    private var semantic: MediaPipeEmbeddingEngine? = null
+    private var semantic: LlamaEmbeddingEngine? = null
+
+    @Volatile
+    private var nnApi: NnApiEmbeddingEngine? = null
+
+    @Volatile
+    private var mediaPipe: MediaPipeEmbeddingEngine? = null
 
     /**
      * The active engine. Re-checked each call rather than cached at startup, so
      * finishing the download switches the pipeline over without a restart.
+     *
+     * Three semantic engines are available:
+     *   - LlamaEmbeddingEngine (GGUF via llama.cpp) for BGE models
+     *   - NnApiEmbeddingEngine (TFLite via NNAPI) for MiniLM-L6
+     *   - HashingEmbeddingEngine (no model) as fallback
      */
     fun engine(): EmbeddingEngine {
-        if (!isSemanticModelInstalled()) {
-            semantic?.close()
+        val model = selectedModel
+        // The built-in engine is a deliberate choice, not only a fallback — and
+        // a chosen model whose file is missing falls back to it rather than
+        // failing, so search keeps working while a download finishes.
+        if (!model.requiresDownload || !isSemanticModelInstalled()) {
+            semantic?.release()
             semantic = null
+            nnApi?.close()
+            nnApi = null
+            mediaPipe?.close()
+            mediaPipe = null
             return hashing
         }
-        return semantic ?: MediaPipeEmbeddingEngine(application, modelFile).also { semantic = it }
+        return when (model.runtime) {
+            EmbeddingRuntime.MEDIAPIPE -> mediaPipe ?: MediaPipeEmbeddingEngine(
+                context = application,
+                modelFile = modelFile,
+                id = model.id,
+                dimension = model.dimension,
+                reports = reports
+            ).also { mediaPipe = it }
+            EmbeddingRuntime.TFLITE -> nnApi ?: NnApiEmbeddingEngine(
+                context = application,
+                modelFile = modelFile,
+                id = model.id,
+                dimension = model.dimension,
+                reports = reports
+            ).also { nnApi = it }
+            else -> semantic ?: LlamaEmbeddingEngine(
+                modelFile = modelFile,
+                id = model.id,
+                dimension = model.dimension,
+                gpuLayers = analyzers.gpuLayers(isolateAware = false)
+            ).also {
+                semantic = it
+                reportLlama(model.id)
+            }
+        }
+    }
+
+    /**
+     * llama.cpp has no backend to race, so the report is built from what the
+     * runtime says rather than from a timing run.
+     *
+     * Timing CPU against CPU would be theatre. What the user needs to know here
+     * is *why* there is nothing to choose: the accelerator list is empty, or it
+     * holds a GPU this build cannot use. Both are stated rather than flattened
+     * into "CPU".
+     */
+    private fun reportLlama(engineId: String) {
+        val working = LlamaJni.workingAccelerators()
+        val gpuNote = if (working.isEmpty()) {
+            "No GPU passed the allocation probe — Vulkan 1.1+ or OpenCL (Adreno/Intel only)"
+        } else {
+            "Registered as ${working.first().name} but not used for embeddings"
+        }
+        reports.publish(
+            ComputeReports.from(
+                job = ComputeJob.SEARCH,
+                engineId = engineId,
+                runtime = "llama.cpp",
+                timings = emptyMap(),
+                unavailable = mapOf(
+                    Backend.CPU to "Running — llama.cpp offers no alternative to race it against",
+                    Backend.NNAPI to "llama.cpp has no NNAPI backend",
+                    Backend.GPU to gpuNote
+                )
+            )
+        )
+    }
+
+    /**
+     * Loads [model] on its own, races its backends, and throws the engine away.
+     *
+     * The settings screen lists every embedder it can offer, but only one of
+     * them is ever loaded — so a hardware test that measured "the engine" filled
+     * in exactly one card and left the rest reading "Not tested" however often
+     * it was run. This builds each model in turn instead, purely for the report
+     * its load publishes, and never touches the engine the app is using.
+     *
+     * A model whose file is not on disk cannot be measured, and says so rather
+     * than being reported as unsupported.
+     */
+    suspend fun probe(model: EmbeddingChoice) {
+        val file = modelFileFor(model)
+        if (!model.requiresDownload || file?.exists() != true) return
+        val engine = when (model.runtime) {
+            EmbeddingRuntime.MEDIAPIPE -> MediaPipeEmbeddingEngine(
+                context = application,
+                modelFile = file,
+                id = model.id,
+                dimension = model.dimension,
+                reports = reports
+            )
+            EmbeddingRuntime.TFLITE -> NnApiEmbeddingEngine(
+                context = application,
+                modelFile = file,
+                id = model.id,
+                dimension = model.dimension,
+                reports = reports
+            )
+            // llama.cpp has nothing to race, so loading it would cost hundreds
+            // of megabytes of mapping to learn what the runtime already states.
+            else -> return reportLlama(model.id)
+        }
+        // The race happens on first load, which is what embed() triggers.
+        runCatching { engine.embed(PROBE_TEXT) }
+        runCatching { engine.close() }
     }
 
     /** Frees the model's native memory; the next [engine] call reloads it. */
     fun release() {
-        semantic?.close()
+        semantic?.release()
         semantic = null
+        nnApi?.close()
+        nnApi = null
+        mediaPipe?.close()
+        mediaPipe = null
+    }
+
+    private companion object {
+        /** Long enough to exercise a full chunk-sized graph, short enough to time. */
+        const val PROBE_TEXT =
+            "The lamplighter walked the length of the street, and every window " +
+                "he passed held a face he had known for thirty years."
+    }
+}
+
+/**
+ * One selectable embedder, whichever source it came from.
+ *
+ * A built-in entry and a model pulled off the Hub are the same thing to
+ * everything downstream — a file, an id and a width — so they are flattened into
+ * one type rather than the picker carrying two parallel lists.
+ */
+data class EmbeddingChoice(
+    val id: String,
+    val displayName: String,
+    val description: String,
+    val fileName: String?,
+    val url: String?,
+    val bytes: Long,
+    val dimension: Int,
+    val userAdded: Boolean,
+    /** Which stack loads it, and so which hardware it can reach. */
+    val runtime: EmbeddingRuntime = EmbeddingRuntime.LLAMA
+) {
+    val requiresDownload: Boolean get() = fileName != null
+
+    /** Hardware beyond the CPU this model could use. Empty means CPU only. */
+    val accelerators: Set<com.skald.data.embeddings.Accelerator> get() = runtime.accelerators
+
+    companion object {
+        fun of(model: EmbeddingModel) = EmbeddingChoice(
+            id = model.id,
+            displayName = model.displayName,
+            description = model.description,
+            fileName = model.fileName,
+            url = model.url,
+            bytes = model.bytes,
+            dimension = model.dimension,
+            userAdded = false,
+            runtime = model.runtime
+        )
+
+        /**
+         * A model from the Hub declares no embedding width, so the engine reports
+         * whatever the first vector turns out to be. Nothing depends on the
+         * declared number — stored vectors record their own length.
+         */
+        fun of(model: com.skald.data.models.LlmModel) = EmbeddingChoice(
+            id = model.id,
+            displayName = model.displayName,
+            description = model.description,
+            fileName = model.fileName,
+            url = model.url,
+            bytes = model.bytes,
+            dimension = 0,
+            userAdded = true,
+            // Derived from the file, not assumed: the browser can now return
+            // TFLite as well as GGUF, and handing a .tflite to llama.cpp gets a
+            // download that only fails once the user selects it.
+            runtime = if (model.fileName.endsWith(".tflite", ignoreCase = true)) {
+                EmbeddingRuntime.TFLITE
+            } else {
+                EmbeddingRuntime.LLAMA
+            }
+        )
     }
 }

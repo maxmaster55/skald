@@ -11,16 +11,53 @@
 #include <jni.h>
 #include <android/log.h>
 #include <algorithm>
+#include <cmath>
+#include <thread>
+#include <unistd.h>
 #include <string>
 #include <vector>
 #include <llama.h>
+#include <ggml.h>
 #include <ggml-backend.h>
 
 #define LOG_TAG "llama_jni"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 
+/**
+ * Pump stderr into logcat, installed before anything else in this library runs.
+ *
+ * ggml backends explain themselves with GGML_LOG_*, which defaults to stderr —
+ * and Android discards stderr entirely. Worse, the backend registry probes every
+ * compiled-in backend while the library is still loading, long before any
+ * ggml_log_set() call can take effect, so the one message that says *why* a GPU
+ * was rejected is emitted into a void.
+ *
+ * Every acceleration dead end in this project was diagnosed by guesswork for
+ * exactly this reason. A constructor-time pipe costs one thread and makes them
+ * say it out loud instead.
+ */
+__attribute__((constructor(101)))
+static void skald_capture_stderr() {
+    static int fds[2];
+    if (pipe(fds) != 0) return;
+    dup2(fds[1], STDERR_FILENO);
+    close(fds[1]);
+
+    std::thread([] {
+        char buffer[512];
+        ssize_t n;
+        while ((n = read(fds[0], buffer, sizeof(buffer) - 1)) > 0) {
+            buffer[n] = '\0';
+            __android_log_print(ANDROID_LOG_INFO, "llama_stderr", "%s", buffer);
+        }
+    }).detach();
+}
+
 namespace {
+
+/** Probe allocation size: 64 MB, comparable to a real model's largest tensor. */
+constexpr size_t PROBE_BYTES = 64u * 1024u * 1024u;
 
 // llama_backend_init() must be called exactly once per process.
 void ensure_backend() {
@@ -33,6 +70,14 @@ void ensure_backend() {
         ggml_set_abort_callback([](const char * msg) {
             __android_log_print(ANDROID_LOG_FATAL, LOG_TAG, "ggml abort: %s", msg ? msg : "");
         });
+        // llama_log_set only routes *llama's* messages. ggml's own GGML_LOG_*
+        // output — which is where every backend explains why it did not
+        // initialise — goes to stderr, and Android discards that. Every
+        // acceleration failure this project hit was invisible for exactly this
+        // reason, so set ggml's callback explicitly too.
+        ggml_log_set([](ggml_log_level /*level*/, const char * text, void * /*user_data*/) {
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "%s", text ? text : "");
+        }, nullptr);
         llama_backend_init();
         const size_t n_devs = ggml_backend_dev_count();
         LOGI("backend has %zu registered device(s)", n_devs);
@@ -95,8 +140,12 @@ Java_com_skald_data_llm_LlamaJni_nativeInit(
 
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = static_cast<uint32_t>(nCtx > 0 ? nCtx : 512);
+    // n_ubatch must hold a whole sequence for encoder models: llama_context::
+    // encode() asserts n_ubatch >= n_tokens, and an embedder processes the
+    // sequence in one pass rather than streaming it. At 256 every chunk longer
+    // than a couple of sentences aborted the process the moment it was embedded.
     cparams.n_batch = 512;
-    cparams.n_ubatch = 256;
+    cparams.n_ubatch = 512;
     cparams.n_threads = nThreads;
     cparams.n_threads_batch = nThreads;
 
@@ -209,6 +258,119 @@ Java_com_skald_data_llm_LlamaJni_nativeGenerate(
     return result;
 }
 
+/**
+ * Pooled embedding for one text, run on a handle created by nativeInit().
+ *
+ * The handle is expected to hold an embedding model (any GGUF with a pooling
+ * type — BERT-style encoders like bge and nomic, or decoder embedders). The
+ * caller serialises access, exactly as with nativeGenerate: llama.cpp owns one
+ * native context per handle and concurrent calls on it crash.
+ *
+ * Returns a jfloatArray of [llama_model_n_embd] floats, normalised to unit
+ * length so cosine similarity is a plain dot product downstream. A null result
+ * means the input failed to encode — never an abort.
+ */
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_skald_data_llm_LlamaJni_nativeEmbed(
+    JNIEnv * env, jobject /*thiz*/, jlong ptr, jstring text) {
+
+    auto * h = handle(ptr);
+    if (!h || !h->ctx) return nullptr;
+
+    const char * text_utf = env->GetStringUTFChars(text, nullptr);
+    if (!text_utf) return nullptr;
+    std::string text_str(text_utf);
+    env->ReleaseStringUTFChars(text, text_utf);
+
+    // Each embed is self-contained: a fresh prompt must start at position 0,
+    // exactly as nativeGenerate does before decoding.
+    llama_memory_clear(llama_get_memory(h->ctx), true);
+
+    // Encoder models (bge, nomic) need their [CLS]/BOS token; decoder embedders
+    // are handled the same way the generation path tokenises.
+    const bool add_special = llama_vocab_get_add_bos(h->vocab);
+    int n_prompt = llama_tokenize(
+        h->vocab, text_str.c_str(), static_cast<int32_t>(text_str.size()),
+        nullptr, 0, add_special, /*parse_special=*/true);
+    if (n_prompt <= 0) n_prompt = -n_prompt;
+    if (n_prompt <= 0) return nullptr;
+
+    std::vector<llama_token> tokens(static_cast<size_t>(n_prompt));
+    const int n_actual = llama_tokenize(
+        h->vocab, text_str.c_str(), static_cast<int32_t>(text_str.size()),
+        tokens.data(), n_prompt, add_special, /*parse_special=*/true);
+    if (n_actual < 0 || n_actual > n_prompt) return nullptr;
+    n_prompt = n_actual;
+
+    // Truncate rather than refuse.
+    //
+    // BGE and friends have a hard 512-token window, and a chunk that exceeds it
+    // is normal prose, not an error — returning null here left holes in the
+    // index for exactly the longest, most content-rich passages. The encoder
+    // also cannot split across ubatches, so the ceiling is whichever of the
+    // context and the micro-batch is smaller.
+    const int n_ctx = static_cast<int>(llama_n_ctx(h->ctx));
+    const int n_ubatch = static_cast<int>(llama_n_ubatch(h->ctx));
+    const int limit = std::min(n_ctx, n_ubatch);
+    if (n_prompt > limit) {
+        LOGI("embed truncated: %d tokens -> %d", n_prompt, limit);
+        n_prompt = limit;
+    }
+
+    // A pooled embedding needs the sequence marked for output, which
+    // llama_batch_get_one() (logits = nullptr) does not do. Build the batch by
+    // hand with logits set for every token, as the embedding example does.
+    llama_batch batch = llama_batch_init(n_prompt, /*embd=*/0, /*n_seq_max=*/1);
+    for (int i = 0; i < n_prompt; ++i) {
+        batch.token[i] = tokens[i];
+        batch.pos[i] = i;
+        batch.n_seq_id[i] = 1;
+        batch.seq_id[i][0] = 0;
+        batch.logits[i] = 1;
+    }
+    batch.n_tokens = n_prompt;
+
+    const int n_embd = llama_model_n_embd_out(h->model);
+    jfloatArray result = nullptr;
+
+    // Pooled embedding models in GGUF carry their pooling type; the context
+    // adopts it automatically from the model. Routing by encoder presence so
+    // BERT-style encoders take the encode path and decoder embedders decode.
+    int rc;
+    if (llama_model_has_encoder(h->model)) {
+        rc = llama_encode(h->ctx, batch);
+    } else {
+        llama_set_embeddings(h->ctx, true);
+        rc = llama_decode(h->ctx, batch);
+    }
+
+    if (rc == 0) {
+        const float * embd = llama_get_embeddings_seq(h->ctx, 0);
+        if (embd) {
+            // Normalise here so the Kotlin side never has to renormalise.
+            std::vector<float> norm(embd, embd + n_embd);
+            float sum = 0.0f;
+            for (float x : norm) sum += x * x;
+            const float mag = std::sqrt(sum);
+            if (mag > 0.0f) {
+                for (float & x : norm) x /= mag;
+            }
+
+            result = env->NewFloatArray(n_embd);
+            if (result) {
+                env->SetFloatArrayRegion(result, 0, n_embd, norm.data());
+            }
+        } else {
+            LOGE("embed: no pooled embedding returned (pooling not set in GGUF?)");
+        }
+    } else {
+        LOGE("embed: encode/decode rc=%d", rc);
+    }
+
+    llama_batch_free(batch);
+    return result;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_skald_data_llm_LlamaJni_nativeSystemInfo(JNIEnv * env, jobject /*thiz*/) {
     const char * info = llama_print_system_info();
@@ -226,6 +388,63 @@ Java_com_skald_data_llm_LlamaJni_nativeSystemInfo(JNIEnv * env, jobject /*thiz*/
  *
  * Calls ensure_backend() itself so it works before any model is loaded.
  */
+/**
+ * Ask each non-CPU device to actually allocate memory, and report which manage it.
+ *
+ * Registration is not function. A Mali-G76 on a Vulkan 1.1 driver enumerates
+ * happily, reports itself as a usable GPU, and then returns a null buffer the
+ * first time a model is loaded — which ggml dereferences, taking the whole
+ * process down with SIGSEGV inside ggml_backend_alloc_ctx_tensors_from_buft.
+ * Nothing above the JNI can catch that; by the time Kotlin would hear about it
+ * the app is gone.
+ *
+ * So the same allocation is performed here first, on a buffer big enough to be
+ * meaningful, with the null check ggml itself omits. A device that cannot do
+ * this is never offered layers, and a broken driver costs a few milliseconds at
+ * startup instead of a crash on every model load.
+ *
+ * Returns one line per device: "name\tdescription\tOK|FAIL|CPU".
+ */
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_skald_data_llm_LlamaJni_nativeProbeBackends(JNIEnv * env, jobject /*thiz*/) {
+    ensure_backend();
+
+    std::string out;
+    const size_t n_devs = ggml_backend_dev_count();
+    for (size_t i = 0; i < n_devs; ++i) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        if (dev == nullptr) continue;
+
+        const char * name = ggml_backend_dev_name(dev);
+        const char * desc = ggml_backend_dev_description(dev);
+        out += name ? name : "unknown";
+        out += '\t';
+        out += desc ? desc : "";
+        out += '\t';
+
+        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU) {
+            out += "CPU\n";
+            continue;
+        }
+
+        bool ok = false;
+        ggml_backend_buffer_type_t buft = ggml_backend_dev_buffer_type(dev);
+        if (buft != nullptr) {
+            // Large enough that a driver which only fakes small allocations is
+            // caught, small enough not to matter if it succeeds.
+            ggml_backend_buffer_t buffer =
+                ggml_backend_buft_alloc_buffer(buft, PROBE_BYTES);
+            if (buffer != nullptr) {
+                ok = true;
+                ggml_backend_buffer_free(buffer);
+            }
+        }
+        LOGI("probe: %s -> %s", name ? name : "?", ok ? "OK" : "FAIL");
+        out += ok ? "OK\n" : "FAIL\n";
+    }
+    return env->NewStringUTF(out.c_str());
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_skald_data_llm_LlamaJni_nativeBackendInfo(JNIEnv * env, jobject /*thiz*/) {
     ensure_backend();

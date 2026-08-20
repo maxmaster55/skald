@@ -193,6 +193,9 @@ data class ReaderScreen(
                 else -> FontWeight.Medium
             }
         }
+        val highlightedReadingAlpha = remember(settings.highlightedReadingAlpha.value) {
+            settings.highlightedReadingAlpha.lastValue.toFloat().coerceIn(0f, 1f)
+        }
         val horizontalAlignment = remember(settings.textAlignment.value) {
             when (settings.textAlignment.lastValue) {
                 ReaderTextAlignment.START, ReaderTextAlignment.JUSTIFY -> Alignment.Start
@@ -434,6 +437,7 @@ data class ReaderScreen(
             horizontalGestureDisableScrolling = settings.horizontalGestureDisableScrolling.value,
             highlightedReading = settings.highlightedReading.value,
             highlightedReadingThickness = highlightedReadingThickness,
+            highlightedReadingAlpha = highlightedReadingAlpha,
             progress = progress,
             progressBar = settings.progressBar.value,
             progressBarPadding = progressBarPadding,

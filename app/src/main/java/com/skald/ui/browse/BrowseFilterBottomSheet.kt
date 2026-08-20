@@ -56,7 +56,7 @@ fun BrowseFilterBottomSheet(
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             when (page) {
                 0 -> {
-                    LazyColumnWithScrollbar(modifier = Modifier.fillMaxSize()) {
+                    LazyColumnWithScrollbar(modifier = Modifier.fillMaxHeight()) {
                         BrowseSortSubcategory(
                             showTitle = false,
                             showDivider = false
@@ -65,7 +65,7 @@ fun BrowseFilterBottomSheet(
                 }
 
                 1 -> {
-                    LazyColumnWithScrollbar(modifier = Modifier.fillMaxSize()) {
+                    LazyColumnWithScrollbar(modifier = Modifier.fillMaxHeight()) {
                         BrowseFilterSubcategory(
                             showTitle = false,
                             showDivider = false
@@ -74,7 +74,7 @@ fun BrowseFilterBottomSheet(
                 }
 
                 2 -> {
-                    LazyColumnWithScrollbar(modifier = Modifier.fillMaxSize()) {
+                    LazyColumnWithScrollbar(modifier = Modifier.fillMaxHeight()) {
                         BrowseDisplaySubcategory(
                             showTitle = false,
                             showDivider = false

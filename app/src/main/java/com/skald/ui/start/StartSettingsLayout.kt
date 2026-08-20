@@ -16,7 +16,7 @@ import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 fun StartSettingsLayout(
     content: LazyListScope.() -> Unit
 ) {
-    LazyColumnWithScrollbar(Modifier.fillMaxSize()) {
+    LazyColumnWithScrollbar(Modifier) {
         content()
     }
 }

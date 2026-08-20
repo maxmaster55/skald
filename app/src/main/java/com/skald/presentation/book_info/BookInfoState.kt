@@ -21,6 +21,25 @@ data class BookInfoState(
 
     val canResetCover: Boolean = false,
 
+    /**
+     * Covers the online sources offered, best guess first.
+     *
+     * Shown rather than applied. Title matching across Open Library and AniList
+     * is good enough to order a list and nowhere near good enough to be trusted
+     * alone — it once put a theology cover on a web novel — and the person who
+     * owns the book can tell at a glance which one is right.
+     */
+    val coverCandidates: List<com.skald.data.metadata.BookCandidate> = emptyList(),
+    val searchingCovers: Boolean = false,
+    val coverSearchFailed: Boolean = false,
+
     val dialog: Dialog? = null,
-    val bottomSheet: BottomSheet? = null
+    val bottomSheet: BottomSheet? = null,
+
+    // Book metadata search (manual, on-demand — overwrites current info)
+    val metadataSearchQueryTitle: String = "",
+    val metadataSearchQueryAuthor: String = "",
+    val metadataCandidates: List<com.skald.data.metadata.BookCandidate> = emptyList(),
+    val searchingMetadata: Boolean = false,
+    val metadataSearchFailed: Boolean = false
 )

@@ -61,6 +61,20 @@ class NarrationPlayer(
     private var positionJob: Job? = null
 
     /**
+     * Track-frame offset at which each utterance's audio begins, indexed by
+     * utterance position. Written as synthesis streams each sentence, read by
+     * the position loop to work out what is actually audible right now.
+     *
+     * Guarded by the same discipline as the other shared state: written from the
+     * playback job before any of the utterance's samples are pushed into the
+     * track, read from the position job after the playback head has reached it.
+     * Because a sentence's audio is always written before the head can play it,
+     * the read can only ever see a settled value.
+     */
+    @Volatile
+    private var utteranceFrameOffsets: LongArray = LongArray(0)
+
+    /**
      * Playback time already accounted for by tracks that have been torn down.
      *
      * [AudioTrack.getPlaybackHeadPosition] counts frames since *this* track was
@@ -73,6 +87,7 @@ class NarrationPlayer(
     /** Load a playlist without starting playback. */
     fun setPlaylist(items: List<Utterance>, startIndex: Int = 0) {
         utterances = items
+        utteranceFrameOffsets = LongArray(items.size) { -1L }
         val safeIndex = startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
         elapsedBeforeTrackMs = estimateMsUpTo(safeIndex)
         _state.update {
@@ -151,8 +166,15 @@ class NarrationPlayer(
     fun next() = seekTo(_state.value.index + 1)
     fun previous() = seekTo(_state.value.index - 1)
 
-    /** Re-synthesize from the current sentence, e.g. after a speed change. */
-    fun restartCurrent() = startFrom(_state.value.index)
+    /** Re-synthesize from the current audible sentence, e.g. after a speed change. */
+    fun restartCurrent() {
+        // The synthesis index runs ahead of what is actually being heard (the
+        // track buffer is a few seconds deep), so restarting from `index` would
+        // skip the tail of the sentence the listener can still hear. Pick the
+        // audible position instead when audio has started.
+        val restartFrom = _state.value.audibleIndex.takeIf { it >= 0 } ?: _state.value.index
+        startFrom(restartFrom)
+    }
 
     fun stop() {
         scope.launch {
@@ -174,6 +196,9 @@ class NarrationPlayer(
             }
 
             elapsedBeforeTrackMs = estimateMsUpTo(index)
+            // A new track restarts the frame clock at zero, so forget every
+            // offset recorded by the previous track.
+            utteranceFrameOffsets.fill(-1L)
             _state.update {
                 it.copy(
                     status = NarrationStatus.PREPARING,
@@ -182,7 +207,8 @@ class NarrationPlayer(
                     text = utterances[index].text,
                     positionMs = elapsedBeforeTrackMs,
                     durationMs = estimateMsUpTo(utterances.size),
-                    speed = speed()
+                    speed = speed(),
+                    audibleIndex = -1
                 )
             }
 
@@ -205,9 +231,14 @@ class NarrationPlayer(
      */
     private suspend fun renderFrom(startIndex: Int, track: AudioTrack) {
         val job = requireNotNull(currentJob())
+        var framesWritten = 0L
         for (i in startIndex until utterances.size) {
             if (!job.isActive) return
             val utterance = utterances[i]
+
+            // Mark where this sentence's audio begins in the track *before* any
+            // of it is written, so the position loop can identify what is audible.
+            utteranceFrameOffsets[i] = framesWritten
 
             _state.update {
                 it.copy(
@@ -231,6 +262,7 @@ class NarrationPlayer(
                 // aborts a sentence the user has seeked past.
                 if (!job.isActive) return@synthesize false
                 track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                framesWritten += samples.size
                 job.isActive
             }
             if (!job.isActive) return
@@ -262,14 +294,40 @@ class NarrationPlayer(
                 // Int; ignore the wrap rather than report a negative position.
                 if (frames < 0) continue
                 val played = elapsedBeforeTrackMs + (frames * 1000L / sampleRate)
+                // Nothing has been heard until the head has actually advanced a
+                // frame — the first sentence's synthesis takes a moment — so keep
+                // the overlay dark during that gap instead of racing the voice.
+                val audible = if (frames > 0) audibleIndexAt(frames) else -1
                 _state.update { current ->
                     current.copy(
                         positionMs = played,
-                        durationMs = maxOf(current.durationMs, played)
+                        durationMs = maxOf(current.durationMs, played),
+                        audibleIndex = audible
                     )
                 }
             }
         }
+    }
+
+    /**
+     * The utterance whose audio the playback head currently sits in.
+     *
+     * Each sentence's audio begins at a known offset in the track, written just
+     * before its samples stream in. The head advancing past that offset means the
+     * sentence is what a listener is hearing right now — not merely what is being
+     * synthesized. Returns -1 while no audio has started (the engine is still
+     * rendering the very first sentence).
+     */
+    private fun audibleIndexAt(frames: Long): Int {
+        var result = -1
+        for (i in utterances.indices) {
+            val offset = utteranceFrameOffsets[i]
+            // Entries before the track's start index (a seek) and any sentence
+            // not yet synthesized are -1; skip them, the rest are monotonic.
+            if (offset < 0) continue
+            if (offset <= frames) result = i else break
+        }
+        return result
     }
 
     private suspend fun teardownPlayback() {

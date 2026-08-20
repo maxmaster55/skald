@@ -84,7 +84,8 @@ fun VoiceSettingsContent(
             onOpenVoicePicker = { showVoicePicker = true },
             onSpeedChange = model::setSpeed,
             onSleepTimerChange = model::setSleepTimer,
-            onCharacterVoicesChange = model::setCharacterVoices
+            onCharacterVoicesChange = model::setCharacterVoices,
+            onProviderChange = model::setTtsProvider
         )
     }
 

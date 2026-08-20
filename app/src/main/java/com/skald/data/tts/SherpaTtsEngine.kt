@@ -14,6 +14,8 @@ import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsRequest
 import com.skald.domain.tts.TtsVoice
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -43,6 +45,31 @@ abstract class SherpaTtsEngine : TtsEngine() {
     @Volatile
     var threadCount: Int = AUTO_THREADS
 
+    /**
+     * ONNX Runtime execution provider, applied at load time like [threadCount].
+     *
+     * The bundled native runtime has no accelerator attach path compiled in:
+     * sherpa-onnx was built with the NNAPI provider guarded behind an API level
+     * this AAR does not meet, so "nnapi" silently fell back to CPU — any number
+     * reported under that label was CPU — and there is no GPU provider for
+     * Android. "xnnpack" is the one genuinely functional alternative to plain
+     * CPU in this build. The hardware test races the providers directly rather
+     * than trusting what a provider string claims.
+     */
+    @Volatile
+    var provider: String = PROVIDER_CPU
+
+    /**
+     * Serialises load, release and synthesis against the native handle.
+     *
+     * sherpa-onnx's OfflineTts owns native state with its own mutex, and freeing
+     * it while another thread is inside synthesize() aborts the process with
+     * "HandleUsingDestroyedMutex". That is reachable from ordinary use: changing
+     * the execution provider in settings releases the engine to force a reload,
+     * and the voice list on that same screen may still be loading it.
+     */
+    private val nativeLock = Mutex()
+
     override val sampleRate: Int
         get() = tts?.sampleRate() ?: FALLBACK_SAMPLE_RATE
 
@@ -71,17 +98,19 @@ abstract class SherpaTtsEngine : TtsEngine() {
     }
 
     override suspend fun onLoad(modelDir: File): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            voiceNames = readVoiceNames(modelDir)
-            tts = OfflineTts(
-                config = OfflineTtsConfig(
-                    model = buildModelConfig(modelDir, synthesisThreads()),
-                    ruleFsts = ruleFsts(modelDir),
-                    // Skald feeds the engine a sentence at a time, so batching
-                    // here would only delay the first audio coming back.
-                    maxNumSentences = 1
+        nativeLock.withLock {
+            runCatching {
+                voiceNames = readVoiceNames(modelDir)
+                tts = OfflineTts(
+                    config = OfflineTtsConfig(
+                        model = buildModelConfig(modelDir, synthesisThreads()),
+                        ruleFsts = ruleFsts(modelDir),
+                        // Skald feeds the engine a sentence at a time, so
+                        // batching here would only delay the first audio.
+                        maxNumSentences = 1
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -89,6 +118,7 @@ abstract class SherpaTtsEngine : TtsEngine() {
         request: TtsRequest,
         onAudio: (samples: FloatArray) -> Boolean
     ): Result<Unit> = withContext(Dispatchers.Default) {
+        nativeLock.withLock {
         runCatching {
             val engine = tts ?: error("${model.displayName} is not loaded")
             if (request.text.isBlank()) return@runCatching
@@ -99,28 +129,54 @@ abstract class SherpaTtsEngine : TtsEngine() {
             // synthetic classes carrying only the erased `invoke(Object)Object`,
             // which makes the native side abort the process with
             // NoSuchMethodError rather than throw.
+            // Samples produced, for the real-time factor below. Counted here
+            // rather than timed around playback, because a live narration loop is
+            // paced by the speaker and would measure the audio's own duration
+            // whatever the hardware did.
+            var producedSamples = 0L
+
             val callback = object : (FloatArray) -> Int {
                 override fun invoke(samples: FloatArray): Int {
+                    producedSamples += samples.size
                     // A non-1 return tells sherpa-onnx to stop generating, which
                     // is how a seek cancels the sentence still being rendered.
                     return if (onAudio(samples)) CONTINUE else STOP
                 }
             }
 
+            val startedAt = System.nanoTime()
             engine.generateWithCallback(
                 text = request.text,
                 sid = request.voiceId,
                 speed = request.speed,
                 callback = callback
             )
+
+            // RTF below 1.0 means synthesis outruns playback. It is the only
+            // number that says whether an execution provider actually helped —
+            // "the NPU feels slow" is unanswerable without it.
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000.0
+            val audioMs = if (sampleRate > 0) producedSamples * 1000.0 / sampleRate else 0.0
+            if (audioMs > 0) {
+                android.util.Log.i(
+                    "SkaldTtsPerf",
+                    "provider=$provider rtf=%.3f synth=%.0fms audio=%.0fms chars=%d"
+                        .format(elapsedMs / audioMs, elapsedMs, audioMs, request.text.length)
+                )
+            }
             Unit
+            }
         }
     }
 
     override suspend fun onRelease() = withContext(Dispatchers.IO) {
-        tts?.release()
-        tts = null
-        voiceNames = emptyList()
+        // Waits for any synthesis in flight rather than pulling the handle out
+        // from under it.
+        nativeLock.withLock {
+            tts?.release()
+            tts = null
+            voiceNames = emptyList()
+        }
     }
 
     /** Human-readable name for speaker [index] when the model ships no manifest. */
@@ -190,6 +246,9 @@ abstract class SherpaTtsEngine : TtsEngine() {
     }
 
     companion object {
+        const val PROVIDER_CPU = "cpu"
+        const val PROVIDER_NNAPI = "nnapi"
+        const val PROVIDER_XNNPACK = "xnnpack"
         const val AUTO_THREADS = 0
 
         private const val CONTINUE = 1

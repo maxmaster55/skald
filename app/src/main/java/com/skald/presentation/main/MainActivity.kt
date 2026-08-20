@@ -31,6 +31,7 @@ import com.skald.presentation.history.HistoryModel
 import com.skald.presentation.history.HistoryScreen
 import com.skald.presentation.library.LibraryModel
 import com.skald.presentation.library.LibraryScreen
+import com.skald.presentation.chat.ChatScreen
 import com.skald.presentation.navigator.NavigatorItem
 import com.skald.presentation.navigator.StackEvent
 import com.skald.presentation.settings.SettingsModel
@@ -57,6 +58,9 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var analysisRepository: AnalysisRepository
+
+    @Inject
+    lateinit var audiobookRepository: com.skald.domain.audiobook.AudiobookRepository
 
     private val settingsModel: SettingsModel by viewModels()
 
@@ -105,6 +109,13 @@ class MainActivity : AppCompatActivity() {
                         tooltip = R.string.history_content_desc,
                         selectedIcon = R.drawable.history_screen_filled,
                         unselectedIcon = R.drawable.history_screen_outlined
+                    ),
+                    NavigatorItem(
+                        screen = ChatScreen(),
+                        title = R.string.chat_screen,
+                        tooltip = R.string.chat_content_desc,
+                        selectedIcon = R.drawable.chat_screen_filled,
+                        unselectedIcon = R.drawable.chat_screen_outlined
                     ),
                     NavigatorItem(
                         screen = BrowseScreen,
@@ -193,6 +204,9 @@ class MainActivity : AppCompatActivity() {
         // the background service does not leave the queue dead until the app is
         // fully restarted. Idempotent: the service skips books already queued.
         analysisRepository.resumeUnfinished()
+        // Same deal for audiobooks a previous process died mid-render: only rows
+        // still marked GENERATING are resumed; a run the user stopped stays paused.
+        audiobookRepository.resumeUnfinished()
     }
 
     override fun onDestroy() {

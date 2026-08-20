@@ -22,6 +22,7 @@ import com.skald.data.local.dto.BookAnalysisEntity
 import com.skald.data.local.dto.BookEntity
 import com.skald.data.local.dto.CategoryEntity
 import com.skald.data.local.dto.ChapterEntity
+import com.skald.data.local.dto.ChatMessageEntity
 import com.skald.data.local.dto.ChunkEntity
 import com.skald.data.local.dto.ColorPresetEntity
 import com.skald.data.local.dto.EmbeddingEntity
@@ -54,10 +55,14 @@ import java.io.File
         // Generated audiobooks. Chapter-level rows are what make generation
         // resumable without re-rendering finished audio.
         AudiobookEntity::class,
-        AudiobookChapterEntity::class
+        AudiobookChapterEntity::class,
+
+        // Ask-AI chat history, per book.
+        ChatMessageEntity::class
     ],
-    version = 18,
+    version = 19,
     autoMigrations = [
+        AutoMigration(18, 19),
         AutoMigration(1, 2),
         AutoMigration(2, 3),
         AutoMigration(3, 4, spec = DatabaseHelper.AUTO_MIGRATION_3_4::class),
@@ -89,6 +94,7 @@ abstract class BookDatabase : RoomDatabase() {
     abstract val novelEntityDao: NovelEntityDao
     abstract val highlightDao: HighlightDao
     abstract val audiobookDao: AudiobookDao
+    abstract val chatMessageDao: ChatMessageDao
 }
 
 @Suppress("ClassName")

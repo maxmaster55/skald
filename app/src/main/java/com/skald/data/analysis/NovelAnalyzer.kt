@@ -12,7 +12,6 @@ import com.skald.core.log.logI
 import com.skald.data.analysis.stages.ChapterDetectionStage
 import com.skald.data.analysis.stages.CharacterExtractionStage
 import com.skald.data.analysis.stages.EmbeddingStage
-import com.skald.data.analysis.stages.ImageDiscoveryStage
 import com.skald.data.analysis.stages.MetadataStage
 import com.skald.data.analysis.stages.RelationshipExtractionStage
 import com.skald.data.analysis.stages.TextExtractionStage
@@ -62,9 +61,9 @@ class NovelAnalyzer @Inject constructor(
     private val embeddings: EmbeddingEngineProvider,
     private val analyzers: CharacterAnalyzerProvider,
     private val ttsPreferences: TtsPreferences,
-    private val imageSearch: com.skald.data.images.CharacterImageSearch,
     private val metadataSearch: com.skald.data.metadata.BookMetadataSearch,
-    private val coverImageHandler: com.skald.domain.service.CoverImageHandler
+    private val coverImageHandler: com.skald.domain.service.CoverImageHandler,
+    private val audiobookStorage: com.skald.data.audiobook.AudiobookStorage
 ) {
 
     private val _progress = MutableStateFlow<AnalysisProgress?>(null)
@@ -80,13 +79,19 @@ class NovelAnalyzer @Inject constructor(
      */
     private val runners: List<AnalysisStageRunner<AnalysisContext>>
         get() = listOf(
-            MetadataStage(metadataSearch, bookRepository, coverImageHandler, ttsPreferences),
+            MetadataStage(
+                metadataSearch, bookRepository, coverImageHandler, ttsPreferences
+            ),
             TextExtractionStage(),
             ChapterDetectionStage(),
             CharacterExtractionStage(analyzers, ttsPreferences),
             RelationshipExtractionStage(),
-            EmbeddingStage(embeddings),
-            ImageDiscoveryStage(imageSearch, ttsPreferences)
+            EmbeddingStage(embeddings)
+            // No runner for AnalysisStage.IMAGE_DISCOVERY any more — the
+            // automatic background character-image search was removed. Old
+            // rows in analysis_stage still carry that enum value from past
+            // runs, so the constant stays; a stage with no runner is simply
+            // skipped rather than an error, which is what makes this safe.
         )
 
     /**
@@ -106,8 +111,12 @@ class NovelAnalyzer @Inject constructor(
 
         val existing = dao.getAnalysis(bookId)
         val attempt = existing?.attempt ?: 0
+        // Only DONE counts as finished. SKIPPED means "couldn't then" — the
+        // setting was off, the device was offline, the runner did not exist yet
+        // — so it must run again on a later pass or a feature that has since
+        // been built would never start for books analysed before it existed.
         val completed = dao.getStages(bookId)
-            .filter { it.status == AnalysisStatus.DONE.name || it.status == AnalysisStatus.SKIPPED.name }
+            .filter { it.status == AnalysisStatus.DONE.name }
             .map { it.stage }
             .toSet()
 
@@ -250,6 +259,11 @@ class NovelAnalyzer @Inject constructor(
         database.analysisDao.deleteChapters(bookId)
         database.chunkDao.deleteEmbeddings(bookId)
         database.chunkDao.deleteChunks(bookId)
+        // The rows and the rendered WAVs go together. Dropping only the rows
+        // leaves hundreds of megabytes on disk keyed to a book that no longer
+        // exists, which nothing in the app can then reach or delete.
+        database.audiobookDao.deleteForBook(bookId)
+        audiobookStorage.deleteBook(bookId)
         database.novelEntityDao.deleteRelationships(bookId)
         database.novelEntityDao.deleteMentions(bookId)
         database.novelEntityDao.deleteEntities(bookId)

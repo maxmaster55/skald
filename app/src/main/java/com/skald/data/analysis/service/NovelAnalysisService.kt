@@ -16,6 +16,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.skald.R
@@ -72,6 +73,11 @@ class NovelAnalysisService : Service() {
      * left two coroutines racing for the same channel.
      */
     private var analysisJob: Job? = null
+
+    /**
+     * Wake lock to keep the CPU running during analysis when screen is off.
+     */
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
 
     /**
      * The book the worker is analysing right now. Read from the main thread
@@ -170,6 +176,7 @@ class NovelAnalysisService : Service() {
         // A book that was stopped while queued and is now being asked for again
         // must not be skipped by the stale entry left in the cancelled set.
         cancelled.remove(bookId)
+        acquireWakeLock()
         startForegroundWith(idleNotification())
         // Only queue a book the pipeline does not already know about, so a
         // duplicate request (double-tap on Retry) does not schedule two runs.
@@ -182,6 +189,7 @@ class NovelAnalysisService : Service() {
     override fun onDestroy() {
         stopping = true
         scope.cancel()
+        releaseWakeLock()
         // Belt and braces: if anything slipped through between the last
         // stopForeground and here, this is the last chance to clear it.
         runCatching { NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID) }
@@ -229,6 +237,7 @@ class NovelAnalysisService : Service() {
      * is alive — it just re-arms whatever is missing.
      */
     private fun resumeUnfinishedFromDb() {
+        acquireWakeLock()
         startForegroundWith(idleNotification())
         scope.launch {
             database.analysisDao.getUnfinishedAnalyses().forEach {
@@ -245,6 +254,7 @@ class NovelAnalysisService : Service() {
         if (!queue.isEmpty) return
         stopping = true
         _active.value = null
+        releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -254,6 +264,28 @@ class NovelAnalysisService : Service() {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    /**
+     * Acquire a partial wake lock to keep CPU running during analysis.
+     * Must be paired with [releaseWakeLock].
+     */
+    private fun acquireWakeLock() {
+        if (wakeLock == null) {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NovelAnalysisService::WakeLock")
+            wakeLock?.acquire()
+        }
+    }
+
+    /**
+     * Release the wake lock acquired by [acquireWakeLock].
+     */
+    private fun releaseWakeLock() {
+        wakeLock?.run {
+            if (isHeld) release()
+            wakeLock = null
         }
     }
 
@@ -299,7 +331,12 @@ class NovelAnalysisService : Service() {
                 getString(R.string.analysis_notification_title, progress.bookTitle)
             )
             .setContentText(detail)
-            .setProgress(100, progress.percent, progress.totalItems == 0)
+            // Always determinate: percent is pipeline-wide, so it is meaningful
+            // even while the current stage has no item total (e.g. character
+            // extraction's "Reading dialogue" phase). Flipping to an
+            // indeterminate bar for every totalItems == 0 stage made the shade
+            // look like analysis had stalled the moment it entered one.
+            .setProgress(100, progress.percent, false)
             .setOngoing(true)
             .addAction(0, getString(R.string.cancel), cancelIntent(progress.bookId))
             .build()
@@ -368,10 +405,42 @@ class NovelAnalysisService : Service() {
         val active = _active.asStateFlow()
 
         fun analyze(context: Context, bookId: Int, force: Boolean = false) {
+            requestBatteryExemption(context)
             val intent = Intent(context, NovelAnalysisService::class.java)
                 .putExtra(EXTRA_BOOK_ID, bookId)
                 .putExtra(EXTRA_FORCE, force)
             runCatching { context.startForegroundService(intent) }
+        }
+
+        /** Asked at most once per process, and only while it would still matter. */
+        private var exemptionAsked = false
+
+        /**
+         * Ask to be left out of battery optimisation, once.
+         *
+         * A foreground service holding a partial wake lock is supposed to be
+         * enough, and on stock Android it is. It is not enough on the OEM skins
+         * that freeze background processes on screen-off regardless — the
+         * symptom is analysis that visibly stops the moment the phone is
+         * locked and resumes when it is unlocked. Nothing in the app can
+         * out-argue that; the exemption is the only switch that turns it off.
+         *
+         * Asked here rather than at startup because this is the first moment
+         * the answer has any consequence, and a permission dialog with no
+         * visible reason behind it is one people decline.
+         */
+        private fun requestBatteryExemption(context: Context) {
+            if (exemptionAsked) return
+            exemptionAsked = true
+            val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            if (power.isIgnoringBatteryOptimizations(context.packageName)) return
+            runCatching {
+                context.startActivity(
+                    Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                        .setData(android.net.Uri.parse("package:${context.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
         }
 
         /** Picks up every book left unfinished by a previous process. */

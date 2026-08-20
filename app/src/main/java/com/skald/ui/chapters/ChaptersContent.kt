@@ -18,13 +18,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
@@ -44,6 +50,8 @@ import com.skald.presentation.chapters.ChapterListItem
 import com.skald.presentation.chapters.ChaptersEvent
 import com.skald.presentation.chapters.ChaptersState
 import com.skald.ui.common.components.common.AnalysisProgressCard
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import com.skald.ui.common.components.placeholder.EmptyPlaceholder
 import com.skald.ui.common.components.common.SearchTextField
 import com.skald.ui.common.components.common.StyledText
 
@@ -103,25 +111,43 @@ fun ChaptersContent(
                 }
             }
 
-            if (state.chapters.isEmpty() && !state.loading) {
-                item(key = "chapters-empty") {
+            if (state.loading && state.chapters.isEmpty()) {
+                item(key = "chapters-loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(32.dp),
+                            .padding(48.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        StyledText(
-                            text = if (state.query.isBlank()) {
-                                stringResource(R.string.chapters_empty)
-                            } else {
-                                stringResource(R.string.chapters_no_results, state.query)
-                            },
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
+                        CircularProgressIndicator()
                     }
+                }
+            }
+
+            if (state.chapters.isEmpty() && !state.loading) {
+                item(key = "chapters-empty") {
+                    // The shared placeholder, so an empty chapter list looks like
+                    // an empty library or history rather than a stray sentence.
+                    EmptyPlaceholder(
+                        // fillParentMaxSize, not a bare call: EmptyPlaceholder
+                        // scrolls internally, and a lazy item measures its child
+                        // with an unbounded height — which Compose rejects at
+                        // draw time with "Vertically scrollable component was
+                        // measured with an infinity maximum height constraints".
+                        modifier = Modifier.fillParentMaxSize(),
+                        message = if (state.query.isBlank()) {
+                            stringResource(R.string.chapters_empty)
+                        } else {
+                            stringResource(R.string.chapters_no_results, state.query)
+                        },
+                        icon = rememberVectorPainter(
+                            if (state.query.isBlank()) {
+                                Icons.Outlined.AutoStories
+                            } else {
+                                Icons.Outlined.SearchOff
+                            }
+                        )
+                    )
                 }
             }
 
@@ -159,7 +185,7 @@ private fun ChapterRow(item: ChapterListItem, onClick: () -> Unit) {
                 Icon(
                     imageVector = Icons.Outlined.AutoAwesome,
                     contentDescription = null,
-                    modifier = Modifier.width(14.dp),
+                    modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
@@ -201,7 +227,12 @@ private fun ChapterRow(item: ChapterListItem, onClick: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(
                 progress = { item.readProgress },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape),
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                drawStopIndicator = {}
             )
         }
 

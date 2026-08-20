@@ -7,6 +7,7 @@
 
 package com.skald.presentation.model_browser
 
+import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,8 +15,19 @@ import com.skald.data.models.CustomModelStore
 import com.skald.data.models.HuggingFaceCatalog
 import com.skald.data.models.HuggingFaceFile
 import com.skald.data.models.HuggingFaceRepo
+import com.skald.data.embeddings.Accelerator
+import com.skald.data.models.ModelFormat
+import com.skald.data.models.HuggingFaceSuggestion
 import com.skald.data.models.LlmModel
+import com.skald.data.models.ModelKind
+import com.skald.data.models.curatedSuggestions
+import com.skald.data.tts.CharacterAnalyzerProvider
+import com.skald.data.tts.TtsInstallState
+import com.skald.data.tts.service.TtsDownloadService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
+import java.io.IOException
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,22 +35,53 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
+
+/** A model download in flight, keyed by the model id it produces. */
+@Immutable
+data class DownloadingFile(
+    val modelId: String,
+    val fraction: Float
+)
 
 @Immutable
 data class ModelBrowserState(
     val query: String = "",
+
+    /**
+     * Hardware tags the results are narrowed to. Empty means "no preference",
+     * which searches every format the app can load rather than none of them.
+     */
+    val tags: Set<Accelerator> = emptySet(),
+
+    /** Jobs the results are narrowed to. Empty means every job. */
+    val kinds: Set<ModelKind> = emptySet(),
     val repos: List<HuggingFaceRepo> = emptyList(),
     val searching: Boolean = false,
     val searched: Boolean = false,
     val error: String? = null,
+
+    /** Shown on an empty search box; verified models that work in this app. */
+    val suggestions: List<HuggingFaceSuggestion> = emptyList(),
 
     /** The repo whose files are open, if any. */
     val openRepo: HuggingFaceRepo? = null,
     val files: List<HuggingFaceFile> = emptyList(),
     val loadingFiles: Boolean = false,
 
-    val added: List<LlmModel> = emptyList()
+    /** Models the user added from the Hub. */
+    val added: List<LlmModel> = emptyList(),
+
+    /** Ids whose GGUF is on disk. */
+    val installedIds: Set<String> = emptySet(),
+
+    /** The model the deep scan is currently set to use. */
+    val activeModelId: String? = null,
+
+    /** The download the service is running, if any. */
+    val downloading: DownloadingFile? = null,
+
+    /** Readable reason the last download failed, or null. */
+    val downloadError: String? = null
 )
 
 /**
@@ -51,8 +94,12 @@ data class ModelBrowserState(
 @HiltViewModel
 class ModelBrowserModel @Inject constructor(
     private val catalog: HuggingFaceCatalog,
-    private val store: CustomModelStore
+    private val store: CustomModelStore,
+    private val analyzers: CharacterAnalyzerProvider,
+    application: Application
 ) : ViewModel() {
+
+    private val modelsDir = File(application.filesDir, "models")
 
     private val _state = MutableStateFlow(ModelBrowserState())
     val state = _state.asStateFlow()
@@ -60,8 +107,51 @@ class ModelBrowserModel @Inject constructor(
     private var searchJob: Job? = null
 
     init {
+        _state.update { it.copy(suggestions = curatedSuggestions()) }
+        search()
+
         viewModelScope.launch(Dispatchers.Default) {
-            store.models.collectLatest { models -> _state.update { it.copy(added = models) } }
+            store.models.collectLatest { models ->
+                val installed = models
+                    .filter { File(modelsDir, it.fileName).exists() }
+                    .map { it.id }
+                    .toSet()
+                _state.update {
+                    it.copy(
+                        added = models,
+                        installedIds = installed,
+                        activeModelId = analyzers.selectedLlmModel.id
+                    )
+                }
+            }
+        }
+
+        // Progress comes from the download service, which owns the download; the
+        // browser only mirrors it so a row can render live progress and cancel.
+        viewModelScope.launch {
+            TtsDownloadService.deepScanState.collect { tagged ->
+                val install = tagged?.second
+                _state.update { state ->
+                    when (install) {
+                        is TtsInstallState.Downloading -> state.copy(
+                            downloading = state.downloading?.copy(fraction = install.fraction),
+                            downloadError = null
+                        )
+                        is TtsInstallState.Installed -> state.copy(
+                            downloading = null,
+                            downloadError = null,
+                            installedIds = state.installedIds + (state.downloading?.modelId ?: ""),
+                            activeModelId = analyzers.selectedLlmModel.id
+                        )
+                        is TtsInstallState.Failed -> state.copy(
+                            downloading = null,
+                            downloadError = readableError(install.cause)
+                        )
+                        is TtsInstallState.Extracting -> state
+                        null -> state
+                    }
+                }
+            }
         }
     }
 
@@ -69,14 +159,47 @@ class ModelBrowserModel @Inject constructor(
         _state.update { it.copy(query = query) }
     }
 
+    /** Toggle one hardware tag and re-run the search under it. */
+    fun toggleTag(tag: Accelerator) {
+        _state.update { state ->
+            state.copy(
+                tags = if (tag in state.tags) state.tags - tag else state.tags + tag
+            )
+        }
+        search()
+    }
+
+    /**
+     * Runs the current query, or browses the most-downloaded models when there
+     * is no query.
+     *
+     * An empty field used to mean an empty page, which made the browser useless
+     * until you already knew what you were looking for — the least likely thing
+     * to be true of someone opening a model browser.
+     */
+    /** Toggle one job filter and re-run the search under it. */
+    fun toggleKind(kind: ModelKind) {
+        _state.update { state ->
+            state.copy(
+                kinds = if (kind in state.kinds) state.kinds - kind else state.kinds + kind
+            )
+        }
+        search()
+    }
+
     fun search() {
         val query = _state.value.query.trim()
-        if (query.isBlank()) return
 
         searchJob?.cancel()
-        _state.update { it.copy(searching = true, error = null, openRepo = null) }
+        _state.update {
+            it.copy(searching = true, error = null, openRepo = null, files = emptyList())
+        }
         searchJob = viewModelScope.launch(Dispatchers.Default) {
-            catalog.search(query)
+            catalog.search(
+                query,
+                formats = _state.value.tags.formats(),
+                kinds = _state.value.kinds
+            )
                 .onSuccess { repos ->
                     _state.update {
                         it.copy(repos = repos, searching = false, searched = true, error = null)
@@ -95,9 +218,11 @@ class ModelBrowserModel @Inject constructor(
     }
 
     fun openRepo(repo: HuggingFaceRepo) {
-        _state.update { it.copy(openRepo = repo, files = emptyList(), loadingFiles = true) }
+        _state.update {
+            it.copy(openRepo = repo, files = emptyList(), loadingFiles = true, error = null)
+        }
         viewModelScope.launch(Dispatchers.Default) {
-            catalog.ggufFiles(repo.id)
+            catalog.ggufFiles(repo.id, formats = _state.value.tags.formats())
                 .onSuccess { files ->
                     _state.update { it.copy(files = files, loadingFiles = false) }
                 }
@@ -112,30 +237,106 @@ class ModelBrowserModel @Inject constructor(
         }
     }
 
-    fun closeRepo() = _state.update { it.copy(openRepo = null, files = emptyList()) }
+    fun closeRepo() = _state.update { it.copy(openRepo = null, files = emptyList(), error = null) }
 
-    /** Adds the model to the picker and hands back the descriptor to download. */
-    fun add(file: HuggingFaceFile, onAdded: (LlmModel) -> Unit) {
-        val model = LlmModel(
-            // Repo plus filename, so two quantisations of the same repo are
-            // distinct entries rather than overwriting each other.
-            id = "hf:${file.repoId}:${file.fileName}",
-            displayName = "${file.repoId.substringAfterLast('/')} · ${file.fileName.removeSuffix(".gguf")}",
-            // Flattened, because the models directory is flat and a repo id
-            // contains a slash.
-            fileName = "${file.repoId.replace('/', '_')}_${file.fileName}",
-            url = file.downloadUrl,
-            bytes = file.bytes,
-            description = "From ${file.repoId} on Hugging Face",
-            userAdded = true
-        )
-        viewModelScope.launch(Dispatchers.Default) {
-            store.add(model)
-            onAdded(model)
+    /**
+     * Adds [file] to the picker and starts its download. A model that is already
+     * added but not yet installed is simply downloaded again; one that is on
+     * disk is ignored. Only one download runs at a time.
+     */
+    fun addOrDownload(file: HuggingFaceFile, onDownload: (LlmModel) -> Unit) {
+        if (_state.value.downloading != null) return
+        val modelId = "hf:${file.repoId}:${file.fileName}"
+        if (_state.value.installedIds.contains(modelId)) return
+
+        val existing = _state.value.added.firstOrNull { it.id == modelId }
+        _state.update {
+            it.copy(downloading = DownloadingFile(modelId, 0f), downloadError = null)
+        }
+
+        if (existing != null) {
+            onDownload(existing)
+        } else {
+            val model = toLlmModel(file)
+            viewModelScope.launch(Dispatchers.Default) {
+                // A DataStore write failure must not take the app down with it —
+                // surface it as the same readable error as a failed download.
+                runCatching { store.add(model) }
+                    .onSuccess { onDownload(model) }
+                    .onFailure { failure ->
+                        _state.update {
+                            it.copy(downloading = null, downloadError = readableError(failure))
+                        }
+                    }
+            }
         }
     }
 
+    /** Stops the running download and hides its progress. */
+    fun cancelDownload() = _state.update { it.copy(downloading = null) }
+
     fun remove(model: LlmModel) = viewModelScope.launch(Dispatchers.Default) {
         store.remove(model.id)
+    }
+
+    private fun toLlmModel(file: HuggingFaceFile): LlmModel = LlmModel(
+        // Repo plus filename, so two quantisations of the same repo are
+        // distinct entries rather than overwriting each other.
+        id = "hf:${file.repoId}:${file.fileName}",
+        displayName = "${file.repoId.substringAfterLast('/')} · ${file.fileName.removeSuffix(".gguf")}",
+        // Flattened, because the models directory is flat and a repo id
+        // contains a slash.
+        fileName = "${file.repoId.replace('/', '_')}_${file.fileName}",
+        url = file.downloadUrl,
+        bytes = file.bytes,
+        description = "From ${file.repoId} on Hugging Face",
+        userAdded = true,
+        kind = kindOf(file.repoId, file.fileName)
+    )
+
+    /**
+     * Guess what a model is for from its name.
+     *
+     * Embedders come from a handful of well-known families, and getting this
+     * wrong is recoverable — the model just appears in the other list — so a
+     * name check beats downloading the file to read its metadata.
+     */
+    private fun kindOf(repoId: String, fileName: String): ModelKind {
+        val haystack = "$repoId $fileName".lowercase()
+        return if (EMBEDDING_HINTS.any { it in haystack }) ModelKind.EMBEDDING
+        else ModelKind.GENERATION
+    }
+
+    /** An IOException already carries a readable cause; anything else gets a fallback. */
+    private fun readableError(cause: Throwable): String = when (cause) {
+        is IOException -> cause.message ?: "Download failed"
+        is kotlinx.coroutines.CancellationException -> "Download cancelled"
+        else -> cause.message ?: "Download failed"
+    }
+}
+
+/** Name fragments that mark a repository as an embedding model. */
+private val EMBEDDING_HINTS = listOf(
+    "embed", "bge", "gte-", "e5-", "minilm", "sentence-transformers",
+    "nomic-embed", "mxbai", "jina-embed", "stella"
+)
+
+/**
+ * The formats that can run on the selected hardware.
+ *
+ * Both accelerator tags resolve to TFLite, and that is not a bug: a TFLite graph
+ * is the only thing here that can be handed to NNAPI or to a GPU delegate at
+ * all. GGUF goes through llama.cpp, which has no NPU backend and no GPU backend
+ * this class of phone can reach. Selecting both narrows nothing, which is the
+ * honest outcome — the alternative is a filter that pretends to distinguish two
+ * things the runtime does not.
+ */
+private fun Set<Accelerator>.formats(): Set<ModelFormat> = when {
+    isEmpty() -> ModelFormat.entries.toSet()
+    else -> mapTo(mutableSetOf()) { tag ->
+        when (tag) {
+            Accelerator.CPU -> ModelFormat.GGUF
+            Accelerator.NPU, Accelerator.GPU -> ModelFormat.TFLITE
+        }
     }
 }

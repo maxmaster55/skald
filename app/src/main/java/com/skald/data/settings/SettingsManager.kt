@@ -241,6 +241,10 @@ class SettingsManager @Inject constructor(
     val highlightedReadingThickness = setting<Int, Int>(
         key = intPreferencesKey("highlighted_reading_thickness"), default = 2
     )
+    val highlightedReadingAlpha = setting<Float, Double>(
+        key = doublePreferencesKey("highlighted_reading_alpha"), default = 0.18f,
+        serialize = { it.toDouble() }, deserialize = { it.toFloat() }
+    )
     val chapterTitleAlignment = setting<ReaderTextAlignment, String>(
         key = stringPreferencesKey("chapter_title_alignment"),
         default = ReaderTextAlignment.JUSTIFY,

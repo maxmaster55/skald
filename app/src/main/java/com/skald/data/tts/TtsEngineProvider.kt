@@ -10,6 +10,7 @@ package com.skald.data.tts
 import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
+import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,7 +25,9 @@ import javax.inject.Singleton
 @Singleton
 class TtsEngineProvider @Inject constructor(
     private val engines: Map<TtsEngineId, @JvmSuppressWildcards TtsEngine>,
-    private val installer: TtsModelInstaller
+    private val installer: TtsModelInstaller,
+    private val preferences: TtsPreferences,
+    private val reports: com.skald.data.compute.ComputeReports
 ) {
 
     /** Every engine Skald ships, for the settings picker. */
@@ -46,6 +49,9 @@ class TtsEngineProvider @Inject constructor(
      */
     suspend fun loaded(id: TtsEngineId): Result<TtsEngine> {
         val engine = engine(id)
+        // The execution provider is fixed when the ONNX session is created, so
+        // it has to be set before load rather than after.
+        (engine as? SherpaTtsEngine)?.provider = resolveProvider(engine)
         if (engine.model.isBuiltIn) {
             // No files to point at; the engine sources everything from the OS.
             return engine.load(installer.modelDir(engine.model)).map { engine }
@@ -54,6 +60,143 @@ class TtsEngineProvider @Inject constructor(
             return Result.failure(TtsModelNotInstalled(engine.model))
         }
         return engine.load(installer.modelDir(engine.model)).map { engine }
+    }
+
+    /**
+     * Times every installed voice, not only the one currently selected.
+     *
+     * A hardware test that only measured the active voice left every other
+     * installed model on "Not tested" no matter how many times it was run —
+     * indistinguishable from a feature that does not work. Auto-selection
+     * (see [com.skald.ui.settings.ai.AiSettingsModel.applyModelPriority]) also
+     * needs a number for every candidate, not just the incumbent, or "Speed"
+     * can never recommend switching away from whatever is already chosen.
+     */
+    suspend fun probeAllInstalled() {
+        TtsEngineId.entries.filter { isInstalled(it) }.forEach { id ->
+            runCatching { probeSpeech(id) }
+        }
+    }
+
+    /**
+     * Times one sentence on the CPU and again on XNNPACK, and reports which won.
+     *
+     * Speech is the job with the best claim on an accelerator and the only one
+     * that had never been measured. A sentence encoder is mostly the ops vendor
+     * drivers are worst at, but a vocoder is convolutions, which is what they are
+     * built for — so "the accelerator is useless here" was never a safe thing to
+     * conclude from the embedding results alone.
+     *
+     * XNNPACK is another CPU-family execution provider — deferred kernels on the
+     * same cores, not new hardware — so it reports under [com.skald.data.compute.Backend.CPU],
+     * with its own number carried on the CPU trial's note rather than as a new
+     * backend. NNAPI is not raced at all: the bundled native runtime has the
+     * NNAPI attach path compiled out and would fall back to CPU for every model,
+     * so a "NNAPI" timing here could only ever be CPU in disguise. It is reported
+     * unavailable instead of publishing that fake number.
+     *
+     * The execution provider is fixed when the ONNX session is created, so each
+     * side needs its own load. That is why this runs only when the user asks for
+     * it and not at startup, and why the engine is put back on the user's own
+     * setting before returning: a hardware test that quietly changes the voice
+     * pipeline is not a test.
+     */
+    private suspend fun probeSpeech(id: TtsEngineId) {
+        val engine = engine(id) as? SherpaTtsEngine ?: return
+        if (!isInstalled(id)) return
+        val chosen = runCatching { preferences.ttsProvider.first() }
+            .getOrDefault(SherpaTtsEngine.PROVIDER_CPU)
+        val timings = mutableMapOf<com.skald.data.compute.Backend, Result<Double>>()
+        val notes = mutableMapOf<com.skald.data.compute.Backend, String>()
+
+        try {
+            timings[com.skald.data.compute.Backend.CPU] =
+                timeProvider(engine, SherpaTtsEngine.PROVIDER_CPU)
+
+            val xnnpack = timeProvider(engine, SherpaTtsEngine.PROVIDER_XNNPACK)
+            notes[com.skald.data.compute.Backend.CPU] = xnnpack.fold(
+                onSuccess = { "xnnpack probe: %.1fms".format(it) },
+                onFailure = { error ->
+                    "xnnpack probe failed: ${error.message.orEmpty()}"
+                        .replace(Regex("\\s+"), " ").trim().take(160)
+                }
+            )
+        } finally {
+            runCatching {
+                engine.release()
+                engine.provider = chosen
+            }
+        }
+
+        reports.publish(
+            com.skald.data.compute.ComputeReports.from(
+                job = com.skald.data.compute.ComputeJob.SPEECH,
+                engineId = engine.model.displayName,
+                runtime = "ONNX Runtime",
+                timings = timings,
+                unavailable = mapOf(
+                    com.skald.data.compute.Backend.GPU to
+                        "sherpa-onnx ships no GPU execution provider for Android",
+                    com.skald.data.compute.Backend.NNAPI to
+                        "This sherpa-onnx build has the NNAPI attach path compiled " +
+                            "out — measured NNAPI numbers were always CPU"
+                ),
+                notes = notes
+            )
+        )
+    }
+
+    /** One warm-up plus one timed sentence for [provider], each on its own session. */
+    private suspend fun timeProvider(
+        engine: SherpaTtsEngine,
+        provider: String
+    ): Result<Double> = runCatching {
+        engine.release()
+        engine.provider = provider
+        engine.load(installer.modelDir(engine.model)).getOrThrow()
+        // Discarded: the first utterance after a load pays for lazy graph
+        // initialisation, which is not what playback costs.
+        synthesizeOnce(engine)
+        synthesizeOnce(engine)
+    }
+
+    /** Milliseconds of wall clock spent synthesising one fixed sentence. */
+    private suspend fun synthesizeOnce(engine: SherpaTtsEngine): Double {
+        val startedAt = System.nanoTime()
+        engine.synthesize(
+            com.skald.domain.tts.TtsRequest(text = PROBE_SENTENCE, voiceId = 0)
+        ) { true }.getOrThrow()
+        return (System.nanoTime() - startedAt) / 1e6
+    }
+
+    /**
+     * Turns the stored provider preference into a real one.
+     *
+     * [TtsPreferences.PROVIDER_AUTO] is not itself a valid ONNX Runtime
+     * provider — it means "whatever the last hardware test measured faster for
+     * this voice". Reads the SPEECH report [probeSpeech] already publishes
+     * rather than running a fresh race on every load, which would turn opening
+     * the player into another benchmark.
+     */
+    private suspend fun resolveProvider(engine: TtsEngine): String {
+        val stored = runCatching { preferences.ttsProvider.first() }
+            .getOrDefault(SherpaTtsEngine.PROVIDER_CPU)
+        if (stored != TtsPreferences.PROVIDER_AUTO) return stored
+        val report = reports.reports.value[engine.model.displayName]
+        return if (report?.chosen == com.skald.data.compute.Backend.NNAPI) {
+            SherpaTtsEngine.PROVIDER_NNAPI
+        } else {
+            // No report, or CPU won it: CPU is always correct to fall back to,
+            // since every engine here already outruns real-time playback on it.
+            SherpaTtsEngine.PROVIDER_CPU
+        }
+    }
+
+    private companion object {
+        /** One ordinary sentence of narration — the work this engine actually does. */
+        const val PROBE_SENTENCE =
+            "The lamplighter walked the length of the street, and every window " +
+                "he passed held a face he had known for thirty years."
     }
 }
 

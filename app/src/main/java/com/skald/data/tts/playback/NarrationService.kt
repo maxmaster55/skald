@@ -127,6 +127,10 @@ class NarrationService : Service() {
             ACTION_PREVIOUS -> session.previousChapter()
             ACTION_STOP -> stopPlayback()
             ACTION_SLEEP -> startSleepTimer(intent.getIntExtra(EXTRA_SLEEP_MINUTES, 0))
+            // A START_STICKY restart can arrive with a null intent (the process
+            // was killed while the book was playing); media button events cannot
+            // ride along on a null intent, and handling one would crash.
+            null -> Unit
             else -> MediaButtonReceiver.handleIntent(mediaSession, intent)
         }
         return START_STICKY

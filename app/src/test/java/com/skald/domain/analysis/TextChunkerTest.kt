@@ -73,4 +73,20 @@ class TextChunkerTest {
     fun `empty input produces no chunks`() {
         assertTrue(TextChunker.chunk(emptyList()).isEmpty())
     }
+
+    @Test
+    fun `overlap carries the closing paragraph into the next chunk`() {
+        // Short paragraphs so the chunk's last paragraph (150 < target/2) is
+        // small enough to carry into the next chunk: the boundary paragraph
+        // must be retrievable from either side of the split.
+        val input = paragraphs("A".repeat(150), "B".repeat(150), "C".repeat(150), "D".repeat(150))
+
+        val chunks = TextChunker.chunk(input, targetChars = 400, maxChars = 900)
+
+        assertTrue(chunks.size > 1)
+        // Chunk 1 ends on "C"; chunk 2 opens with the same "C".
+        val boundary = "C".repeat(50)
+        assertTrue(chunks[0].text.endsWith(boundary))
+        assertTrue(chunks[1].text.startsWith(boundary))
+    }
 }

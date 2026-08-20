@@ -40,31 +40,24 @@ class RelationshipExtractionStage : AnalysisStageRunner<AnalysisContext> {
         val entityDao = context.database.novelEntityDao
         entityDao.deleteRelationships(context.bookId)
 
-        val mentions = entityDao.getEntities(context.bookId)
-            .flatMap { entity -> entityDao.getMentions(context.bookId, entity.id) }
-        if (mentions.isEmpty()) {
-            report(StageProgress(0, 0))
-            return
-        }
-
-        val byChunk = mentions.groupBy { it.chunkId }
-        report(StageProgress(0, byChunk.size))
-
-        // Pair key is ordered low-id-first so (A,B) and (B,A) are one edge.
+        val chunks = context.database.chunkDao.getChunks(context.bookId)
         val weights = HashMap<Pair<Long, Long>, Int>()
         val evidence = HashMap<Pair<Long, Long>, Long>()
 
-        byChunk.entries.forEachIndexed { index, (chunkId, inChunk) ->
+        report(StageProgress(0, chunks.size))
+
+        for ((i, chunk) in chunks.withIndex()) {
             coroutineContext.ensureActive()
-            val ids = inChunk.map { it.entityId }.distinct().sorted()
-            for (i in ids.indices) {
-                for (j in i + 1 until ids.size) {
-                    val key = ids[i] to ids[j]
+            val mentions = context.database.novelEntityDao.getMentionsForChunks(context.bookId, listOf(chunk.id))
+            val entityIds = mentions.map { it.entityId }.distinct().sorted()
+            for (j in entityIds.indices) {
+                for (k in j + 1 until entityIds.size) {
+                    val key = entityIds[j] to entityIds[k]
                     weights[key] = (weights[key] ?: 0) + 1
-                    evidence.putIfAbsent(key, chunkId)
+                    evidence.putIfAbsent(key, chunk.id)
                 }
             }
-            if (index % 50 == 0) report(StageProgress(index, byChunk.size))
+            if (i % 50 == 0) report(StageProgress(i, chunks.size))
         }
 
         entityDao.insertRelationships(
@@ -82,6 +75,6 @@ class RelationshipExtractionStage : AnalysisStageRunner<AnalysisContext> {
                 }
         )
 
-        report(StageProgress(byChunk.size, byChunk.size))
+        report(StageProgress(weights.size, weights.size))
     }
 }

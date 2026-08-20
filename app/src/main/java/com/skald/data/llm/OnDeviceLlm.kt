@@ -11,9 +11,12 @@ import android.app.Application
 import com.skald.core.log.logE
 import com.skald.data.tts.CharacterAnalyzerProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,16 +35,27 @@ import javax.inject.Singleton
 @Singleton
 class OnDeviceLlm @Inject constructor(
     private val application: Application,
-    private val analyzers: CharacterAnalyzerProvider
+    private val analyzers: CharacterAnalyzerProvider,
+    private val preferences: com.skald.data.tts.TtsPreferences
 ) {
 
     private val mutex = Mutex()
 
+    /**
+     * The GPU path, for models that are LiteRT-LM bundles rather than GGUF.
+     * Built once because it only holds a cache directory; the heavy engine
+     * inside it is created and freed per question.
+     */
+    private val liteRtLm by lazy { LiteRtLmEngine(application.cacheDir.resolve("litertlm")) }
+
     private var handle: Long = 0L
 
     /** False until the user has downloaded the model in AI settings. */
-    fun isAvailable(): Boolean =
-        LlamaJni.available && analyzers.isDeepScanModelInstalled()
+    fun isAvailable(): Boolean {
+        val file = analyzers.qaModelFile
+        if (!file.exists()) return false
+        return if (file.isLiteRtLmModel()) liteRtLm.supported else LlamaJni.available
+    }
 
     /**
      * Run [prompt] to completion, greedily: a question about the text of a novel
@@ -50,8 +64,35 @@ class OnDeviceLlm @Inject constructor(
      */
     suspend fun generate(prompt: String): Result<String> =
         mutex.withLock {
+            val modelFile = analyzers.qaModelFile
+            // Routed on the file, not on a setting: a .task bundle is not
+            // something llama.cpp can open at all, so this is a fact about the
+            // download rather than a preference to honour.
+            if (modelFile.isLiteRtLmModel()) {
+                val answer = liteRtLm.generate(modelFile, prompt)
+                if (answer.getOrNull()?.isNotBlank() == true) return@withLock answer
+
+                // LiteRT bundles are picky about the device in ways that cannot
+                // be predicted from the file — a wrong prefill shape refuses to
+                // run on GPU and CPU alike. When one does, answering from the
+                // GGUF model that is already on disk beats telling someone their
+                // question failed while a working model sits next to it.
+                val fallback = analyzers.modelFileFor(analyzers.selectedLlmModel)
+                if (!LlamaJni.available || !fallback.exists()) return@withLock answer
+                logE(TAG, "LiteRT-LM produced nothing; answering with ${fallback.name}")
+                return@withLock runCatching {
+                    val engine = ensureLoaded(fallback)
+                    withContext(Dispatchers.IO) {
+                        // chatPrompt left the text untemplated for LiteRT, which
+                        // applies its own; llama.cpp does not, and raw text makes
+                        // Qwen continue the passage instead of answering.
+                        LlamaJni.nativeGenerate(engine, prompt.asChatML(), MAX_QA_TOKENS)
+                            ?.toString(Charsets.UTF_8) ?: ""
+                    }
+                }.also { release() }
+            }
             runCatching {
-                val engine = ensureLoaded()
+                val engine = ensureLoaded(modelFile)
                 withContext(Dispatchers.IO) {
                     LlamaJni.nativeGenerate(engine, prompt, MAX_QA_TOKENS)
                         ?.toString(Charsets.UTF_8) ?: ""
@@ -75,13 +116,13 @@ class OnDeviceLlm @Inject constructor(
                 }
         }
 
-    private suspend fun ensureLoaded(): Long = withContext(Dispatchers.IO) {
+    private suspend fun ensureLoaded(modelFile: File): Long = withContext(Dispatchers.IO) {
         synchronized(this@OnDeviceLlm) {
             if (handle != 0L) return@withContext handle
             val created = LlamaJni.nativeInit(
-                modelPath = analyzers.modelFile.absolutePath,
+                modelPath = modelFile.absolutePath,
                 nCtx = N_CTX,
-                nGpuLayers = GPU_LAYERS,
+                nGpuLayers = gpuLayers(),
                 nThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
                 seed = 0
             )
@@ -89,6 +130,27 @@ class OnDeviceLlm @Inject constructor(
             handle = created
             created
         }
+    }
+
+    /** Layers to offload; zero is CPU-only, which is what the setting toggles. */
+    private fun gpuLayers(): Int {
+        val wanted = runCatching { runBlocking { preferences.gpuAcceleration.first() } }
+            .getOrDefault(true)
+        val accelerators = LlamaJni.workingAccelerators()
+        // Offloading to a device that registered but cannot allocate is what
+        // segfaults the process, so the probe is the authority here — the
+        // setting can only turn acceleration off, never force it on.
+        // ggml's OpenCL backend at ggml-opencl.cpp:24466 calls exit(1) for any
+        // GPU family that is neither Adreno nor Intel; the vendor kernels for
+        // Adreno/Qualcomm are opt-in and the Intel path uses sub-group attributes
+        // Mali's compiler rejects. Guard by checking the device name so nGpuLayers
+        // is never 99 on a family that would trigger process exit.
+        val hasSupportedDevice = accelerators.any { device ->
+            device.name.contains("Adreno", ignoreCase = true) ||
+                device.name.contains("Qualcomm", ignoreCase = true) ||
+                device.name.contains("Intel", ignoreCase = true)
+        }
+        return if (wanted && accelerators.isNotEmpty() && hasSupportedDevice) GPU_LAYERS else 0
     }
 
     /** Hands the model's native memory back. The next call reloads it. */
@@ -108,10 +170,19 @@ class OnDeviceLlm @Inject constructor(
      * following the instruction, which is the difference between an answer and
      * the novel being auto-completed at the user.
      */
-    fun chatPrompt(system: String, user: String): String =
-        "<|im_start|>system\n$system<|im_end|>\n" +
+    /** Wraps already-assembled plain text in Qwen's template. */
+    private fun String.asChatML(): String =
+        "<|im_start|>user\n$this<|im_end|>\n<|im_start|>assistant\n"
+
+    fun chatPrompt(system: String, user: String): String {
+        // LiteRT-LM applies the model's own chat template inside sendMessage.
+        // Handing it pre-wrapped ChatML would nest one template inside another,
+        // and the model answers the markup instead of the question.
+        if (analyzers.qaModelFile.isLiteRtLmModel()) return "$system\n\n$user"
+        return "<|im_start|>system\n$system<|im_end|>\n" +
             "<|im_start|>user\n$user<|im_end|>\n" +
             "<|im_start|>assistant\n"
+    }
 
     private companion object {
         const val TAG = "OnDeviceLlm"

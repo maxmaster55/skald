@@ -50,6 +50,7 @@ import com.skald.ui.common.components.common.SearchTextField
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.components.top_bar.TopAppBar
 import com.skald.ui.common.components.top_bar.TopAppBarData
+import com.skald.ui.navigator.LocalNavigator
 import com.skald.ui.navigator.NavigatorIconButton
 
 @OptIn(ExperimentalMaterial3Api::class)

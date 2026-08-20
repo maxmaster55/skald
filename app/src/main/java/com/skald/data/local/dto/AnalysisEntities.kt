@@ -248,3 +248,36 @@ data class HighlightEntity(
     val isQuote: Boolean,
     val createdAt: Long
 )
+
+/**
+ * One turn of a book's Ask-AI conversation.
+ *
+ * Chat is per-book — switching books starts a different conversation, the
+ * same way HighlightEntity rows never leak across books — so every row is
+ * looked up and cleared by [bookId], never globally.
+ *
+ * Deliberately no [SearchResult] sources here: they are what the RAG lookup
+ * found at the moment the question was answered, over an index that keeps
+ * changing as more of the book gets embedded — replaying them later would be
+ * citations for a search that no longer reflects the book's real index. The
+ * *answer* is worth keeping; the exact passages behind it are not.
+ */
+@Entity(
+    tableName = "ChatMessageEntity",
+    indices = [Index("bookId")]
+)
+data class ChatMessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val bookId: Int,
+    /** "user" or "assistant" — a plain string, not an enum, so Room needs no converter for it. */
+    val role: String,
+    val text: String,
+    /** Only meaningful for an assistant row: whether the model actually answered. */
+    val answered: Boolean,
+    val createdAt: Long
+) {
+    companion object {
+        const val ROLE_USER = "user"
+        const val ROLE_ASSISTANT = "assistant"
+    }
+}

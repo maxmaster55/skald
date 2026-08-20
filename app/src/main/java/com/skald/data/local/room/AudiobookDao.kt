@@ -23,11 +23,25 @@ interface AudiobookDao {
     @Query("SELECT * FROM AudiobookEntity WHERE bookId = :bookId")
     suspend fun getForBook(bookId: Int): AudiobookEntity?
 
+    @Query("SELECT * FROM AudiobookEntity WHERE id = :id")
+    suspend fun getForBookById(id: Long): AudiobookEntity?
+
     @Query("SELECT * FROM AudiobookEntity WHERE bookId = :bookId")
     fun observeForBook(bookId: Int): Flow<AudiobookEntity?>
 
     @Query("SELECT * FROM AudiobookEntity WHERE status = 'GENERATING' OR status = 'PAUSED'")
     suspend fun getUnfinished(): List<AudiobookEntity>
+
+    /**
+     * Rows a previous process left mid-render, for the startup resume.
+     *
+     * Distinct from [getUnfinished]: that one includes PAUSED, which is the user
+     * having explicitly stopped a run, and an explicit stop must never be undone
+     * by a background restart. Only a row still marked GENERATING is a genuine
+     * orphan of a killed process.
+     */
+    @Query("SELECT * FROM AudiobookEntity WHERE status = 'GENERATING'")
+    suspend fun getAbandoned(): List<AudiobookEntity>
 
     @Query("DELETE FROM AudiobookEntity WHERE bookId = :bookId")
     suspend fun deleteForBook(bookId: Int)
@@ -42,11 +56,11 @@ interface AudiobookDao {
     fun observeChapters(audiobookId: Long): Flow<List<AudiobookChapterEntity>>
 
     /** The resume point: the next chapter that is not already rendered. */
-    @Query(
-        "SELECT * FROM AudiobookChapterEntity WHERE audiobookId = :audiobookId " +
-            "AND status != 'COMPLETE' ORDER BY chapterIndex ASC LIMIT 1"
-    )
+    @Query("SELECT * FROM AudiobookChapterEntity WHERE audiobookId = :audiobookId AND status != 'COMPLETE' ORDER BY chapterIndex ASC LIMIT 1")
     suspend fun nextPendingChapter(audiobookId: Long): AudiobookChapterEntity?
+
+    @Query("SELECT * FROM AudiobookChapterEntity WHERE audiobookId = :audiobookId AND chapterIndex = :chapterIndex")
+    suspend fun getChapter(audiobookId: Long, chapterIndex: Int): AudiobookChapterEntity?
 
     @Query(
         "SELECT COUNT(*) FROM AudiobookChapterEntity " +

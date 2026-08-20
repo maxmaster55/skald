@@ -83,4 +83,17 @@ class NovelAnalysisModel @Inject constructor(
         if (bookId == -1) return
         analysisRepository.cancelAnalysis(bookId)
     }
+
+    /**
+     * Re-run just the online lookup for this book.
+     *
+     * The stage only fills gaps and only runs during a full analysis, so a book
+     * analysed before the feature existed — or that had no match at the time —
+     * has no way to pick up a cover or blurb later. This gives it one without
+     * re-reading the whole novel.
+     */
+    fun fetchDetails() {
+        if (bookId == -1) return
+        analysisRepository.refetchMetadata(bookId)
+    }
 }

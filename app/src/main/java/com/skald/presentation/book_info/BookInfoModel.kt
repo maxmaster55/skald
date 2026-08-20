@@ -41,7 +41,8 @@ class BookInfoModel @Inject constructor(
     private val getFileFromBookUseCase: GetFileFromBookUseCase,
     private val deleteBookUseCase: DeleteBookUseCase,
     private val canResetCoverImageUseCase: CanResetCoverImageUseCase,
-    private val resetCoverImageUseCase: ResetCoverImageUseCase
+    private val resetCoverImageUseCase: ResetCoverImageUseCase,
+    private val metadataSearch: com.skald.data.metadata.BookMetadataSearch
 ) : ViewModel() {
 
     private val mutex = Mutex()
@@ -70,6 +71,55 @@ class BookInfoModel @Inject constructor(
                         it.copy(
                             bottomSheet = BookInfoScreen.CHANGE_COVER_BOTTOM_SHEET
                         )
+                    }
+                }
+
+                is BookInfoEvent.OnSearchOnlineCovers -> {
+                    _state.update {
+                        it.copy(
+                            bottomSheet = BookInfoScreen.ONLINE_COVER_BOTTOM_SHEET,
+                            searchingCovers = true,
+                            coverSearchFailed = false,
+                            coverCandidates = emptyList()
+                        )
+                    }
+                    withContext(Dispatchers.IO) {
+                        val book = _state.value.book
+                        val found = metadataSearch
+                            .searchCovers(book.title, book.author.getAsString().orEmpty())
+                            .getOrDefault(emptyList())
+                        _state.update {
+                            it.copy(
+                                coverCandidates = found,
+                                searchingCovers = false,
+                                coverSearchFailed = found.isEmpty()
+                            )
+                        }
+                    }
+                }
+
+                is BookInfoEvent.OnPickOnlineCover -> {
+                    val url = event.candidate.coverUrl ?: return@launch
+                    _state.update { it.copy(searchingCovers = true) }
+                    withContext(Dispatchers.IO) {
+                        metadataSearch.fetchCover(url)
+                            .onSuccess { bitmap ->
+                                updateCoverImageUseCase(_state.value.book.id, bitmap)
+                                val updated = getBookUseCase(_state.value.book.id)?.coverImage
+                                _state.update {
+                                    it.copy(
+                                        book = it.book.copy(coverImage = updated),
+                                        bottomSheet = null,
+                                        searchingCovers = false,
+                                        canResetCover = canResetCoverImageUseCase(it.book.id)
+                                    )
+                                }
+                            }
+                            .onFailure {
+                                _state.update { state ->
+                                    state.copy(searchingCovers = false, coverSearchFailed = true)
+                                }
+                            }
                     }
                 }
 
@@ -161,6 +211,117 @@ class BookInfoModel @Inject constructor(
                     _state.update {
                         it.copy(
                             bottomSheet = null
+                        )
+                    }
+                }
+
+                // Book metadata search (manual, on-demand)
+                is BookInfoEvent.OnShowMetadataSearchBottomSheet -> {
+                    _state.update {
+                        it.copy(
+                            bottomSheet = BookInfoScreen.METADATA_SEARCH_BOTTOM_SHEET,
+                            metadataSearchQueryTitle = _state.value.book.title,
+                            metadataSearchQueryAuthor = _state.value.book.author.getAsString().orEmpty(),
+                            metadataCandidates = emptyList(),
+                            searchingMetadata = false,
+                            metadataSearchFailed = false
+                        )
+                    }
+                }
+
+                is BookInfoEvent.OnSearchMetadata -> {
+                    _state.update {
+                        it.copy(
+                            searchingMetadata = true,
+                            metadataSearchFailed = false,
+                            metadataCandidates = emptyList()
+                        )
+                    }
+                    withContext(Dispatchers.IO) {
+                        val found = metadataSearch
+                            .searchCovers(event.title, event.author)
+                            .getOrDefault(emptyList())
+                        _state.update {
+                            it.copy(
+                                metadataCandidates = found,
+                                searchingMetadata = false,
+                                metadataSearchFailed = found.isEmpty()
+                            )
+                        }
+                    }
+                }
+
+                is BookInfoEvent.OnApplyMetadataCandidate -> {
+                    val candidate = event.candidate
+                    _state.update { it.copy(searchingMetadata = true) }
+                    withContext(Dispatchers.IO) {
+                        // Fetch description if available from a source that provides one
+                        val description = when (candidate.source) {
+                            com.skald.data.metadata.MetadataSource.OPEN_LIBRARY ->
+                                metadataSearch.description(candidate.sourceId).getOrNull()
+                            com.skald.data.metadata.MetadataSource.RANOBEDB ->
+                                metadataSearch.ranobeDescription(candidate.sourceId).getOrNull()
+                            com.skald.data.metadata.MetadataSource.WEBNOVELDB ->
+                                metadataSearch.webNovelDBDescription(candidate.sourceId).getOrNull()
+                            else -> null
+                        }
+
+                        // Metadata first, cover second. The cover is saved by
+                        // reading the book fresh from the database, so it must be
+                        // the *last* write — updating the stale copy afterwards
+                        // would revert coverImage to the old value and the cover
+                        // would never appear, even after a refresh.
+                        val updatedBook = _state.value.book.copy(
+                            title = candidate.title,
+                            author = com.skald.core.ui.UIText.StringValue(candidate.author),
+                            description = description ?: _state.value.book.description
+                        )
+                        updateBookUseCase(updatedBook)
+
+                        // Fetch and apply cover (async, saves URI to DB)
+                        if (candidate.coverUrl != null) {
+                            metadataSearch.fetchCover(candidate.coverUrl!!)
+                                .onSuccess { bitmap ->
+                                    updateCoverImageUseCase(_state.value.book.id, bitmap)
+                                }
+                                .onFailure { }
+                        }
+
+                        // Re-read the book to get the cover URI that updateCoverImageUseCase saved
+                        val refreshed = getBookUseCase(_state.value.book.id)
+
+                        _state.update { state ->
+                            state.copy(
+                                book = refreshed ?: updatedBook,
+                                bottomSheet = null,
+                                searchingMetadata = false,
+                                metadataSearchFailed = false,
+                                metadataCandidates = emptyList(),
+                                canResetCover = canResetCoverImageUseCase(state.book.id)
+                            )
+                        }
+
+                        LibraryScreen.refreshListChannel.trySend(0)
+                        HistoryScreen.refreshListChannel.trySend(0)
+
+                        _effects.emit(BookInfoEffect.OnTitleChanged)
+                        _effects.emit(BookInfoEffect.OnAuthorChanged)
+                        _effects.emit(BookInfoEffect.OnDescriptionChanged)
+                        if (candidate.coverUrl != null) {
+                            _effects.emit(BookInfoEffect.OnChangedCover)
+                        }
+                    }
+                }
+
+                is BookInfoEvent.OnDismissMetadataSearchBottomSheet -> {
+                    _state.update {
+                        it.copy(
+                            bottomSheet = null,
+                            metadataSearchQueryTitle = "",
+                            metadataSearchQueryAuthor = "",
+                            metadataCandidates = emptyList(),
+                            searchingMetadata = false,
+                            metadataSearchFailed = false
                         )
                     }
                 }

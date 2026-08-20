@@ -42,8 +42,11 @@ class MatchaTtsEngine @Inject constructor() : SherpaTtsEngine() {
             dataDir = optionalDir(modelDir, "espeak-ng-data")
         ),
         numThreads = numThreads,
+        // Off deliberately: sherpa-onnx logs every tensor shape per utterance at
+        // this level, which on a book-length narration is thousands of lines a
+        // minute competing with the timing logs that answer real questions.
         debug = false,
-        provider = "cpu"
+        provider = provider
     )
 
     private companion object {

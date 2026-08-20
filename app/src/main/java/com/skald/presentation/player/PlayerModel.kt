@@ -33,8 +33,10 @@ class PlayerModel @Inject constructor(
     fun togglePlayPause() = controller.togglePlayPause()
     fun nextChapter() = controller.nextChapter()
     fun previousChapter() = controller.previousChapter()
+    fun seekToChapter(chapterIndex: Int) = controller.seekToChapter(chapterIndex)
     fun seekToMs(positionMs: Long) = controller.seekToMs(positionMs)
     fun setSpeed(speed: Float) = controller.setSpeed(speed)
+    fun setSleepTimer(minutes: Int) = controller.setSleepTimer(minutes)
     fun assignVoice(name: String, voiceId: Int) = controller.assignVoice(name, voiceId)
     fun stop() = controller.stop()
 }

@@ -17,10 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
-import com.skald.presentation.model_browser.ModelBrowserScreen
-import com.skald.ui.navigator.LocalNavigator
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +29,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skald.data.tts.TtsInstallState
 import com.skald.data.tts.service.TtsDownloadService
+import com.skald.presentation.model_browser.ModelBrowserScreen
+import com.skald.ui.navigator.LocalNavigator
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,8 +43,11 @@ fun AiSettingsContent(
     val model: AiSettingsModel = hiltViewModel()
     val state by model.state.collectAsStateWithLifecycle()
     val characterModelDownload by model.characterModelDownload.collectAsStateWithLifecycle()
+    val qaModelDownload by model.qaModelDownload.collectAsStateWithLifecycle()
     val searchModelDownload by model.searchModelDownload.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    var picker by remember { mutableStateOf<AiJob?>(null) }
 
     // A finished download changes what is on disk, which nothing observes.
     LaunchedEffect(characterModelDownload, searchModelDownload) {
@@ -59,10 +65,7 @@ fun AiSettingsContent(
             .windowInsetsPadding(WindowInsets.navigationBars),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            AiSettingsTopBar(
-                scrollBehavior = scrollBehavior,
-                navigateBack = navigateBack
-            )
+            AiSettingsTopBar(scrollBehavior = scrollBehavior, navigateBack = navigateBack)
         }
     ) { paddingValues ->
         AiSettingsLayout(
@@ -70,20 +73,39 @@ fun AiSettingsContent(
             paddingValues = paddingValues,
             state = state,
             characterModelDownload = characterModelDownload,
+            qaModelDownload = qaModelDownload,
             searchModelDownload = searchModelDownload,
+            onOpenPicker = { picker = it },
+            onDownloadCharacterModel = {
+                // Download whichever model that job currently points at.
+                state.characterModel?.model?.let { TtsDownloadService.downloadModel(context, it) }
+            },
+            onDownloadQaModel = {
+                state.qaModel?.model?.let { TtsDownloadService.downloadModel(context, it) }
+            },
+            computeReports = state.computeReports,
+            benchmarking = state.benchmarking,
+            onRunBenchmark = model::runBenchmark,
+            onOpenRanking = { navigator.push(com.skald.presentation.hardware_ranking.HardwareRankingScreen) },
+            onDownloadSearchModel = { TtsDownloadService.downloadSearchModel(context) },
             onDeepScanChange = model::setDeepScan,
-            onSelectModel = model::selectModel,
-            onDownloadModel = { id ->
-                TtsDownloadService.downloadDeepScanModel(context, id)
-            },
-            onDeleteModel = model::deleteModel,
-            onBrowseModels = { navigator.push(ModelBrowserScreen) },
-            onCharacterImagesChange = model::setCharacterImages,
             onOnlineMetadataChange = model::setOnlineMetadata,
-            onDownloadSearchModel = {
-                TtsDownloadService.downloadSearchModel(context)
-            },
-            onDeleteSearchModel = model::deleteSearchModel
+            onGpuChange = model::setGpuAcceleration,
+            onModelPriorityChange = model::setModelPriority,
+            onTtsProviderAutoChange = model::setTtsProviderAuto,
+            onBrowseModels = { navigator.push(ModelBrowserScreen) }
+        )
+    }
+
+    picker?.let { job ->
+        AiModelPickerSheet(
+            job = job,
+            state = state,
+            onSelectLlm = { model.selectModel(job, it) },
+            onSelectEmbedding = model::selectEmbeddingModel,
+            onDeleteLlm = model::deleteModel,
+            onDeleteEmbedding = model::deleteEmbeddingModel,
+            onDismiss = { picker = null }
         )
     }
 }

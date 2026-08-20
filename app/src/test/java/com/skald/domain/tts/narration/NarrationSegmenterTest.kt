@@ -124,10 +124,22 @@ class NarrationSegmenterTest {
 
     @Test
     fun actionBeatAttributesFollowingBareQuote() {
-        val utterances = segment("Marcus shook his head. \"Not yet.\"")
-        // "Marcus shook his head." is narration; the bare quote after it is his.
-        assertEquals(Speaker.Narrator, utterances[0].speaker)
-        assertEquals(Speaker.Character("Marcus"), utterances[1].speaker)
+        // The action beat only names a speaker once Marcus has been attributed
+        // explicitly somewhere. Without that corroboration the first word of
+        // every narration sentence is a candidate, which in first-person prose
+        // casts "See", "Turned" and "Swallowed" as characters.
+        val utterances = segment(
+            "\"We should go,\" said Marcus. Marcus shook his head. \"Not yet.\""
+        )
+        assertEquals(Speaker.Character("Marcus"), utterances[0].speaker)
+        assertEquals(Speaker.Narrator, utterances[1].speaker)
+        assertEquals(Speaker.Character("Marcus"), utterances[2].speaker)
+    }
+
+    @Test
+    fun `an uncorroborated action beat does not invent a character`() {
+        val utterances = segment("Swallowed hard against the fear. \"Not yet.\"")
+        assertTrue(utterances.none { it.speaker is Speaker.Character })
     }
 
     @Test

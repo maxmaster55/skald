@@ -42,8 +42,11 @@ class KokoroTtsEngine @Inject constructor() : SherpaTtsEngine() {
             dictDir = optionalDir(modelDir, "dict")
         ),
         numThreads = numThreads,
+        // Off deliberately: sherpa-onnx logs every tensor shape per utterance at
+        // this level, which on a book-length narration is thousands of lines a
+        // minute competing with the timing logs that answer real questions.
         debug = false,
-        provider = "cpu"
+        provider = provider
     )
 
     override fun ruleFsts(modelDir: File) = joinExisting(modelDir, RULE_FSTS)

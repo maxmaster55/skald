@@ -27,13 +27,29 @@ enum class NarrationStatus { IDLE, PREPARING, PLAYING, PAUSED, ENDED }
 data class NarrationState(
     val status: NarrationStatus = NarrationStatus.IDLE,
 
-    /** Index into the utterance list currently being spoken. */
+    /**
+     * Index into the utterance list whose audio is currently being synthesized.
+     * Synthesis runs ahead of the speaker, so this leads [audibleIndex].
+     */
     val index: Int = 0,
     val total: Int = 0,
     /** Who is speaking the current sentence, for highlighting and the cast UI. */
     val speaker: Speaker? = null,
     /** The sentence being spoken. Reader-facing only — never put in the shade. */
     val text: String = "",
+    /**
+     * Index of the utterance whose audio is actually audible right now, derived
+     * from the audio track's playback head rather than the synthesis position.
+     * -1 until audio has really started (the engine takes a moment to begin),
+     * which keeps the reader highlight glued to the voice instead of leading it.
+     */
+    val audibleIndex: Int = -1,
+    /**
+     * Index of the [com.skald.domain.model.reader.ReaderText] block the current
+     * utterance came from, so the reader can overlay the paragraph being read.
+     * -1 while nothing is playing.
+     */
+    val readingBlockIndex: Int = -1,
 
     /* ---- media metadata ---- */
 
@@ -43,6 +59,8 @@ data class NarrationState(
     val chapterTitle: String = "",
     val chapterIndex: Int = -1,
     val chapterCount: Int = 0,
+    /** All chapter titles, for a chapter picker in the full player. */
+    val chapterTitles: List<String> = emptyList(),
     val coverUri: Uri? = null,
 
     /**

@@ -113,6 +113,7 @@
     <string name="delete_cover">Delete cover image</string>
     <string name="delete_cover_desc">Delete current cover image of the book</string>
     <string name="author">Author</string>
+    <string name="title">Title</string>
 
     <!-- Tabs -->
     <string name="default_tab">Default</string>
@@ -548,6 +549,13 @@
     <string name="stop">Stop</string>
     <string name="tts_open_player">Open player</string>
 
+    <string name="tts_now_playing">Now playing</string>
+    <string name="tts_chapter_picker">Chapters</string>
+    <string name="highlighted_reading_alpha_option">Reading highlight opacity</string>
+
+    <string name="tts_compute">Compute</string>
+    <string name="tts_nnapi">Use the NPU (NNAPI)</string>
+    <string name="tts_nnapi_desc">Runs synthesis through the device\'s neural accelerator. Live narration is already faster than playback, so this mainly speeds up audiobook generation. Falls back to CPU if the driver refuses.</string>
     <string name="tts_change_voice">Change</string>
     <string name="tts_voice_default">Default voice</string>
     <string name="tts_voices_loading">Loading voices…</string>
@@ -569,8 +577,8 @@
     <string name="character_replace_image">Replace image</string>
     <string name="character_remove_image">Remove image</string>
     <string name="character_pick_image">Pick an image</string>
-    <string name="ai_character_images">Character images</string>
-    <string name="ai_character_images_desc">Look up a representative picture for main characters online. Off by default; only main and important characters are searched.</string>
+    <string name="character_mentions_where">Where does this character appear?</string>
+    <string name="character_mentions_showing_n_of_m">Showing %1$d of %2$d mentions</string>
 
     <!-- Model browser -->
     <string name="model_browser">Add model</string>
@@ -583,6 +591,8 @@
     <string name="model_backend">Compute</string>
     <string name="model_backend_gpu">Running on GPU (%1$s)</string>
     <string name="model_backend_cpu">Running on CPU</string>
+    <string name="model_backend_gpu_search_only">GPU available for search models. Generation models run on CPU — llama.cpp cannot use this GPU.</string>
+    <string name="model_backend_none">No GPU this device can use</string>
     <string name="model_backend_unavailable">Native runtime unavailable</string>
 
     <!-- AI settings -->
@@ -595,11 +605,51 @@
     <string name="ai_model_not_installed">Not installed</string>
     <string name="ai_delete_model">Delete</string>
     <string name="ai_download">Download</string>
+    <string name="book_fetch_details">Fetch cover and description</string>
+    <string name="ai_jobs">What the models do</string>
+    <string name="ai_job_characters">Reading characters</string>
+    <string name="ai_job_characters_desc">Works out who speaks each line of dialogue, and their gender.</string>
+    <string name="ai_job_questions">Answering questions</string>
+    <string name="ai_job_questions_desc">Answers questions about a novel from passages it retrieves.</string>
+    <string name="ai_job_search">Semantic search</string>
+    <string name="ai_job_search_desc">Finds passages by meaning rather than exact words.</string>
+    <string name="ai_model_none">No model selected</string>
+    <string name="ai_gpu">GPU acceleration</string>
+    <string name="ai_gpu_desc">Offload model layers to the GPU. Turn off if answers look wrong or playback stutters.</string>
+    <string name="ai_gpu_unavailable">No GPU backend on this device; running on CPU.</string>
+    <string name="ai_qa_model_title">Question answering</string>
+    <string name="ai_qa_model_desc">Which model answers questions about a novel. Can differ from the one used to scan characters.</string>
     <string name="ai_character_model_title">Character AI model</string>
     <string name="ai_character_model_desc">Reads dialogue in context to work out who is speaking and their gender. ~550 MB.</string>
     <string name="ai_search_model_title">Semantic search model</string>
     <string name="ai_search_model_desc">Matches passages by meaning rather than exact words. ~6 MB.</string>
     <string name="ai_deep_scan_requires">Requires the character AI model</string>
+
+    <!-- Hardware benchmark -->
+    <string name="ai_hardware">Hardware</string>
+    <string name="ai_hardware_untested">Not tested</string>
+    <string name="ai_hardware_run">Run hardware test</string>
+    <string name="ai_hardware_ranking">View ranking</string>
+    <string name="ai_hardware_running">Testing…</string>
+    <string name="ai_job_speech">Speech</string>
+    <string name="ai_hardware_desc">Each model is timed on every backend it can reach. Whatever is fastest here is what runs — measured on this phone, not assumed.</string>
+
+    <!-- Hardware ranking screen -->
+    <string name="ai_hardware_ranking_title">Hardware ranking</string>
+    <string name="ai_hardware_ranking_empty">No measurements yet. Run the hardware test to rank every model on this phone.</string>
+    <string name="ai_hardware_ranking_untested">Not yet tested</string>
+    <string name="ai_hardware_ranking_untested_hint">Installed, but never measured — they are not slower, just unranked.</string>
+    <string name="ai_hardware_ranking_backend_time">%1$s · %2$s ms</string>
+    <string name="ai_hardware_ranking_speedup">%1$sx faster</string>
+
+    <!-- Model auto-selection -->
+    <string name="ai_model_priority">Prefer</string>
+    <string name="ai_model_priority_desc">Speed picks whichever backend measured fastest last test. Quality picks the largest installed model. Manual leaves your own choice alone.</string>
+    <string name="ai_priority_manual">Manual</string>
+    <string name="ai_priority_speed">Speed</string>
+    <string name="ai_priority_quality">Quality</string>
+    <string name="ai_tts_auto_provider">Auto-pick speech backend</string>
+    <string name="ai_tts_auto_provider_desc">Use whichever ran faster in the last hardware test — CPU or NNAPI. Only affects execution speed, not voice quality.</string>
 
     <!-- Novel analysis -->
     <string name="analysis_notification_channel">Novel analysis</string>
@@ -627,6 +677,42 @@
     <string name="analysis_resume">Resume</string>
     <string name="analysis_complete">Analysis complete</string>
     <string name="analysis_not_started">Not analysed yet</string>
+
+    <!-- Audiobook generation -->
+    <string name="audiobook_title">Audiobook</string>
+    <string name="audiobook_generate">Generate audiobook</string>
+    <string name="audiobook_estimating">Measuring book…</string>
+    <string name="audiobook_estimate_title">Generate an audiobook?</string>
+    <string name="audiobook_estimate_body">This will create about %1$s of audio — roughly %2$s of listening. It plays offline and can be deleted to reclaim the space.</string>
+    <string name="audiobook_estimate_start">Start</string>
+    <string name="audiobook_generating_progress">Chapter %1$d of %2$d</string>
+    <string name="audiobook_generating_percent">%1$d%%</string>
+    <string name="audiobook_cancel_generation">Stop generation</string>
+    <string name="audiobook_paused">Paused at %1$d%%</string>
+    <string name="audiobook_resume">Resume</string>
+    <string name="audiobook_failed">Generation failed</string>
+    <string name="audiobook_retry">Retry</string>
+    <string name="audiobook_ready_summary">Ready · %1$d chapters · %2$s</string>
+    <string name="audiobook_play">Play</string>
+    <string name="audiobook_pause">Pause</string>
+    <string name="audiobook_playing">Audiobook</string>
+    <string name="audiobook_chapter_progress">Chapter %1$d of %2$d</string>
+    <string name="audiobook_delete">Delete audiobook</string>
+    <string name="audiobook_delete_title">Delete audiobook?</string>
+    <string name="audiobook_delete_body">This removes %1$s of audio. Your book and reading position are untouched.</string>
+    <string name="audiobook_delete_action">Delete</string>
+    <string name="audiobook_duration_hours">%1$d h %2$d min</string>
+    <string name="audiobook_duration_minutes">%1$d min</string>
+    <string name="audiobook_error_no_model">No voice model is installed. Download one in Voice settings first.</string>
+    <string name="audiobook_error_disk_full">Not enough storage space to finish this audiobook. Free some space and retry.</string>
+    <string name="audiobook_error_no_text">This book has no text to read aloud.</string>
+    <string name="audiobook_error_generic">Audiobook generation failed. Please try again.</string>
+    <string name="audiobook_notification_channel">Audiobook generation</string>
+    <string name="audiobook_notification_starting">Preparing audiobook…</string>
+    <string name="audiobook_notification_progress">Chapter %1$d of %2$d</string>
+    <string name="audiobook_notification_percent">%1$d%%</string>
+    <string name="audiobook_failed_title">Audiobook generation failed</string>
+    <string name="audiobook_generation_failed">Audiobook generation failed.</string>
 
     <!-- Chapters screen -->
     <string name="chapters_search_hint">Search chapters</string>
@@ -673,4 +759,66 @@
     <string name="ask_ai_title">Ask about this passage</string>
     <string name="ask_ai_hint">What would you like to know?</string>
     <string name="ask_ai_unavailable">The on-device AI model is not installed. Download it in Voice settings.</string>
+
+    <!-- Chat screen strings -->
+    <string name="chat_content_desc">Open AI chat</string>
+    <string name="chat_no_questions">No questions yet. Ask about the book to get started.</string>
+    <string name="chat_ask_ai_unavailable">The on-device AI model is not installed. Download it in AI settings.</string>
+    <string name="chat_choose_book">Choose book</string>
+    <string name="send_content_desc">Send</string>
+
+    <!-- Model browser (suggestions, download progress, states) -->
+    <string name="model_browser_suggested_title">Try one of these</string>
+    <string name="model_browser_suggested_hint">Models that work with Skald, verified on Hugging Face. Search to see everything.</string>
+    <string name="model_browser_recommended">Recommended</string>
+    <string name="model_browser_quant_size">%1$s · %2$s</string>
+    <string name="model_browser_download">Download</string>
+    <string name="model_browser_cancel">Cancel</string>
+    <string name="model_browser_download_percent">%1$d%%</string>
+    <string name="model_browser_installed">Installed</string>
+    <string name="model_browser_active">Active</string>
+    <string name="model_browser_download_failed">Download failed: %1$s</string>
+    <string name="suggestion_why_qwen_05">The fast model this app ships with — the same file, so it is guaranteed to work. Good speaker and gender accuracy.</string>
+    <string name="suggestion_why_qwen_15">The accurate model this app ships with. Better cast attribution, slower and twice the size.</string>
+    <string name="suggestion_why_smollm">A different model family (SmolLM2) that speaks the same chat format, slightly larger and a touch stronger than the 0.5B.</string>
+
+    <!-- AI settings redesign -->
+    <string name="ai_job_character_analysis">Character analysis</string>
+    <string name="ai_job_character_analysis_desc">Reads dialogue in context to work out who is speaking and their gender. Enables deep scan and character voices.</string>
+    <string name="ai_job_question_answering">Question answering</string>
+    <string name="ai_job_question_answering_desc">Which model answers questions about a novel. Can differ from the one used to scan characters.</string>
+    <string name="ai_job_semantic_search">Semantic search</string>
+    <string name="ai_job_semantic_search_desc">Matches passages by meaning rather than exact words. Powers \"Ask AI\" and semantic search in novels.</string>
+    <string name="ai_model_picker_title_character">Character analysis model</string>
+    <string name="ai_model_picker_title_qa">Question answering model</string>
+    <string name="ai_model_picker_title_search">Semantic search model</string>
+    <string name="ai_model_same_as_character">Same as character analysis</string>
+    <string name="ai_model_size_mb">%1$d MB</string>
+    <string name="ai_model_disk_mb">%1$d MB on disk</string>
+    <string name="ai_model_downloading">Downloading… %1$d / %2$d MB</string>
+    <string name="ai_model_download_failed">Download failed</string>
+    <string name="model_can_use_cpu">CPU</string>
+    <string name="model_can_use_npu">NPU</string>
+    <string name="model_can_use_gpu">GPU</string>
+    <string name="model_browser_filter_job">For</string>
+    <string name="model_browser_filter_hint">Runs on</string>
+    <string name="model_browser_most_downloaded">Most downloaded</string>
+    <string name="online_cover">Find cover online</string>
+    <string name="online_cover_desc">Search Open Library and AniList for artwork</string>
+    <string name="online_cover_title">Pick a cover</string>
+    <string name="online_cover_none">No covers found for this title.</string>
+
+    <!-- Book metadata search (manual, on-demand) -->
+    <string name="search_metadata_title">Search for cover &amp; info</string>
+    <string name="apply_replaces">Tapping a result replaces current title, author, cover &amp; description</string>
+    <string name="search_metadata">Search</string>
+    <string name="searching">Searching…</string>
+    <string name="has_description">Has blurb</string>
+    <string name="chat_empty">Ask anything about this book. Answers come from its own text.</string>
+    <string name="chat_hint">Ask a question</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_sources">Sources (%1$d)</string>
+    <string name="chat_no_model">No answer model installed. Passages will still be shown — download a model in AI settings for written answers.</string>
+    <string name="chat_pick_book">Choose a book</string>
+    <string name="chat_screen">Ask</string>
 </resources>

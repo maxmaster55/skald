@@ -31,7 +31,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -40,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -76,12 +79,17 @@ fun PlayerContent(
     onTogglePlayPause: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
+    onSeekToChapter: (Int) -> Unit,
     onSeek: (Long) -> Unit,
     onSpeedChange: (Float) -> Unit,
+    onSetSleepTimer: (Int) -> Unit,
     onAssignVoice: (String, Int) -> Unit,
     onStop: () -> Unit,
     onBack: () -> Unit
 ) {
+    var showChapters by remember { mutableStateOf(false) }
+    var showSleep by remember { mutableStateOf(false) }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -147,6 +155,11 @@ fun PlayerContent(
                 )
             }
 
+            if (state.text.isNotBlank()) {
+                Spacer(Modifier.height(20.dp))
+                NowReading(state)
+            }
+
             Spacer(Modifier.height(24.dp))
             Progress(state = state, onSeek = onSeek)
 
@@ -161,6 +174,13 @@ fun PlayerContent(
             Spacer(Modifier.height(24.dp))
             SpeedRow(state.speed, onSpeedChange)
 
+            Spacer(Modifier.height(16.dp))
+            ExtraActions(
+                chapterCount = state.chapterCount,
+                onOpenChapters = { showChapters = true },
+                onOpenSleep = { showSleep = true }
+            )
+
             if (cast.isNotEmpty()) {
                 Spacer(Modifier.height(24.dp))
                 CastRow(cast, onAssignVoice)
@@ -169,6 +189,180 @@ fun PlayerContent(
             Spacer(Modifier.height(32.dp))
         }
     }
+
+    if (showChapters) {
+        ChapterPickerDialog(
+            state = state,
+            onPick = { index ->
+                onSeekToChapter(index)
+                showChapters = false
+            },
+            onDismiss = { showChapters = false }
+        )
+    }
+
+    if (showSleep) {
+        SleepTimerDialog(
+            onPick = { minutes ->
+                onSetSleepTimer(minutes)
+                showSleep = false
+            },
+            onDismiss = { showSleep = false }
+        )
+    }
+}
+
+@Composable
+private fun NowReading(state: NarrationState) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            StyledText(
+                text = stringResource(R.string.tts_now_playing),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            )
+            Spacer(Modifier.height(6.dp))
+            StyledText(
+                text = state.text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 3
+            )
+            state.speaker?.let { speaker ->
+                Spacer(Modifier.height(6.dp))
+                StyledText(
+                    text = speakerLabel(speaker),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = MaterialTheme.colorScheme.primary
+                    ),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtraActions(
+    chapterCount: Int,
+    onOpenChapters: () -> Unit,
+    onOpenSleep: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        if (chapterCount > 0) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                IconButton(onClick = onOpenChapters) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                        contentDescription = stringResource(R.string.tts_chapter_picker)
+                    )
+                }
+                StyledText(
+                    text = stringResource(R.string.tts_chapter_picker),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            IconButton(onClick = onOpenSleep) {
+                Icon(
+                    imageVector = Icons.Outlined.Bedtime,
+                    contentDescription = stringResource(R.string.tts_sleep_timer)
+                )
+            }
+            StyledText(
+                text = stringResource(R.string.tts_sleep_timer),
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChapterPickerDialog(
+    state: NarrationState,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                StyledText(stringResource(id = android.R.string.cancel))
+            }
+        },
+        title = { StyledText(stringResource(id = R.string.tts_chapter_picker)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                state.chapterTitles.forEachIndexed { index, title ->
+                    TextButton(
+                        onClick = { onPick(index) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        StyledText(
+                            text = title,
+                            modifier = Modifier
+                                .weight(1f)
+                                .basicMarquee(),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = if (index == state.chapterIndex)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun SleepTimerDialog(onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                StyledText(stringResource(id = android.R.string.cancel))
+            }
+        },
+        title = { StyledText(stringResource(id = R.string.tts_sleep_timer)) },
+        text = {
+            Column {
+                listOf(0, 5, 15, 30, 45, 60).forEach { minutes ->
+                    TextButton(
+                        onClick = { onPick(minutes) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        StyledText(
+                            text = if (minutes == 0) stringResource(id = R.string.off)
+                            else "$minutes min",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun speakerLabel(speaker: com.skald.domain.tts.narration.Speaker): String = when (speaker) {
+    is com.skald.domain.tts.narration.Speaker.Narrator -> "Narrator"
+    is com.skald.domain.tts.narration.Speaker.UnknownSpeaker -> "Dialogue"
+    is com.skald.domain.tts.narration.Speaker.Character -> speaker.name
 }
 
 @Composable

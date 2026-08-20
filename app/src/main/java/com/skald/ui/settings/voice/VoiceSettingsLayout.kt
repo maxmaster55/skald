@@ -64,7 +64,8 @@ fun VoiceSettingsLayout(
     onOpenVoicePicker: () -> Unit,
     onSpeedChange: (Float) -> Unit,
     onSleepTimerChange: (Int) -> Unit,
-    onCharacterVoicesChange: (Boolean) -> Unit
+    onCharacterVoicesChange: (Boolean) -> Unit,
+    onProviderChange: (String) -> Unit
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -188,6 +189,35 @@ fun VoiceSettingsLayout(
         // The deep character scan and its model live in AI settings now: they
         // are model-management concerns shared with search and image discovery,
         // not narration ones, and they made this screen the odd home for them.
+
+        item {
+            SectionHeader(stringResource(id = R.string.tts_compute))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onProviderChange(if (state.ttsProvider == "nnapi") "cpu" else "nnapi")
+                    }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    StyledText(
+                        text = stringResource(id = R.string.tts_nnapi),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    StyledText(
+                        text = stringResource(id = R.string.tts_nnapi_desc),
+                        style = MaterialTheme.typography.bodySmall
+                            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = state.ttsProvider == "nnapi",
+                    onCheckedChange = { on -> onProviderChange(if (on) "nnapi" else "cpu") }
+                )
+            }
+        }
 
         item {
             SectionHeader(stringResource(id = R.string.tts_sleep_timer))

@@ -195,6 +195,12 @@ class NarrationSession @Inject constructor(
         seekToReaderIndex((target ?: return).readerIndex)
     }
 
+    /** Jump straight to the chapter at [chapterIndex] (from a chapter picker). */
+    fun seekToChapter(chapterIndex: Int) {
+        val mark = chapters.getOrNull(chapterIndex) ?: return
+        seekToReaderIndex(mark.readerIndex)
+    }
+
     private fun seekToReaderIndex(readerIndex: Int) {
         val target = utterances.indexOfFirst { it.blockIndex >= readerIndex }
         if (target >= 0) player?.seekTo(target)
@@ -207,9 +213,19 @@ class NarrationSession @Inject constructor(
 
     /** Attach book, chapter and artwork to a player-level state snapshot. */
     private fun NarrationState.withMetadata(): NarrationState {
-        val chapterIndex = utterances.getOrNull(index)?.blockIndex?.let { blockIndex ->
-            chapters.indexOfLast { it.readerIndex <= blockIndex }
-        } ?: -1
+        // The reader highlight follows what is actually audible, so it stays
+        // glued to the voice instead of racing ahead of the synthesis buffer.
+        val blockIndex = if (audibleIndex >= 0) {
+            utterances.getOrNull(audibleIndex)?.blockIndex ?: -1
+        } else -1
+
+        // Chapter navigation and the notification, by contrast, follow the
+        // synthesis position: they describe where the book is, not which frame
+        // the speaker is on, and staying on `index` keeps them populated even
+        // during the moment it takes the engine to render the first sentence.
+        val navIndex = index.coerceIn(0, utterances.lastIndex.coerceAtLeast(0))
+        val navBlock = utterances.getOrNull(navIndex)?.blockIndex ?: -1
+        val chapterIndex = chapters.indexOfLast { it.readerIndex <= navBlock }
 
         return copy(
             bookId = book.id,
@@ -218,7 +234,9 @@ class NarrationSession @Inject constructor(
             chapterTitle = chapters.getOrNull(chapterIndex)?.title.orEmpty(),
             chapterIndex = chapterIndex,
             chapterCount = chapters.size,
-            coverUri = book.coverImage
+            chapterTitles = chapters.map { it.title },
+            coverUri = book.coverImage,
+            readingBlockIndex = blockIndex
         )
     }
 

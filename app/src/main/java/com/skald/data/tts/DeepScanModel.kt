@@ -41,6 +41,24 @@ enum class DeepScanModel(
             "qwen2.5-1.5b-instruct-q4_k_m.gguf",
         bytes = 1_120_000_000,
         description = "Most accurate cast attribution; slower and larger."
+    ),
+
+    /**
+     * The same Qwen 0.5B, packaged for LiteRT-LM instead of llama.cpp, which is
+     * the only way generation reaches the GPU on a Mali device: llama.cpp's
+     * Vulkan backend requires 1.2 against a GPU reporting 1.1, and its OpenCL
+     * backend exits the process on any vendor outside its Adreno/Intel
+     * allowlist. Verified downloadable without a token, unlike the Gemma
+     * bundles in the same collection.
+     */
+    QWEN_0_5_GPU(
+        id = "qwen2.5-0.5b-litertlm-q8",
+        displayName = "Qwen 2.5 0.5B (GPU)",
+        fileName = "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        url = "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/" +
+            "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        bytes = 546_660_344,
+        description = "Runs on the GPU where the device allows it. 64-bit devices only."
     );
 
     companion object {

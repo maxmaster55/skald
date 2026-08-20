@@ -59,6 +59,7 @@ class CharacterModel @Inject constructor(
     private val database: BookDatabase,
     private val getBookUseCase: GetBookUseCase,
     private val imageSearch: CharacterImageSearch,
+    private val aniList: com.skald.data.metadata.AniListClient,
     private val narration: NarrationController
 ) : ViewModel() {
 
@@ -106,11 +107,44 @@ class CharacterModel @Inject constructor(
                 current.book.title,
                 current.book.author.getAsString().orEmpty()
             )
-            val ranked = imageSearch.search(query)
+            // AniList first. Wikipedia has articles about these novels but rarely
+            // a picture of a given character, whereas AniList catalogues the cast
+            // with a portrait each — which is the whole question being asked here.
+            val fromAniList = aniList.searchMedia(current.book.title).getOrNull()
+                ?.let { media -> aniList.characters(media.id).getOrNull() }
+                ?.filter { it.imageLarge != null || it.imageMedium != null }
+                ?.map { character ->
+                    ImageCandidate(
+                        title = character.fullName,
+                        imageUrl = character.imageLarge ?: character.imageMedium.orEmpty(),
+                        thumbnailUrl = character.imageMedium,
+                        sourceUrl = character.siteUrl,
+                        sourceName = ANILIST,
+                        width = 0,
+                        height = 0,
+                        rank = 0
+                    )
+                }
+                .orEmpty()
+                // The cast comes back whole, so the one being asked about has to
+                // be picked out of it by name — including the native name, since
+                // a translation may use either.
+                .sortedBy { candidate ->
+                    when {
+                        candidate.title.equals(current.name, ignoreCase = true) -> 0
+                        candidate.title.contains(current.name, ignoreCase = true) -> 1
+                        else -> 2
+                    }
+                }
+
+            val fromWiki = imageSearch.search(query)
                 .getOrNull()
                 ?.let { imageSearch.rank(it, current.name, current.book.title) }
                 .orEmpty()
-            _state.update { it.copy(candidates = ranked, searching = false) }
+
+            _state.update {
+                it.copy(candidates = fromAniList + fromWiki, searching = false)
+            }
         }
     }
 
@@ -147,5 +181,9 @@ class CharacterModel @Inject constructor(
             userSelected = true
         )
         init(_state.value.book.id, entityId)
+    }
+
+    private companion object {
+        const val ANILIST = "AniList"
     }
 }

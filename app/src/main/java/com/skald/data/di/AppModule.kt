@@ -19,6 +19,7 @@ import org.commonmark.node.HtmlBlock
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.ThematicBreak
 import org.commonmark.parser.Parser
+import com.skald.data.images.CharacterImageSearch
 import com.skald.data.local.room.BookDatabase
 import com.skald.data.local.room.DatabaseHelper
 import javax.inject.Singleton
@@ -44,6 +45,12 @@ object AppModule {
                 )
             )
             .build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideCharacterImageSearch(): CharacterImageSearch {
+        return CharacterImageSearch()
     }
 
     @Provides

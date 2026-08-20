@@ -87,7 +87,7 @@ fun LibraryFilterBottomSheet(
             when (page) {
                 0 -> {
                     LazyColumnWithScrollbar(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxHeight(),
                         contentPadding = PaddingValues(top = 18.dp)
                     ) {
                         LibrarySortOption(
@@ -115,7 +115,7 @@ fun LibraryFilterBottomSheet(
                 }
 
                 1 -> {
-                    LazyColumnWithScrollbar(modifier = Modifier.fillMaxSize()) {
+                    LazyColumnWithScrollbar(modifier = Modifier.fillMaxHeight()) {
                         LibraryDisplaySubcategory(
                             showTitle = false
                         )

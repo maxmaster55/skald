@@ -38,6 +38,8 @@ data class BookInfoScreen(val bookId: Int) : Screen, Parcelable {
 
         const val CHANGE_COVER_BOTTOM_SHEET = "change_cover_bottom_sheet"
         const val DETAILS_BOTTOM_SHEET = "details_bottom_sheet"
+        const val ONLINE_COVER_BOTTOM_SHEET = "online_cover_bottom_sheet"
+        const val METADATA_SEARCH_BOTTOM_SHEET = "metadata_search_bottom_sheet"
 
         val changePathChannel: Channel<Boolean> = Channel(Channel.CONFLATED)
     }
@@ -68,6 +70,8 @@ data class BookInfoScreen(val bookId: Int) : Screen, Parcelable {
             }
         }
 
+        val navigator = com.skald.ui.navigator.LocalNavigator.current
+
         BookInfoEffects(
             effects = screenModel.effects,
             book = state.value.book
@@ -85,6 +89,19 @@ data class BookInfoScreen(val bookId: Int) : Screen, Parcelable {
                 dialog = state.value.dialog,
                 listState = listState,
                 canResetCover = state.value.canResetCover,
+                openChat = {
+                    navigator.push(
+                        com.skald.presentation.chat.ChatScreen(
+                            bookId = state.value.book.id,
+                            bookTitle = state.value.book.title
+                        )
+                    )
+                },
+                coverCandidates = state.value.coverCandidates,
+                searchingCovers = state.value.searchingCovers,
+                coverSearchFailed = state.value.coverSearchFailed,
+                searchOnlineCovers = screenModel::onEvent,
+                pickOnlineCover = screenModel::onEvent,
                 showTitleDialog = screenModel::onEvent,
                 actionTitleDialog = screenModel::onEvent,
                 showAuthorDialog = screenModel::onEvent,
@@ -107,7 +124,17 @@ data class BookInfoScreen(val bookId: Int) : Screen, Parcelable {
                 actionDeleteDialog = screenModel::onEvent,
                 navigateToReader = screenModel::onEvent,
                 navigateToLibrarySettings = screenModel::onEvent,
-                navigateBack = screenModel::onEvent
+                navigateBack = screenModel::onEvent,
+                // Book metadata search (manual, on-demand)
+                metadataSearchQueryTitle = state.value.metadataSearchQueryTitle,
+                metadataSearchQueryAuthor = state.value.metadataSearchQueryAuthor,
+                metadataCandidates = state.value.metadataCandidates,
+                searchingMetadata = state.value.searchingMetadata,
+                metadataSearchFailed = state.value.metadataSearchFailed,
+                showMetadataSearchBottomSheet = screenModel::onEvent,
+                searchMetadata = screenModel::onEvent,
+                applyMetadataCandidate = screenModel::onEvent,
+                dismissMetadataSearchBottomSheet = screenModel::onEvent
             )
         }
     }

@@ -93,28 +93,44 @@ class TtsDownloadService : Service() {
                 ?: analyzers.modelFileFor(builtIn)
             val bytes = intent.getLongExtra(EXTRA_MODEL_BYTES, 0L)
                 .takeIf { it > 0L } ?: builtIn.bytes
+            // Which model this run is actually fetching, so a Characters
+            // download and a Questions download — often two different files —
+            // can be told apart downstream instead of both lighting up
+            // whichever job card merely happens to be watching this flow.
+            val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: builtIn.id
 
             startForegroundWith(deepScanNotification(displayName, indeterminate = true, percent = 0))
             job = scope.launch {
-                installer.installFile(
-                    url,
-                    target,
-                    bytes
-                ).collect { install ->
-                    _deepScanState.value = install
-                    when (install) {
-                        is TtsInstallState.Downloading -> notify(
-                            deepScanNotification(displayName, false, (install.fraction * 100).toInt())
-                        )
-                        is TtsInstallState.Installed -> finish()
-                        is TtsInstallState.Failed -> {
-                            // Surface the failure instead of vanishing silently.
-                            android.util.Log.e("SkaldDeepScan", "download failed", install.cause)
-                            notifyFailure(displayName)
-                            finish()
+                // Any exception that escapes a download coroutine crashes the whole
+                // process, so every install is collected inside a guard that turns
+                // an unexpected failure into the same visible Failed state.
+                try {
+                    installer.installFile(
+                        url,
+                        target,
+                        bytes
+                    ).collect { install ->
+                        _deepScanState.value = modelId to install
+                        when (install) {
+                            is TtsInstallState.Downloading -> notify(
+                                deepScanNotification(displayName, false, (install.fraction * 100).toInt())
+                            )
+                            is TtsInstallState.Installed -> finish()
+                            is TtsInstallState.Failed -> {
+                                // Surface the failure instead of vanishing silently.
+                                android.util.Log.e("SkaldDeepScan", "download failed", install.cause)
+                                notifyFailure(displayName)
+                                finish()
+                            }
+                            else -> Unit
                         }
-                        else -> Unit
                     }
+                } catch (throwable: Throwable) {
+                    if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                    android.util.Log.e("SkaldDeepScan", "download crashed", throwable)
+                    _deepScanState.value = modelId to TtsInstallState.Failed(throwable)
+                    notifyFailure(displayName)
+                    finish()
                 }
             }
             return START_STICKY
@@ -128,30 +144,42 @@ class TtsDownloadService : Service() {
                 modelNotification(getString(R.string.novel_search_semantic_model), true, 0)
             )
             job = scope.launch {
-                installer.installFile(
-                    com.skald.data.analysis.MediaPipeEmbeddingEngine.MODEL_URL,
+                try {
+installer.installFile(
+                    // The selected embedder, not a hardcoded one — the picker
+                    // offers more than a single model now.
+                    embeddings.selectedModel.url
+                        ?: com.skald.data.embeddings.LlamaEmbeddingEngine.MODEL_URL,
                     embeddings.modelFile,
-                    com.skald.data.analysis.MediaPipeEmbeddingEngine.MODEL_BYTES
+                    embeddings.selectedModel.bytes.takeIf { it > 0 }
+                        ?: com.skald.data.embeddings.LlamaEmbeddingEngine.MODEL_BYTES
                 ).collect { install ->
-                    _searchModelState.value = install
-                    when (install) {
-                        is TtsInstallState.Downloading -> notify(
-                            modelNotification(
-                                getString(R.string.novel_search_semantic_model),
-                                false,
-                                (install.fraction * 100).toInt()
+                        _searchModelState.value = install
+                        when (install) {
+                            is TtsInstallState.Downloading -> notify(
+                                modelNotification(
+                                    getString(R.string.novel_search_semantic_model),
+                                    false,
+                                    (install.fraction * 100).toInt()
+                                )
                             )
-                        )
 
-                        is TtsInstallState.Installed -> finish()
-                        is TtsInstallState.Failed -> {
-                            android.util.Log.e("SkaldSearchModel", "download failed", install.cause)
-                            notifyFailure(getString(R.string.novel_search_semantic_model))
-                            finish()
+                            is TtsInstallState.Installed -> finish()
+                            is TtsInstallState.Failed -> {
+                                android.util.Log.e("SkaldSearchModel", "download failed", install.cause)
+                                notifyFailure(getString(R.string.novel_search_semantic_model))
+                                finish()
+                            }
+
+                            else -> Unit
                         }
-
-                        else -> Unit
                     }
+                } catch (throwable: Throwable) {
+                    if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                    android.util.Log.e("SkaldSearchModel", "download crashed", throwable)
+                    _searchModelState.value = TtsInstallState.Failed(throwable)
+                    notifyFailure(getString(R.string.novel_search_semantic_model))
+                    finish()
                 }
             }
             return START_STICKY
@@ -243,7 +271,7 @@ class TtsDownloadService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setProgress(100, percent, indeterminate)
+            .setProgress(100, percent.coerceIn(0, 100), indeterminate)
             .addAction(0, getString(R.string.cancel), cancel)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
@@ -270,7 +298,7 @@ class TtsDownloadService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setProgress(100, percent, indeterminate)
+            .setProgress(100, percent.coerceIn(0, 100), indeterminate)
             .addAction(0, getString(R.string.cancel), cancel)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
@@ -324,9 +352,15 @@ class TtsDownloadService : Service() {
         /** Observed by settings to show progress inline. */
         val state = _state.asStateFlow()
 
-        private val _deepScanState = MutableStateFlow<TtsInstallState?>(null)
+        /**
+         * Which model is downloading and how far it has got — id first,
+         * because Characters and Questions can point at two different models
+         * and a settings card must never light up for a download it did not
+         * ask for.
+         */
+        private val _deepScanState = MutableStateFlow<Pair<String, TtsInstallState>?>(null)
 
-        /** Progress of the deep-scan model download, for the settings screen. */
+        /** Progress of a generation-model download, for the settings screen. */
         val deepScanState = _deepScanState.asStateFlow()
 
         private val _searchModelState = MutableStateFlow<TtsInstallState?>(null)

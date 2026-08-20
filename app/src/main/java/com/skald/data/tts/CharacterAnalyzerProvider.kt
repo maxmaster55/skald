@@ -9,7 +9,9 @@ package com.skald.data.tts
 
 import android.app.Application
 import com.skald.core.log.logD
+import com.skald.data.llm.IsolatedVulkanGenerator
 import com.skald.data.llm.LlamaJni
+import com.skald.data.llm.workingAccelerators
 import com.skald.domain.tts.narration.analysis.CharacterAnalyzer
 import com.skald.domain.tts.narration.analysis.HeuristicCharacterAnalyzer
 import com.skald.domain.tts.narration.analysis.LlamaCharacterAnalyzer
@@ -17,7 +19,7 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -31,8 +33,11 @@ import kotlinx.coroutines.runBlocking
 class CharacterAnalyzerProvider @Inject constructor(
     private val application: Application,
     private val preferences: TtsPreferences,
-    private val customModels: com.skald.data.models.CustomModelStore
+    private val customModels: com.skald.data.models.CustomModelStore,
+    private val reports: com.skald.data.compute.ComputeReports
 ) {
+
+    private val isolatedVulkan = IsolatedVulkanGenerator.get(application, preferences)
 
     /** The model the user picked, used to resolve paths and download targets. */
     @Volatile
@@ -64,7 +69,12 @@ class CharacterAnalyzerProvider @Inject constructor(
      * whatever the user added from the Hub.
      */
     fun availableModels(): List<com.skald.data.models.LlmModel> =
-        DeepScanModel.entries.map { it.toLlmModel() } + cachedCustomModels
+        DeepScanModel.entries.map { it.toLlmModel() } +
+            cachedCustomModels.filter { it.kind == com.skald.data.models.ModelKind.GENERATION }
+
+    /** Embedders added from the Hub, for the embedding picker. */
+    fun customEmbeddingModels(): List<com.skald.data.models.LlmModel> =
+        cachedCustomModels.filter { it.kind == com.skald.data.models.ModelKind.EMBEDDING }
 
     /** The selected model in uniform form, whether built-in or user-added. */
     val selectedLlmModel: com.skald.data.models.LlmModel
@@ -78,6 +88,30 @@ class CharacterAnalyzerProvider @Inject constructor(
         runBlocking { preferences.setDeepScanModelId(model.id) }
         logD(TAG, "deep scan model: ${model.id}")
     }
+
+    /**
+     * The model used for answering questions.
+     *
+     * Separate from the scan model because the two jobs pull in opposite
+     * directions: the scan runs over a whole book and wants the fastest thing
+     * that works, while a question is one prompt where waiting a few more
+     * seconds for a better answer is usually worth it. Falls back to the scan
+     * model so the common case needs no decision at all.
+     */
+    val qaModel: com.skald.data.models.LlmModel
+        get() = availableModels().firstOrNull { it.id == qaModelId }
+            ?: selectedLlmModel
+
+    val qaModelFile: File get() = modelFileFor(qaModel)
+
+    fun selectQaModel(model: com.skald.data.models.LlmModel?) {
+        qaModelId = model?.id.orEmpty()
+        runBlocking { preferences.setQaModelId(qaModelId) }
+    }
+
+    @Volatile
+    private var qaModelId: String =
+        runBlocking { runCatching { preferences.qaModelId.first() }.getOrDefault("") }
 
     fun removeCustomModel(model: com.skald.data.models.LlmModel) {
         modelFileFor(model).delete()
@@ -93,9 +127,26 @@ class CharacterAnalyzerProvider @Inject constructor(
      * every install check the settings screen makes while recomposing, and a
      * DataStore read there would be I/O in a hot loop.
      */
+    /**
+     * Kept in step with the store rather than read once at construction.
+     *
+     * It used to be a single runBlocking snapshot taken when Hilt built this
+     * singleton, and nothing refreshed it after a download — so a model added
+     * from the Hub simply never appeared in the picker until the app was
+     * restarted. Collecting the flow means the list is correct the moment the
+     * store changes.
+     */
     @Volatile
     private var cachedCustomModels: List<com.skald.data.models.LlmModel> =
         runBlocking { runCatching { customModels.models.first() }.getOrDefault(emptyList()) }
+
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+
+    init {
+        scope.launch { customModels.models.collect { cachedCustomModels = it } }
+    }
 
     fun refreshCustomModels() {
         cachedCustomModels =
@@ -116,6 +167,121 @@ class CharacterAnalyzerProvider @Inject constructor(
     }
 
     /**
+     * Layers to offload; zero is CPU-only. Shared by every llama.cpp path.
+     *
+     * The Vulkan branch requires [isolateAware] so that only the deep scan —
+     * which routes the whole llama.cpp lifecycle through the isolated :llamavk
+     * process — can ever ask for 99 layers on a Vulkan device. Callers without
+     * an isolate (embeddings, the hardware report) pass false and only ever get
+     * the pre-existing OpenCL Adreno/Intel path or zero.
+     */
+    fun gpuLayers(isolateAware: Boolean = false): Int {
+        val wanted = runCatching { runBlocking { preferences.gpuAcceleration.first() } }
+            .getOrDefault(true)
+        val accelerators = LlamaJni.workingAccelerators()
+        // Offloading to a device that registered but cannot allocate is what
+        // segfaults the process, so the probe is the authority here — the
+        // setting can only turn acceleration off, never force it on.
+        // ggml's OpenCL backend at ggml-opencl.cpp:24466 calls exit(1) for any
+        // GPU family that is neither Adreno nor Intel; the vendor kernels for
+        // Adreno/Qualcomm are opt-in and the Intel path uses sub-group attributes
+        // Mali's compiler rejects. Guard by checking the device name so nGpuLayers
+        // is never 99 on a family that would trigger process exit.
+        val hasSupportedDevice = accelerators.any { device ->
+            device.name.contains("Adreno", ignoreCase = true) ||
+                device.name.contains("Qualcomm", ignoreCase = true) ||
+                device.name.contains("Intel", ignoreCase = true)
+        }
+        val hasVulkan = LlamaJni.hasWorkingVulkan()
+        // Vulkan is now enabled for Vulkan 1.1 drivers (see ggml-vulkan.cpp).
+        // The Vulkan branch is only reachable by isolate-aware callers (deep scan).
+        // Non-isolate callers (embeddings) must never receive nGpuLayers=99 for Vulkan.
+        return if (wanted && hasVulkan && isolateAware && !isolatedVulkan.vulkanIsolateFailed()) {
+            // Probe in background; the isolate caches the result
+            scope.launch { isolatedVulkan.probeVulkan(modelFile.absolutePath) }
+            99
+        } else if (wanted && accelerators.isNotEmpty() && hasSupportedDevice) {
+            99
+        } else 0
+    }
+
+    /**
+     * Measures every installed generation model, not only whichever is
+     * currently assigned to Characters or Questions.
+     *
+     * The old version tested exactly the two selected models, so an installed
+     * third model — or the common case of the same model doing both jobs —
+     * either sat on "Not tested" forever or got measured twice for the same
+     * answer. One pass per distinct file fixes both: every card gets a number,
+     * and nothing is timed more than once. [applyModelPriority]'s "Speed" mode
+     * also depends on this — it can only ever recommend a model that has
+     * actually been measured, so an uninstalled-but-untested model is
+     * invisible to it by design, and an installed-but-untested one should not
+     * be.
+     */
+    suspend fun probeAllGenerationModels() {
+        availableModels()
+            .filter { isInstalled(it) }
+            .distinctBy { it.id }
+            .forEach { model -> runCatching { probeGeneration(model) } }
+    }
+
+    /**
+     * Measures one generation model and publishes what it found.
+     *
+     * The two runtimes need different treatment and get it. A LiteRT bundle can
+     * genuinely choose between GPU and CPU, so both are timed. GGUF cannot: on
+     * this class of phone llama.cpp registers no usable GPU at all, and timing
+     * the CPU against itself would be theatre. That case states *why* there is
+     * nothing to choose rather than flattening it to "CPU".
+     */
+    private suspend fun probeGeneration(model: com.skald.data.models.LlmModel) {
+        val file = modelFileFor(model)
+        if (!file.exists()) return
+
+        val isLiteRt = model.fileName.endsWith(".task", ignoreCase = true) ||
+            model.fileName.endsWith(".litertlm", ignoreCase = true)
+
+        // The job field is nominal here: a generation model is the same engine
+        // regardless of which job it is currently assigned to, and the settings
+        // screen looks reports up by model id, not by job.
+        val job = com.skald.data.compute.ComputeJob.CHARACTERS
+
+        val report = if (isLiteRt) {
+            val engine = com.skald.data.llm.LiteRtLmEngine(application.cacheDir)
+            com.skald.data.compute.ComputeReports.from(
+                job = job,
+                engineId = model.id,
+                runtime = "LiteRT-LM",
+                timings = engine.probe(file),
+                unavailable = mapOf(
+                    com.skald.data.compute.Backend.NNAPI to
+                        "LiteRT-LM reaches the GPU through OpenCL, not through NNAPI"
+                )
+            )
+        } else {
+            val offloaded = gpuLayers(isolateAware = false) > 0
+            com.skald.data.compute.ComputeReports.from(
+                job = job,
+                engineId = model.id,
+                runtime = "llama.cpp",
+                timings = emptyMap(),
+                unavailable = mapOf(
+                    com.skald.data.compute.Backend.CPU to
+                        "Running — llama.cpp offers no alternative to race it against",
+                    com.skald.data.compute.Backend.NNAPI to "llama.cpp has no NNAPI backend",
+                    com.skald.data.compute.Backend.GPU to if (offloaded) {
+                        "Offloading layers to ${LlamaJni.workingAccelerators().first().name}"
+                    } else {
+                        "No usable GPU — Vulkan 1.1+ or OpenCL (Adreno/Intel only)"
+                    }
+                )
+            )
+        }
+        reports.publish(report)
+    }
+
+    /**
      * The model-backed analyzer, or null if its model is not installed or this
      * device cannot run the native library. The caller falls back to [heuristic]
      * in that case.
@@ -123,8 +289,23 @@ class CharacterAnalyzerProvider @Inject constructor(
     fun deepScanAnalyzer(): CharacterAnalyzer? {
         val llmOk = LlamaJni.available
         val installed = isDeepScanModelInstalled()
-        logD(TAG, "deepScanAnalyzer: llmOk=$llmOk installed=$installed model=${modelFile.absolutePath}")
-        return if (llmOk && installed) LlamaCharacterAnalyzer(application, modelFile) else null
+        // Read "is Vulkan usable" exactly once. gpuLayers(isolateAware=true) can
+        // only return 99 for Vulkan while this is true, so computing it before
+        // the call and reusing the same value for useIsolate makes the pairing
+        // airtight: a Vulkan-99 result always comes back with the isolate, never
+        // with a local nativeInit in the main process.
+        val vulkanOk = LlamaJni.hasWorkingVulkan() && !isolatedVulkan.vulkanIsolateFailed()
+        val layers = gpuLayers(isolateAware = vulkanOk)
+        val useIsolate = layers > 0 && vulkanOk
+        logD(TAG, "deepScanAnalyzer: llmOk=$llmOk installed=$installed layers=$layers useIsolate=$useIsolate model=${modelFile.absolutePath}")
+        return if (llmOk && installed) {
+            LlamaCharacterAnalyzer(
+                application,
+                modelFile,
+                gpuLayers = layers,
+                isolatedVulkan = if (useIsolate) isolatedVulkan else null
+            )
+        } else null
     }
 
     private fun restoreSelection(): DeepScanModel {

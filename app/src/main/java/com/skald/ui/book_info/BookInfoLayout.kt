@@ -33,7 +33,9 @@ fun BookInfoLayout(
     showDescriptionDialog: (BookInfoEvent.OnShowDescriptionDialog) -> Unit,
     showMoveDialog: (BookInfoEvent.OnShowMoveDialog) -> Unit,
     showDeleteDialog: (BookInfoEvent.OnShowDeleteDialog) -> Unit,
-    navigateToReader: (BookInfoEvent.OnNavigateToReader) -> Unit
+    navigateToReader: (BookInfoEvent.OnNavigateToReader) -> Unit,
+    // Book metadata search (manual, on-demand)
+    showMetadataSearchBottomSheet: (BookInfoEvent.OnShowMetadataSearchBottomSheet) -> Unit
 ) {
     LazyColumnWithScrollbar(
         modifier = Modifier.fillMaxSize(),
@@ -66,7 +68,8 @@ fun BookInfoLayout(
             Spacer(Modifier.height(18.dp))
             BookInfoLayoutActions(
                 showMoveDialog = showMoveDialog,
-                showDeleteDialog = showDeleteDialog
+                showDeleteDialog = showDeleteDialog,
+                showMetadataSearchBottomSheet = showMetadataSearchBottomSheet
             )
         }
 

@@ -4,6 +4,10 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    // kotlinx-serialization was on the classpath as a *library* with no compiler
+    // plugin, so @Serializable generated nothing and every encode/decode failed
+    // at runtime with "Serializer for class X is not found".
+    id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
     id("com.google.dagger.hilt.android")
     id("kotlin-parcelize")
@@ -214,6 +218,37 @@ dependencies {
     // On-device sentence embeddings for semantic search over a novel. Model is
     // downloaded separately.
     implementation("com.google.mediapipe:tasks-text:0.10.35")
+
+    // TensorFlow Lite runtime (includes NNAPI delegate) for NPU-accelerated
+    // embeddings.
+    //
+    // 2.16.1 rather than 2.9.0 because 2.9 is from 2022 and cannot parse the
+    // quantized exports that are the only ones an NPU will take: loading a
+    // current fp16 or int8 MiniLM failed outright with "Didn't find op for
+    // builtin opcode 'GATHER_ND' version '5'". It also gains setForceBackend,
+    // which is how the GPU delegate is pinned to OpenCL instead of falling back
+    // to GL compute shaders.
+    //
+    // tensorflow-lite-support is deliberately gone rather than upgraded. Its
+    // TensorBuffer only ever implemented FLOAT32 and UINT8, so asking it for the
+    // INT32 tensors a BERT encoder takes threw on every call — silently, once
+    // per embedding — and nothing here uses it any more.
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // Mali-G76 has no usable llama.cpp path (Vulkan 1.2 gate, OpenCL vendor
+    // allowlist that exit(1)s). TFLite's own delegate is the one GPU backend
+    // this device can actually reach.
+    implementation("org.tensorflow:tensorflow-lite-gpu:2.16.1")
+    // GpuDelegate.Options moved its setters up into GpuDelegateFactory.Options,
+    // which ships in this artifact — without it the options builder is on the
+    // runtime classpath but not the compile one.
+    implementation("org.tensorflow:tensorflow-lite-gpu-api:2.16.1")
+
+    // Generation on the GPU. llama.cpp cannot do it on this class of phone —
+    // its Vulkan backend demands 1.2 against a Mali that reports 1.1, and its
+    // OpenCL backend allowlists Adreno and exit(1)s on everything else.
+    // LiteRT-LM reaches the same GPU through plain OpenCL with no vendor gate.
+    // arm64 only, which is why the engine has to degrade rather than assume.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
 
     // Fast JVM unit tests (narration logic has no Android dependencies)
     testImplementation("junit:junit:4.13.2")

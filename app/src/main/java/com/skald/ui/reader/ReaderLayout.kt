@@ -62,6 +62,9 @@ fun ReaderLayout(
     horizontalGestureDisableScrolling: Boolean,
     highlightedReading: Boolean,
     highlightedReadingThickness: FontWeight,
+    highlightedReadingAlpha: Float = 0.18f,
+    /** Index of the reader block currently being narrated, or -1 when idle. */
+    currentReadingBlockIndex: Int = -1,
     progress: String,
     progressBar: Boolean,
     progressBarPadding: Dp,
@@ -201,7 +204,7 @@ fun ReaderLayout(
                 state = listState,
                 enableScrollbar = false,
                 parentModifier = Modifier.weight(1f),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier,
                 userScrollEnabled = !horizontalGestureDisableScrolling,
                 contentPadding = PaddingValues(
                     top = (WindowInsets.displayCutout.asPaddingValues()
@@ -248,6 +251,8 @@ fun ReaderLayout(
                                     doubleClickTranslation = doubleClickTranslation,
                                     highlightedReading = highlightedReading,
                                     highlightedReadingThickness = highlightedReadingThickness,
+                                    highlightedReadingAlpha = highlightedReadingAlpha,
+                                    currentReadingBlockIndex = currentReadingBlockIndex,
                                     toolbarHidden = toolbarHidden,
                                     highlights = highlightsByIndex[index].orEmpty(),
                                     readerIndex = index,

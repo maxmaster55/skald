@@ -11,6 +11,7 @@ import androidx.core.net.toUri
 import com.skald.core.log.logD
 import com.skald.data.analysis.AnalysisContext
 import com.skald.data.metadata.BookMetadataSearch
+import com.skald.data.metadata.MetadataSource
 import com.skald.data.tts.TtsPreferences
 import com.skald.domain.analysis.AnalysisStageRunner
 import com.skald.domain.analysis.StageProgress
@@ -22,7 +23,7 @@ import kotlinx.coroutines.flow.first
 private const val TAG = "MetadataLookup"
 
 /**
- * Fills in a novel's cover and blurb from Open Library.
+ * Fills in a novel's cover and blurb from multiple metadata sources.
  *
  * Only ever fills gaps. A cover embedded in the EPUB, a description the file
  * carried, or anything the user typed themselves is left exactly as it is —
@@ -30,9 +31,8 @@ private const val TAG = "MetadataLookup"
  * feature, and there is no undo for it. That single rule is what makes running
  * this without asking safe.
  *
- * Like image discovery, a failure here is contained: no cover is a cosmetic
- * disappointment, not a reason to abandon the chapter index, and being offline
- * is a wait rather than a failure so a later run picks it up.
+ * Sources are queried in parallel and the best-scoring candidate wins.
+ * A wrong cover is worse than no cover, so the relevance threshold is strict.
  */
 class MetadataStage(
     private val search: BookMetadataSearch,
@@ -66,27 +66,34 @@ class MetadataStage(
         report(StageProgress(0, 1, "Looking up book details"))
 
         val author = book.author.getAsString().orEmpty()
-        val match = search.search(book.title, author)
-            .getOrNull()
-            ?.let { search.rank(it, book.title, author) }
-            ?.firstOrNull()
 
-        if (match == null) {
+        // Single unified search across all sources; best candidate wins.
+        val bestMatch = search.searchBest(book.title, author).getOrNull()
+
+        if (bestMatch == null) {
             logD(TAG, "[${book.id}] no confident match for \"${book.title}\"")
             report(StageProgress(1, 1))
             return
         }
 
-        val description = if (needsDescription) {
-            search.description(match.workKey).getOrNull()?.takeIf { it.isNotBlank() }
-        } else null
+        var description: String? = null
+        var coverUrl: String? = bestMatch.coverUrl
+        val matchedTitle = bestMatch.title
 
-        val coverUri = if (needsCover && match.coverUrl != null) {
-            search.fetchCover(match.coverUrl!!)
+        // Fetch description from Open Library if the match came from there.
+        if (needsDescription && bestMatch.source == MetadataSource.OPEN_LIBRARY) {
+            description = search.description(bestMatch.sourceId)
+                .getOrNull()?.takeIf { it.isNotBlank() }
+        }
+        // AniList descriptions are already on the candidate but not yet plumbed;
+        // for now we only fetch OL descriptions. AniList blurbs can be added later.
+
+        val coverUri = coverUrl?.let { url ->
+            search.fetchCover(url)
                 .mapCatching { bitmap -> coverImageHandler.saveCover(bitmap).getOrThrow() }
                 .map { file -> file.toUri() }
                 .getOrNull()
-        } else null
+        }
 
         if (description == null && coverUri == null) {
             report(StageProgress(1, 1))
@@ -96,15 +103,15 @@ class MetadataStage(
         // Re-read rather than reusing the snapshot the run started with: the
         // reader updates progress constantly, and writing a stale copy back here
         // would roll the user's position backwards.
-        val current = bookRepository.getBook(book.id).getOrNull() ?: book
-        bookRepository.updateBook(
-            current.copy(
-                description = description ?: current.description,
-                coverImage = coverUri ?: current.coverImage
+        val current = bookRepository.getBook(book.id).getOrNull()
+        current?.let { bookRepository.updateBook(
+            it.copy(
+                description = description ?: it.description,
+                coverImage = coverUri ?: it.coverImage
             )
-        )
+        ) }
 
-        logD(TAG, "[${book.id}] matched \"${match.title}\" cover=${coverUri != null}")
-        report(StageProgress(1, 1, match.title))
+        logD(TAG, "[${book.id}] matched \"$matchedTitle\" (${bestMatch.source}) cover=${coverUri != null}")
+        report(StageProgress(1, 1, matchedTitle))
     }
 }

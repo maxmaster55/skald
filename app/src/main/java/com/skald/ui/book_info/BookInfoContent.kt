@@ -9,6 +9,7 @@ package com.skald.ui.book_info
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import com.skald.core.BottomSheet
+import com.skald.data.metadata.BookCandidate
 import com.skald.core.Dialog
 import com.skald.domain.model.file.File
 import com.skald.domain.model.library.Book
@@ -25,6 +26,12 @@ fun BookInfoContent(
     dialog: Dialog?,
     listState: LazyListState,
     canResetCover: Boolean,
+    openChat: () -> Unit,
+    coverCandidates: List<com.skald.data.metadata.BookCandidate>,
+    searchingCovers: Boolean,
+    coverSearchFailed: Boolean,
+    searchOnlineCovers: (BookInfoEvent.OnSearchOnlineCovers) -> Unit,
+    pickOnlineCover: (BookInfoEvent.OnPickOnlineCover) -> Unit,
     showChangeCoverBottomSheet: (BookInfoEvent.OnShowChangeCoverBottomSheet) -> Unit,
     showDetailsBottomSheet: (BookInfoEvent.OnShowDetailsBottomSheet) -> Unit,
     showTitleDialog: (BookInfoEvent.OnShowTitleDialog) -> Unit,
@@ -47,7 +54,17 @@ fun BookInfoContent(
     dismissBottomSheet: (BookInfoEvent.OnDismissBottomSheet) -> Unit,
     navigateToReader: (BookInfoEvent.OnNavigateToReader) -> Unit,
     navigateToLibrarySettings: (BookInfoEvent.OnNavigateToLibrarySettings) -> Unit,
-    navigateBack: (BookInfoEvent.OnNavigateBack) -> Unit
+    navigateBack: (BookInfoEvent.OnNavigateBack) -> Unit,
+    // Book metadata search (manual, on-demand)
+    metadataSearchQueryTitle: String,
+    metadataSearchQueryAuthor: String,
+    metadataCandidates: List<BookCandidate>,
+    searchingMetadata: Boolean,
+    metadataSearchFailed: Boolean,
+    showMetadataSearchBottomSheet: (BookInfoEvent.OnShowMetadataSearchBottomSheet) -> Unit,
+    searchMetadata: (BookInfoEvent.OnSearchMetadata) -> Unit,
+    applyMetadataCandidate: (BookInfoEvent.OnApplyMetadataCandidate) -> Unit,
+    dismissMetadataSearchBottomSheet: (BookInfoEvent.OnDismissMetadataSearchBottomSheet) -> Unit
 ) {
     BookInfoDialog(
         dialog = dialog,
@@ -70,11 +87,25 @@ fun BookInfoContent(
         loadingFile = loadingFile,
         showPathDialog = showPathDialog,
         canResetCover = canResetCover,
+        coverCandidates = coverCandidates,
+        searchingCovers = searchingCovers,
+        coverSearchFailed = coverSearchFailed,
+        searchOnlineCovers = searchOnlineCovers,
+        pickOnlineCover = pickOnlineCover,
         changeCover = changeCover,
         resetCover = resetCover,
         deleteCover = deleteCover,
         checkCoverReset = checkCoverReset,
-        dismissBottomSheet = dismissBottomSheet
+        dismissBottomSheet = dismissBottomSheet,
+        // Book metadata search (manual, on-demand)
+        metadataSearchQueryTitle = metadataSearchQueryTitle,
+        metadataSearchQueryAuthor = metadataSearchQueryAuthor,
+        metadataCandidates = metadataCandidates,
+        searchingMetadata = searchingMetadata,
+        metadataSearchFailed = metadataSearchFailed,
+        searchMetadata = searchMetadata,
+        applyMetadataCandidate = applyMetadataCandidate,
+        dismissMetadataSearchBottomSheet = dismissMetadataSearchBottomSheet
     )
 
     BookInfoScaffold(
@@ -85,10 +116,13 @@ fun BookInfoContent(
         showDescriptionDialog = showDescriptionDialog,
         showChangeCoverBottomSheet = showChangeCoverBottomSheet,
         showDetailsBottomSheet = showDetailsBottomSheet,
+        openChat = openChat,
         showMoveDialog = showMoveDialog,
         showDeleteDialog = showDeleteDialog,
         navigateToReader = navigateToReader,
-        navigateBack = navigateBack
+        navigateBack = navigateBack,
+        // Book metadata search (manual, on-demand)
+        showMetadataSearchBottomSheet = showMetadataSearchBottomSheet
     )
 
     BookInfoBackHandler(

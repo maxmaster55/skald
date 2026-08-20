@@ -8,6 +8,7 @@ package com.skald.ui.book_info
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ fun BookInfoTopBar(
     book: Book,
     listState: LazyListState,
     showDetailsBottomSheet: (BookInfoEvent.OnShowDetailsBottomSheet) -> Unit,
+    openChat: () -> Unit,
     navigateBack: (BookInfoEvent.OnNavigateBack) -> Unit
 ) {
     val firstVisibleItemIndex = remember {
@@ -64,6 +66,15 @@ fun BookInfoTopBar(
                     }
                 },
                 contentActions = {
+                    // On the book rather than in the library, because the chat
+                    // only ever answers from one book's text — there is nothing
+                    // for it to do until a book is in hand.
+                    IconButton(
+                        icon = Icons.AutoMirrored.Outlined.Chat,
+                        contentDescription = R.string.chat_content_desc,
+                        disableOnClick = false,
+                        onClick = openChat
+                    )
                     IconButton(
                         icon = Icons.Outlined.Info,
                         contentDescription = R.string.file_details,

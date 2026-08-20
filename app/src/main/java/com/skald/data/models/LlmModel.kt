@@ -10,6 +10,16 @@ package com.skald.data.models
 import kotlinx.serialization.Serializable
 
 /**
+ * What a downloaded model is *for*.
+ *
+ * Without this every model added from the Hub landed in the deep-scan list,
+ * including embedders — which then could not be selected where they were
+ * actually needed and would have failed if they had been.
+ */
+@Serializable
+enum class ModelKind { GENERATION, EMBEDDING }
+
+/**
  * A GGUF model the deep scan can run, whether it shipped with the app or the
  * user added it from the Hub.
  *
@@ -26,5 +36,6 @@ data class LlmModel(
     val bytes: Long,
     val description: String,
     /** False for the two models the app ships with; they cannot be removed. */
-    val userAdded: Boolean = false
+    val userAdded: Boolean = false,
+    val kind: ModelKind = ModelKind.GENERATION
 )

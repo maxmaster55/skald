@@ -19,35 +19,47 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.skald.R
-import com.skald.data.models.LlmModel
+import com.skald.data.compute.BackendTrial
+import com.skald.data.compute.ComputeReport
 import com.skald.data.tts.TtsInstallState
+import com.skald.data.tts.TtsPreferences
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.components.settings.SegmentedButtonWithTitle
+import com.skald.ui.common.model.ListItem
 import com.skald.ui.settings.components.SettingsSectionHeader
 
 /**
- * AI settings: the optional on-device models, and the features that need them.
+ * AI settings, organised by job rather than by model list.
  *
- * Every model here is opt-in and deletable, and the screen leads with what that
- * costs — download size while it is a prospect, disk usage once it is installed.
- * A user who never wants any of this should be able to see, in one place, that
- * they have none of it and are giving up nothing they are using.
+ * It used to be three flat radio lists — two of them over the same catalogue —
+ * which told the user what models existed but never what any of them was *for*.
+ * Each job now gets one card: what it does, which model does it, whether that
+ * model is on the device, and one row to change it. Picking a model happens in a
+ * sheet, the way the voice picker already works, so the screen stays the length
+ * of its three jobs no matter how many models are installed.
  */
 @Composable
 fun AiSettingsLayout(
@@ -55,16 +67,22 @@ fun AiSettingsLayout(
     paddingValues: PaddingValues,
     state: AiSettingsState,
     characterModelDownload: TtsInstallState?,
+    qaModelDownload: TtsInstallState?,
     searchModelDownload: TtsInstallState?,
-    onDeepScanChange: (Boolean) -> Unit,
-    onSelectModel: (LlmModel) -> Unit,
-    onDownloadModel: (String) -> Unit,
-    onDeleteModel: (LlmModel) -> Unit,
-    onBrowseModels: () -> Unit,
-    onCharacterImagesChange: (Boolean) -> Unit,
-    onOnlineMetadataChange: (Boolean) -> Unit,
+    onOpenPicker: (AiJob) -> Unit,
+    onDownloadCharacterModel: () -> Unit,
+    onDownloadQaModel: () -> Unit,
     onDownloadSearchModel: () -> Unit,
-    onDeleteSearchModel: () -> Unit
+    onDeepScanChange: (Boolean) -> Unit,
+    onOnlineMetadataChange: (Boolean) -> Unit,
+    onGpuChange: (Boolean) -> Unit,
+    onModelPriorityChange: (String) -> Unit,
+    onTtsProviderAutoChange: (Boolean) -> Unit,
+    onBrowseModels: () -> Unit,
+    computeReports: Map<String, ComputeReport>,
+    benchmarking: Boolean,
+    onRunBenchmark: () -> Unit,
+    onOpenRanking: () -> Unit
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -73,78 +91,179 @@ fun AiSettingsLayout(
         state = listState,
         contentPadding = PaddingValues(vertical = 16.dp)
     ) {
-        item {
-            val accelerator = state.accelerator
-            SettingsSectionHeader(stringResource(id = R.string.model_backend))
-            StyledText(
-                text = when {
-                    !state.runtimeAvailable -> stringResource(R.string.model_backend_unavailable)
-                    accelerator != null -> stringResource(
-                        R.string.model_backend_gpu,
-                        accelerator.description.ifBlank { accelerator.name }
-                    )
-                    else -> stringResource(R.string.model_backend_cpu)
-                },
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = if (accelerator != null) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+        item(key = "jobs-header") {
+            SettingsSectionHeader(stringResource(R.string.ai_jobs))
+        }
+
+        item(key = "model-priority") {
+            Column(Modifier.fillMaxWidth()) {
+                SegmentedButtonWithTitle(
+                    title = stringResource(R.string.ai_model_priority),
+                    buttons = listOf(
+                        ListItem(
+                            item = TtsPreferences.PRIORITY_MANUAL,
+                            title = stringResource(R.string.ai_priority_manual),
+                            selected = state.modelPriority == TtsPreferences.PRIORITY_MANUAL
+                        ),
+                        ListItem(
+                            item = TtsPreferences.PRIORITY_SPEED,
+                            title = stringResource(R.string.ai_priority_speed),
+                            selected = state.modelPriority == TtsPreferences.PRIORITY_SPEED
+                        ),
+                        ListItem(
+                            item = TtsPreferences.PRIORITY_QUALITY,
+                            title = stringResource(R.string.ai_priority_quality),
+                            selected = state.modelPriority == TtsPreferences.PRIORITY_QUALITY
+                        )
+                    ),
+                    onClick = onModelPriorityChange
                 )
-            )
-        }
-
-        item {
-            SettingsSectionHeader(stringResource(id = R.string.ai_models))
-            StyledText(
-                text = stringResource(id = R.string.ai_storage_note),
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall
-                    .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-            )
-        }
-
-        state.models.forEach { modelUi ->
-            item(key = modelUi.model.id) {
-                DeepScanModelCard(
-                    modelUi = modelUi,
-                    download = characterModelDownload,
-                    onSelect = { onSelectModel(modelUi.model) },
-                    onDownload = { onDownloadModel(modelUi.model.id) },
-                    onDelete = { onDeleteModel(modelUi.model) }
+                StyledText(
+                    text = stringResource(R.string.ai_model_priority_desc),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
                 )
             }
         }
 
-        item {
-            ModelCard(
-                title = stringResource(id = R.string.ai_search_model_title),
-                description = stringResource(id = R.string.ai_search_model_desc),
-                installed = state.searchModelInstalled,
-                sizeOnDisk = state.searchModelBytes,
-                download = searchModelDownload,
-                onDownload = onDownloadSearchModel,
-                onDelete = onDeleteSearchModel
+        item(key = "job-characters") {
+            JobCard(
+                title = stringResource(R.string.ai_job_characters),
+                description = stringResource(R.string.ai_job_characters_desc),
+                modelName = state.characterModel?.model?.displayName,
+                installed = state.characterModel?.installed == true,
+                bytes = state.characterModel?.model?.bytes ?: 0,
+                bytesOnDisk = state.characterModel?.bytesOnDisk ?: 0,
+                download = characterModelDownload,
+                report = computeReports[state.characterModel?.model?.id],
+                onChange = { onOpenPicker(AiJob.CHARACTERS) },
+                onDownload = onDownloadCharacterModel
             )
         }
 
-        item {
-            // The two built-in models are a curated default, not a ceiling.
+        item(key = "job-questions") {
+            JobCard(
+                title = stringResource(R.string.ai_job_questions),
+                description = stringResource(R.string.ai_job_questions_desc),
+                modelName = state.qaModel?.model?.displayName,
+                installed = state.qaModel?.installed == true,
+                bytes = state.qaModel?.model?.bytes ?: 0,
+                bytesOnDisk = state.qaModel?.bytesOnDisk ?: 0,
+                // Both LLM jobs share one download slot, so the progress shown
+                // here is the same fetch.
+                download = qaModelDownload,
+                report = computeReports[state.qaModel?.model?.id],
+                onChange = { onOpenPicker(AiJob.QUESTIONS) },
+                // Its own model, not the character one. The two jobs share a
+                // download slot and often the same file, which hid this: the
+                // button fetched whatever Characters pointed at, and when that
+                // was already on disk it completed instantly and looked dead.
+                onDownload = onDownloadQaModel
+            )
+        }
+
+        item(key = "job-search") {
+            JobCard(
+                title = stringResource(R.string.ai_job_search),
+                description = stringResource(R.string.ai_job_search_desc),
+                modelName = state.searchModel?.model?.displayName,
+                installed = state.searchModel?.installed == true,
+                bytes = state.searchModel?.model?.bytes ?: 0,
+                bytesOnDisk = state.searchModel?.bytesOnDisk ?: 0,
+                download = searchModelDownload,
+                report = computeReports[state.searchModel?.model?.id],
+                onChange = { onOpenPicker(AiJob.SEARCH) },
+                onDownload = onDownloadSearchModel
+            )
+        }
+
+        item(key = "hardware-test") {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { onBrowseModels() }
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onOpenRanking) {
+                    StyledText(
+                        text = stringResource(R.string.ai_hardware_ranking),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                TextButton(
+                    onClick = { if (!benchmarking) onRunBenchmark() },
+                    enabled = !benchmarking
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (benchmarking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.5.dp
+                            )
+                        }
+                        StyledText(
+                            text = stringResource(
+                                if (benchmarking) R.string.ai_hardware_running
+                                else R.string.ai_hardware_run
+                            ),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "compute") {
+            val accelerator = state.accelerator
+            SettingsSectionHeader(stringResource(R.string.model_backend))
+            SettingRow(
+                title = stringResource(R.string.ai_gpu),
+                subtitle = when {
+                    accelerator != null -> stringResource(
+                        R.string.model_backend_gpu,
+                        accelerator.description.ifBlank { accelerator.name }
+                    )
+                    // Worth naming rather than reporting a flat "no GPU": the two
+                    // inference stacks disagree here, and the user is entitled to
+                    // know the GPU works for search even though it cannot take
+                    // the generation models.
+                    state.tfliteGpuAvailable -> stringResource(R.string.model_backend_gpu_search_only)
+                    !state.runtimeAvailable -> stringResource(R.string.model_backend_unavailable)
+                    else -> stringResource(R.string.model_backend_none)
+                },
+                // The stored preference, not the preference ANDed with detection
+                // — a switch that reads back off after you turned it on is a bug
+                // report waiting to happen.
+                checked = state.gpuEnabled,
+                enabled = state.gpuUsableAnywhere,
+                onChange = onGpuChange
+            )
+        }
+
+        item(key = "browse") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onBrowseModels)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
                     StyledText(
-                        text = stringResource(id = R.string.model_browser),
+                        text = stringResource(R.string.model_browser),
                         style = MaterialTheme.typography.bodyLarge
                     )
                     StyledText(
-                        text = stringResource(id = R.string.model_browser_hint),
-                        style = MaterialTheme.typography.bodySmall
-                            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        text = stringResource(R.string.model_browser_hint),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     )
                 }
                 Icon(
@@ -155,276 +274,262 @@ fun AiSettingsLayout(
             }
         }
 
-        item {
-            SettingsSectionHeader(stringResource(id = R.string.ai_features))
+        item(key = "features") {
+            SettingsSectionHeader(stringResource(R.string.ai_features))
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = state.selectedModelInstalled) {
-                        onDeepScanChange(!state.deepScanEnabled)
-                    }
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    StyledText(
-                        text = stringResource(id = R.string.tts_deep_scan),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    StyledText(
-                        text = if (state.selectedModelInstalled) {
-                            stringResource(id = R.string.tts_deep_scan_desc)
-                        } else {
-                            stringResource(id = R.string.ai_deep_scan_requires)
-                        },
-                        style = MaterialTheme.typography.bodySmall
-                            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    )
-                }
-                Switch(
-                    checked = state.deepScanEnabled && state.selectedModelInstalled,
-                    enabled = state.selectedModelInstalled,
-                    onCheckedChange = onDeepScanChange
-                )
-            }
+            SettingRow(
+                title = stringResource(R.string.tts_deep_scan),
+                subtitle = if (state.characterModelInstalled) {
+                    stringResource(R.string.tts_deep_scan_desc)
+                } else {
+                    stringResource(R.string.ai_deep_scan_requires)
+                },
+                checked = state.deepScanEnabled && state.characterModelInstalled,
+                enabled = state.characterModelInstalled,
+                onChange = onDeepScanChange
+            )
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onCharacterImagesChange(!state.characterImagesEnabled) }
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    StyledText(
-                        text = stringResource(id = R.string.ai_character_images),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    StyledText(
-                        text = stringResource(id = R.string.ai_character_images_desc),
-                        style = MaterialTheme.typography.bodySmall
-                            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    )
-                }
-                Switch(
-                    checked = state.characterImagesEnabled,
-                    onCheckedChange = onCharacterImagesChange
-                )
-            }
+            SettingRow(
+                title = stringResource(R.string.ai_online_metadata),
+                subtitle = stringResource(R.string.ai_online_metadata_desc),
+                checked = state.onlineMetadataEnabled,
+                onChange = onOnlineMetadataChange
+            )
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onOnlineMetadataChange(!state.onlineMetadataEnabled) }
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    StyledText(
-                        text = stringResource(id = R.string.ai_online_metadata),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    StyledText(
-                        text = stringResource(id = R.string.ai_online_metadata_desc),
-                        style = MaterialTheme.typography.bodySmall
-                            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    )
-                }
-                Switch(
-                    checked = state.onlineMetadataEnabled,
-                    onCheckedChange = onOnlineMetadataChange
+            SettingRow(
+                title = stringResource(R.string.ai_tts_auto_provider),
+                subtitle = stringResource(R.string.ai_tts_auto_provider_desc),
+                checked = state.ttsProviderAuto,
+                onChange = onTtsProviderAutoChange
+            )
+        }
+
+        item(key = "storage-note") {
+            StyledText(
+                text = stringResource(R.string.ai_storage_note),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
+            )
         }
     }
 }
 
+/**
+ * One job: what it does, which model does it, and its state on disk.
+ *
+ * The download button lives on the card rather than in the picker because that
+ * is where the user learns the model is missing.
+ */
 @Composable
-private fun DeepScanModelCard(
-    modelUi: DeepScanModelUi,
-    download: TtsInstallState?,
-    onSelect: () -> Unit,
-    onDownload: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (modelUi.selected) MaterialTheme.colorScheme.secondaryContainer
-            else MaterialTheme.colorScheme.surfaceContainer
-        )
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onSelect),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = modelUi.selected,
-                    onClick = onSelect
-                )
-                Spacer(Modifier.size(4.dp))
-                Column(Modifier.weight(1f)) {
-                    StyledText(
-                        text = modelUi.model.displayName,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    StyledText(
-                        text = modelUi.model.description + " · " +
-                            (modelUi.model.bytes / 1_000_000) + " MB",
-                        style = MaterialTheme.typography.bodySmall
-                            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            when {
-                download is TtsInstallState.Downloading -> {
-                    LinearProgressIndicator(
-                        progress = { download.fraction },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    StyledText(
-                        text = "${download.bytesRead / 1_000_000} / " +
-                            "${download.totalBytes / 1_000_000} MB",
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-
-                modelUi.installed -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StyledText(
-                            text = stringResource(id = R.string.ai_model_installed) +
-                                if (modelUi.bytesOnDisk > 0) {
-                                    " · ${modelUi.bytesOnDisk / 1_000_000} MB"
-                                } else "",
-                            style = MaterialTheme.typography.labelMedium
-                                .copy(color = MaterialTheme.colorScheme.primary)
-                        )
-                        TextButton(onClick = onDelete) {
-                            StyledText(stringResource(id = R.string.ai_delete_model))
-                        }
-                    }
-                }
-
-                else -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StyledText(
-                            text = if (download is TtsInstallState.Failed) {
-                                stringResource(id = R.string.tts_download_failed)
-                            } else {
-                                stringResource(id = R.string.ai_model_not_installed)
-                            },
-                            style = MaterialTheme.typography.labelMedium
-                                .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        )
-                        TextButton(onClick = onDownload) {
-                            StyledText(stringResource(id = R.string.ai_download))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelCard(
+private fun JobCard(
     title: String,
     description: String,
+    modelName: String?,
     installed: Boolean,
-    sizeOnDisk: Long,
+    bytes: Long,
+    bytesOnDisk: Long,
     download: TtsInstallState?,
-    onDownload: () -> Unit,
-    onDelete: () -> Unit
+    report: ComputeReport?,
+    onChange: () -> Unit,
+    onDownload: () -> Unit
 ) {
+    var expanded by remember { mutableStateOf(false) }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (installed) MaterialTheme.colorScheme.secondaryContainer
-            else MaterialTheme.colorScheme.surfaceContainer
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
         )
     ) {
         Column(Modifier.padding(16.dp)) {
             StyledText(text = title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             StyledText(
                 text = description,
-                style = MaterialTheme.typography.bodySmall
-                    .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             )
-            Spacer(Modifier.height(8.dp))
 
-            when {
-                download is TtsInstallState.Downloading -> {
-                    LinearProgressIndicator(
-                        progress = { download.fraction },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onChange),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
                     StyledText(
-                        text = "${download.bytesRead / 1_000_000} / " +
-                            "${download.totalBytes / 1_000_000} MB",
-                        style = MaterialTheme.typography.labelSmall
+                        text = modelName ?: stringResource(R.string.ai_model_none),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1
+                    )
+                    StyledText(
+                        text = when {
+                            installed && bytesOnDisk > 0 ->
+                                stringResource(R.string.ai_model_installed) +
+                                    " · ${bytesOnDisk / 1_000_000} MB"
+
+                            installed -> stringResource(R.string.ai_model_installed)
+                            bytes > 0 -> stringResource(R.string.ai_model_not_installed) +
+                                " · ${bytes / 1_000_000} MB"
+
+                            else -> stringResource(R.string.ai_model_not_installed)
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = if (installed) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        maxLines = 1
                     )
                 }
+                TextButton(onClick = onChange) {
+                    StyledText(stringResource(R.string.tts_change_voice))
+                }
+            }
 
-                installed -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StyledText(
-                            text = stringResource(id = R.string.ai_model_installed) +
-                                if (sizeOnDisk > 0) " · ${sizeOnDisk / 1_000_000} MB" else "",
-                            style = MaterialTheme.typography.labelMedium
-                                .copy(color = MaterialTheme.colorScheme.primary)
-                        )
-                        TextButton(onClick = onDelete) {
-                            StyledText(stringResource(id = R.string.ai_delete_model))
-                        }
+            if (download is TtsInstallState.Downloading) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { download.fraction },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                StyledText(
+                    text = "${download.bytesRead / 1_000_000} / " +
+                        "${download.totalBytes / 1_000_000} MB",
+                    style = MaterialTheme.typography.labelSmall
+                )
+            } else if (!installed) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDownload) {
+                        StyledText(stringResource(R.string.ai_download))
                     }
                 }
+            }
 
-                else -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StyledText(
-                            text = if (download is TtsInstallState.Failed) {
-                                stringResource(id = R.string.tts_download_failed)
-                            } else {
-                                stringResource(id = R.string.ai_model_not_installed)
-                            },
-                            style = MaterialTheme.typography.labelMedium
-                                .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        )
-                        TextButton(onClick = onDownload) {
-                            StyledText(stringResource(id = R.string.ai_download))
+            Spacer(Modifier.height(12.dp))
+            val statusText = when {
+                report?.speedup != null ->
+                    "${report.chosen.name} · ${"%.1f".format(report.speedup)}x"
+
+                report != null -> report.chosen.name
+                else -> stringResource(R.string.ai_hardware_untested)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StyledText(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = if (report?.accelerated == true) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         }
+                    )
+                )
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    imageVector = Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = if (expanded) 180f else 0f }
+                )
+            }
+
+            if (expanded && report != null) {
+                Spacer(Modifier.height(4.dp))
+                Column(Modifier.fillMaxWidth()) {
+                    report.trials.forEach { trial ->
+                        TrialRow(trial = trial)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A title, a line of explanation and a switch — the shape used three times here. */
+@Composable
+private fun SettingRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onChange(!checked) }
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            StyledText(text = title, style = MaterialTheme.typography.bodyLarge)
+            StyledText(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            )
+        }
+        Spacer(Modifier.size(12.dp))
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+    }
+}
+
+/** One backend trial line: backend name + ms/op or status. */
+@Composable
+private fun TrialRow(trial: BackendTrial) {
+    val (valueText, valueColor) = when {
+        trial.msPerOp != null -> {
+            "${"%.1f".format(trial.msPerOp)} ms" to MaterialTheme.colorScheme.onSurface
+        }
+        else -> {
+            trial.status.name to MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        StyledText(
+            text = trial.backend.name,
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Column(horizontalAlignment = Alignment.End) {
+            StyledText(
+                text = valueText,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = valueColor
+                ),
+                maxLines = 1
+            )
+            // Shown for a backend that ran too, not only for one that didn't:
+            // a GPU that lost by 3x has a reason, and the number alone hides it.
+            if (trial.note.isNotBlank()) {
+                StyledText(
+                    text = trial.note,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    maxLines = 3
+                )
             }
         }
     }

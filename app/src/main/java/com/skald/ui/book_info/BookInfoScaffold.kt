@@ -25,13 +25,16 @@ fun BookInfoScaffold(
     listState: LazyListState,
     showChangeCoverBottomSheet: (BookInfoEvent.OnShowChangeCoverBottomSheet) -> Unit,
     showDetailsBottomSheet: (BookInfoEvent.OnShowDetailsBottomSheet) -> Unit,
+    openChat: () -> Unit,
     showTitleDialog: (BookInfoEvent.OnShowTitleDialog) -> Unit,
     showAuthorDialog: (BookInfoEvent.OnShowAuthorDialog) -> Unit,
     showDescriptionDialog: (BookInfoEvent.OnShowDescriptionDialog) -> Unit,
     showMoveDialog: (BookInfoEvent.OnShowMoveDialog) -> Unit,
     showDeleteDialog: (BookInfoEvent.OnShowDeleteDialog) -> Unit,
     navigateToReader: (BookInfoEvent.OnNavigateToReader) -> Unit,
-    navigateBack: (BookInfoEvent.OnNavigateBack) -> Unit
+    navigateBack: (BookInfoEvent.OnNavigateBack) -> Unit,
+    // Book metadata search (manual, on-demand)
+    showMetadataSearchBottomSheet: (BookInfoEvent.OnShowMetadataSearchBottomSheet) -> Unit
 ) {
     Scaffold(
         Modifier
@@ -44,6 +47,7 @@ fun BookInfoScaffold(
                 book = book,
                 listState = listState,
                 showDetailsBottomSheet = showDetailsBottomSheet,
+                openChat = openChat,
                 navigateBack = navigateBack
             )
         }
@@ -58,7 +62,9 @@ fun BookInfoScaffold(
             showChangeCoverBottomSheet = showChangeCoverBottomSheet,
             showMoveDialog = showMoveDialog,
             showDeleteDialog = showDeleteDialog,
-            navigateToReader = navigateToReader
+            navigateToReader = navigateToReader,
+            // Book metadata search (manual, on-demand)
+            showMetadataSearchBottomSheet = showMetadataSearchBottomSheet
         )
     }
 }

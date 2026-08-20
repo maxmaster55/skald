@@ -1,0 +1,316 @@
+/*
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.skald.data.llm
+
+import android.app.Service
+import android.content.Intent
+import android.os.Handler
+import android.os.IBinder
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
+import com.skald.core.log.logD
+import com.skald.core.log.logE
+import android.os.Bundle
+import com.skald.data.llm.VulkanIsolateIpc.MSG_FREE
+import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE
+import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE_WITH_HANDLE
+import com.skald.data.llm.VulkanIsolateIpc.MSG_LOAD
+import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_BACKENDS
+import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_VULKAN
+import com.skald.data.llm.VulkanIsolateIpc.MSG_SHUTDOWN
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_ERROR
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_FREE_RESULT
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_GENERATE_RESULT
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_LOAD_RESULT
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_PROBE_BACKENDS_RESULT
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_PROBE_RESULT
+import com.skald.data.llm.VulkanIsolateIpc.TAG
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Isolated process that loads llama.cpp with Vulkan GPU layers.
+ *
+ * Runs in its own process (:llamavk) so a native crash inside ggml's Vulkan
+ * allocator cannot take down the main app. The main process binds to this
+ * service and sends generation/probe requests via Messenger IPC.
+ *
+ * If this process crashes, the binder dies and the main process treats it as
+ * "Vulkan unusable on this device" and falls back to CPU permanently.
+ */
+class VulkanIsolateService : Service() {
+
+    private val handler = Handler { msg ->
+        when (msg.what) {
+            MSG_PROBE_VULKAN -> handleProbeVulkan(msg)
+            MSG_GENERATE -> handleGenerate(msg)
+            MSG_PROBE_BACKENDS -> handleProbeBackends(msg)
+            MSG_LOAD -> handleLoad(msg)
+            MSG_GENERATE_WITH_HANDLE -> handleGenerateWithHandle(msg)
+            MSG_FREE -> handleFree(msg)
+            MSG_SHUTDOWN -> { stopSelf(); true }
+            else -> false
+        }
+    }
+    private val messenger = Messenger(handler)
+
+    private val scope = CoroutineScope(Dispatchers.IO)
+
+    /** Map from handle ID to native handle, per-client. */
+    private val handleMap = ConcurrentHashMap<Long, Long>()
+    private val nextHandleId = AtomicLong(1)
+
+    override fun onBind(intent: Intent): IBinder = messenger.getBinder()
+
+    override fun onCreate() {
+        super.onCreate()
+        logD(TAG, "Vulkan isolate process started, pid=${android.os.Process.myPid()}")
+        // Pre-load the native library in this process so crashes happen here,
+        // not in the main process. The LlamaJni.available lazy will load it.
+        LlamaJni.available
+    }
+
+    override fun onDestroy() {
+        logD(TAG, "Vulkan isolate process shutting down")
+        // Free any remaining handles
+        handleMap.forEach { (_, nativeHandle) ->
+            runCatching { LlamaJni.nativeFree(nativeHandle) }
+        }
+        handleMap.clear()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun handleProbeVulkan(msg: Message): Boolean {
+        val replyTo = msg.replyTo ?: return false
+        val modelPath = msg.getData().getString("modelPath") ?: return false
+
+        scope.launch {
+            val result = runCatching {
+                // Load model with max GPU layers, run one short generation
+                val handle = LlamaJni.nativeInit(
+                    modelPath = modelPath,
+                    nCtx = 512,
+                    nGpuLayers = 99,
+                    nThreads = 4,
+                    seed = 0
+                )
+                if (handle == 0L) {
+                    false
+                } else {
+                    val output = LlamaJni.nativeGenerate(handle, "Test", 8)
+                    LlamaJni.nativeFree(handle)
+                    output != null && output.isNotEmpty()
+                }
+            }.getOrDefault(false)
+
+            val reply = Message.obtain(null, REPLY_PROBE_RESULT)
+            reply.arg1 = if (result) 1 else 0
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send probe reply: ${e.message}")
+            }
+        }
+        return true
+    }
+
+    /**
+     * Runs the two enumeration/allocation-probe native calls in this process.
+     *
+     * This — not [handleGenerate] — is the call that actually removes the
+     * crash risk from the main process: [LlamaJni.workingAccelerators] used to
+     * call nativeProbeBackends() directly and synchronously from wherever it
+     * was first asked, which on a Vulkan 1.1 Mali GPU is the exact allocation
+     * that segfaults. Running it here means that crash, if it happens, takes
+     * down :llamavk and nothing else.
+     */
+    private fun handleProbeBackends(msg: Message): Boolean {
+        val replyTo = msg.replyTo ?: return false
+        scope.launch {
+            val result = runCatching {
+                val probeResult = LlamaJni.nativeProbeBackends()
+                val backendInfo = LlamaJni.nativeBackendInfo()
+                probeResult to backendInfo
+            }
+            val reply = Message.obtain(
+                null,
+                if (result.isSuccess) REPLY_PROBE_BACKENDS_RESULT else REPLY_ERROR
+            )
+            if (result.isSuccess) {
+                val (probeResult, backendInfo) = result.getOrThrow()
+                reply.data = Bundle().apply {
+                    putString("probeResult", probeResult)
+                    putString("backendInfo", backendInfo)
+                }
+            }
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send probe-backends reply: ${e.message}")
+            }
+        }
+        return true
+    }
+
+    private fun handleLoad(msg: Message): Boolean {
+        val replyTo = msg.replyTo ?: return false
+        val bundle = msg.getData()
+        val modelPath = bundle.getString("modelPath") ?: return false
+        val nCtx = bundle.getInt("nCtx", 2048)
+        val nGpuLayers = bundle.getInt("nGpuLayers", 99)
+        val nThreads = bundle.getInt("nThreads", 4)
+        val seed = bundle.getLong("seed", 0)
+
+        scope.launch {
+            val result = runCatching {
+                val nativeHandle = LlamaJni.nativeInit(
+                    modelPath = modelPath,
+                    nCtx = nCtx,
+                    nGpuLayers = nGpuLayers,
+                    nThreads = nThreads,
+                    seed = seed
+                )
+                if (nativeHandle == 0L) {
+                    throw IllegalStateException("nativeInit returned 0")
+                }
+                val handleId = nextHandleId.getAndIncrement()
+                handleMap[handleId] = nativeHandle
+                handleId
+            }
+
+            val reply = Message.obtain(
+                null,
+                if (result.isSuccess) REPLY_LOAD_RESULT else REPLY_ERROR
+            )
+            if (result.isSuccess) {
+                val handleId = result.getOrThrow()
+                val b = Bundle()
+                b.putLong("handleId", handleId)
+                reply.setData(b)
+            }
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send load reply: ${e.message}")
+            }
+        }
+        return true
+    }
+
+    private fun handleGenerateWithHandle(msg: Message): Boolean {
+        val replyTo = msg.replyTo ?: return false
+        val bundle = msg.getData()
+        val handleId = bundle.getLong("handleId", -1)
+        val prompt = bundle.getString("prompt") ?: return false
+        val nPredict = bundle.getInt("nPredict", 64)
+
+        val nativeHandle = handleMap[handleId]
+        if (nativeHandle == null) {
+            val reply = Message.obtain(null, REPLY_ERROR)
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send generate error reply: ${e.message}")
+            }
+            return true
+        }
+
+        scope.launch {
+            val result = runCatching {
+                LlamaJni.nativeGenerate(nativeHandle, prompt, nPredict)
+                    ?.toString(Charsets.UTF_8) ?: ""
+            }
+
+            val reply = Message.obtain(null, if (result.isSuccess) REPLY_GENERATE_RESULT else REPLY_ERROR)
+            if (result.isSuccess) {
+                val b = Bundle()
+                b.putString("text", result.getOrThrow())
+                reply.setData(b)
+            }
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send generate-with-handle reply: ${e.message}")
+            }
+        }
+        return true
+    }
+
+    private fun handleFree(msg: Message): Boolean {
+        val replyTo = msg.replyTo ?: return false
+        val bundle = msg.getData()
+        val handleId = bundle.getLong("handleId", -1)
+
+        scope.launch {
+            val nativeHandle = handleMap.remove(handleId)
+            val success = nativeHandle != null
+            if (success) {
+                runCatching { LlamaJni.nativeFree(nativeHandle) }
+            }
+
+            val reply = Message.obtain(null, if (success) REPLY_FREE_RESULT else REPLY_ERROR)
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send free reply: ${e.message}")
+            }
+        }
+        return true
+    }
+
+    private fun handleGenerate(msg: Message): Boolean {
+        val replyTo = msg.replyTo ?: return false
+        val bundle = msg.getData()
+        val modelPath = bundle.getString("modelPath") ?: return false
+        val prompt = bundle.getString("prompt") ?: return false
+        val nPredict = bundle.getInt("nPredict", 64)
+
+        scope.launch {
+            val result = runCatching {
+                val handle = LlamaJni.nativeInit(
+                    modelPath = modelPath,
+                    nCtx = 2048,
+                    nGpuLayers = 99,
+                    nThreads = 4,
+                    seed = 0
+                )
+                if (handle == 0L) {
+                    throw IllegalStateException("nativeInit returned 0")
+                }
+                try {
+                    val output = LlamaJni.nativeGenerate(handle, prompt, nPredict)
+                        ?.toString(Charsets.UTF_8) ?: ""
+                    output
+                } finally {
+                    LlamaJni.nativeFree(handle)
+                }
+            }
+
+            val reply = Message.obtain(null, if (result.isSuccess) REPLY_GENERATE_RESULT else REPLY_ERROR)
+            if (result.isSuccess) {
+                val b = Bundle()
+                b.putString("text", result.getOrThrow())
+                reply.setData(b)
+            } else {
+                reply.arg1 = 0
+            }
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send generate reply: ${e.message}")
+            }
+        }
+        return true
+    }
+}

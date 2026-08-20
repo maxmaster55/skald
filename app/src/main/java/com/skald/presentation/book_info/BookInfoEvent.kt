@@ -21,6 +21,13 @@ sealed class BookInfoEvent {
         val image: Bitmap
     ) : BookInfoEvent()
 
+    /** Look the book up online and offer whatever the sources return. */
+    data object OnSearchOnlineCovers : BookInfoEvent()
+
+    data class OnPickOnlineCover(
+        val candidate: com.skald.data.metadata.BookCandidate
+    ) : BookInfoEvent()
+
     data object OnResetCover : BookInfoEvent()
 
     data object OnDeleteCover : BookInfoEvent()
@@ -70,4 +77,18 @@ sealed class BookInfoEvent {
     data object OnNavigateToLibrarySettings : BookInfoEvent()
 
     data object OnNavigateToReader : BookInfoEvent()
+
+    // Book metadata search (manual, on-demand — overwrites current info)
+    data object OnShowMetadataSearchBottomSheet : BookInfoEvent()
+
+    data class OnSearchMetadata(
+        val title: String,
+        val author: String
+    ) : BookInfoEvent()
+
+    data class OnApplyMetadataCandidate(
+        val candidate: com.skald.data.metadata.BookCandidate
+    ) : BookInfoEvent()
+
+    data object OnDismissMetadataSearchBottomSheet : BookInfoEvent()
 }

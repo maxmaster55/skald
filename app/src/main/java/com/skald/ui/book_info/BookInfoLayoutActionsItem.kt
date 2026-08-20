@@ -30,16 +30,25 @@ fun BookInfoLayoutActionsItem(
     alignmentStart: Boolean,
     title: String,
     icon: ImageVector,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    /**
+     * A button with no sibling to pair against — all four corners round, same
+     * as the Row's own outer clip, instead of the half-square inner edge that
+     * assumes there is a neighbour on that side. Without this, a lone action
+     * squeezed into a two-slot Row either looks cut off against its neighbour
+     * or, standing alone, has a flat edge with nothing to explain it.
+     */
+    standalone: Boolean = false
 ) {
-    val shape = remember(alignmentStart) {
-        when (alignmentStart) {
-            true -> RoundedCornerShape(
+    val shape = remember(alignmentStart, standalone) {
+        when {
+            standalone -> RoundedCornerShape(16.dp)
+            alignmentStart -> RoundedCornerShape(
                 topEnd = 4.dp,
                 bottomEnd = 4.dp
             )
 
-            false -> RoundedCornerShape(
+            else -> RoundedCornerShape(
                 topStart = 4.dp,
                 bottomStart = 4.dp
             )

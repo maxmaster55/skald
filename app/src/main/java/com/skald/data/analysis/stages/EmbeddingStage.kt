@@ -15,6 +15,7 @@ import com.skald.domain.analysis.StageProgress
 import com.skald.domain.analysis.Vectors
 import com.skald.domain.model.analysis.AnalysisStage
 import kotlinx.coroutines.ensureActive
+import kotlin.math.min
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -52,6 +53,7 @@ class EmbeddingStage(
 
         val total = chunkDao.countChunks(context.bookId)
         var done = chunkDao.countEmbeddings(context.bookId, engine.id)
+        done = min(done, total)
         report(StageProgress(done, total))
 
         while (true) {
@@ -60,10 +62,34 @@ class EmbeddingStage(
             val batch = chunkDao.getUnembeddedChunks(context.bookId, engine.id, batchSize)
             if (batch.isEmpty()) break
 
-            val vectors = engine.embedAll(batch.map { it.text })
+            // Embedded one at a time rather than through embedAll, which runs the
+            // whole batch back to back: Stop then waits for 24 embeddings before
+            // anything checks it, which on a phone is long enough that the user
+            // presses it again thinking it did not register.
+            val embedded = batch.map { chunk ->
+                coroutineContext.ensureActive()
+                // Timed per chunk, not per batch. A batch of 24 on a large model
+                // can take minutes, so batch-level timing produces no data at all
+                // during the window being investigated — which is exactly what
+                // happened on the first attempt at measuring this.
+                val startedAt = System.currentTimeMillis()
+                val vector = engine.embed(chunk.text)
+                android.util.Log.i(
+                    "SkaldEmbedPace",
+                    "engine=${engine.id} chars=${chunk.text.length} " +
+                        "ms=${System.currentTimeMillis() - startedAt} done=$done/$total"
+                )
+                chunk to vector
+            }
+            // Timed per batch because "indexing pauses when the screen goes off"
+            // has two very different causes with the same symptom: an
+            // accelerator that stops servicing a background process, or the OS
+            // freezing the thread outright. Elapsed time against wall-clock
+            // tells them apart — a frozen thread shows one enormous gap, a
+            // stalled backend shows every batch slowing together.
+
             chunkDao.upsertEmbeddings(
-                batch.mapIndexed { index, chunk ->
-                    val vector = vectors.getOrElse(index) { FloatArray(engine.dimension) }
+                embedded.map { (chunk, vector) ->
                     EmbeddingEntity(
                         chunkId = chunk.id,
                         bookId = context.bookId,

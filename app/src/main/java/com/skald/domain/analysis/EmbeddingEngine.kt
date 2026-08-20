@@ -38,8 +38,26 @@ interface EmbeddingEngine {
 
     suspend fun embed(text: String): FloatArray
 
+    /**
+     * Whether [embed] is being asked to represent a search query or a stored
+     * document (a chunk of the novel).
+     *
+     * Several embedding models are trained with distinct prefixes for the two
+     * roles — bge, e5 and nomic-embed all pair "query:" with "passage:" or
+     * require an instruction on one side. Getting the role right is worth most
+     * of the model's retrieval quality; getting it wrong quietly halves it.
+     * Engines that make no such distinction embed both roles the same way.
+     */
+    enum class TextRole { QUERY, DOCUMENT }
+
+    /** Embed [text] as a search query. Defaults to the document form. */
+    suspend fun embedQuery(text: String): FloatArray = embed(text)
+
+    /** Embed [text] as a stored passage. Defaults to the document form. */
+    suspend fun embedDocument(text: String): FloatArray = embed(text)
+
     /** Batched by default only for convenience; engines may override to batch properly. */
-    suspend fun embedAll(texts: List<String>): List<FloatArray> = texts.map { embed(it) }
+    suspend fun embedAll(texts: List<String>): List<FloatArray> = texts.map { embedDocument(it) }
 
     fun close() = Unit
 }

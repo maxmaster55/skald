@@ -90,23 +90,74 @@ class TtsPreferences @Inject constructor(
         store.edit { it[CHARACTER_VOICES] = enabled }
 
     /**
-     * Whether to look characters up online. Off by default: it is the only
-     * feature in the app that fetches anything but a model the user asked for.
-     */
-    val characterImages: Flow<Boolean> = store.data.map { it[CHARACTER_IMAGES] ?: false }
-
-    /**
      * Whether to look a book's cover and blurb up online. On by default: it only
      * ever fills gaps, never overwrites, and a library of blank covers is the
      * first thing people ask about.
      */
     val onlineMetadata: Flow<Boolean> = store.data.map { it[ONLINE_METADATA] ?: true }
 
+    /**
+     * Which model answers questions. Blank means "whatever the deep scan uses",
+     * which is the sane default — most people want one model, and anyone who
+     * wants a bigger one for answers can say so.
+     */
+    val qaModelId: Flow<String> = store.data.map { it[QA_MODEL_ID] ?: "" }
+
+    /**
+     * Whether to offload model layers to the GPU.
+     *
+     * On by default now that Vulkan initialises on 1.1 drivers, but kept
+     * switchable: Mali drivers on older Android builds are the flakiest part of
+     * this path, and a user seeing garbage output or a hang needs a way back to
+     * the CPU that does not involve reinstalling.
+     */
+    val gpuAcceleration: Flow<Boolean> = store.data.map { it[GPU_ACCELERATION] ?: true }
+
+    suspend fun setGpuAcceleration(enabled: Boolean) =
+        store.edit { it[GPU_ACCELERATION] = enabled }
+
+    suspend fun setQaModelId(id: String) = store.edit { it[QA_MODEL_ID] = id }
+
+    /**
+     * ONNX Runtime execution provider for speech synthesis: "cpu" or "nnapi".
+     *
+     * CPU by default. Every engine already synthesises faster than playback, so
+     * there is nothing to gain for live narration — this is for bulk audiobook
+     * generation, and only on devices whose NNAPI driver accepts the graph.
+     */
+    val ttsProvider: Flow<String> = store.data.map { it[TTS_PROVIDER] ?: "cpu" }
+
+    suspend fun setTtsProvider(provider: String) =
+        store.edit { it[TTS_PROVIDER] = provider }
+
+    /**
+     * Which model wins when more than one is installed for a job: the one
+     * measured fastest, the one picked for quality, or left to the user.
+     *
+     * One switch for every job rather than one each — a device with an
+     * accelerator either has one worth chasing everywhere or nowhere, and a
+     * user does not think about "prioritise search" and "prioritise
+     * characters" as different questions.
+     *
+     * Manual by default: auto-selection overrides an explicit choice the user
+     * may have made for a reason a benchmark cannot see, and should only start
+     * doing that once asked.
+     */
+    val modelPriority: Flow<String> = store.data.map { it[MODEL_PRIORITY] ?: PRIORITY_MANUAL }
+
+    suspend fun setModelPriority(priority: String) =
+        store.edit { it[MODEL_PRIORITY] = priority }
+
+    /** Which embedder semantic search uses. */
+    val embeddingModelId: Flow<String> = store.data.map {
+        it[EMBEDDING_MODEL_ID] ?: com.skald.data.embeddings.EmbeddingModel.DEFAULT.id
+    }
+
+    suspend fun setEmbeddingModelId(id: String) =
+        store.edit { it[EMBEDDING_MODEL_ID] = id }
+
     suspend fun setOnlineMetadata(enabled: Boolean) =
         store.edit { it[ONLINE_METADATA] = enabled }
-
-    suspend fun setCharacterImages(enabled: Boolean) =
-        store.edit { it[CHARACTER_IMAGES] = enabled }
 
     suspend fun setDeepCharacterScan(enabled: Boolean) =
         store.edit { it[DEEP_SCAN] = enabled }
@@ -114,15 +165,32 @@ class TtsPreferences @Inject constructor(
     suspend fun setDeepScanModelId(id: String) =
         store.edit { it[DEEP_SCAN_MODEL_ID] = id }
 
-    private companion object {
+    val vulkanIsolateFailed: Flow<Boolean> = store.data.map { it[VULKAN_ISOLATE_FAILED] ?: false }
+
+    suspend fun setVulkanIsolateFailed(failed: Boolean) =
+        store.edit { it[VULKAN_ISOLATE_FAILED] = failed }
+
+    companion object {
         val ENGINE = stringPreferencesKey("engine")
         val VOICE = intPreferencesKey("voice")
         val SPEED = floatPreferencesKey("speed")
         val SLEEP_TIMER = intPreferencesKey("sleep_timer")
         val CHARACTER_VOICES = booleanPreferencesKey("character_voices")
         val DEEP_SCAN = booleanPreferencesKey("deep_character_scan")
-        val CHARACTER_IMAGES = booleanPreferencesKey("character_images")
         val ONLINE_METADATA = booleanPreferencesKey("online_metadata")
+        val EMBEDDING_MODEL_ID = stringPreferencesKey("embedding_model_id")
+        val QA_MODEL_ID = stringPreferencesKey("qa_model_id")
+        val GPU_ACCELERATION = booleanPreferencesKey("gpu_acceleration")
+        val TTS_PROVIDER = stringPreferencesKey("tts_provider")
+        val MODEL_PRIORITY = stringPreferencesKey("model_priority")
+
+        const val PRIORITY_MANUAL = "manual"
+        const val PRIORITY_SPEED = "speed"
+        const val PRIORITY_QUALITY = "quality"
+
+        /** [TTS_PROVIDER] value meaning "whichever the last hardware test measured faster". */
+        const val PROVIDER_AUTO = "auto"
         val DEEP_SCAN_MODEL_ID = stringPreferencesKey("deep_scan_model_id")
+        val VULKAN_ISOLATE_FAILED = booleanPreferencesKey("vulkan_isolate_failed")
     }
 }

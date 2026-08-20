@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -46,6 +47,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
@@ -66,6 +68,7 @@ import com.skald.presentation.novel_search.NovelSearchState
 import com.skald.ui.common.components.common.AnalysisProgressCard
 import com.skald.ui.common.components.common.SearchTextField
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.components.placeholder.EmptyPlaceholder
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -265,10 +268,24 @@ fun NovelSearchContent(
                     }
                 }
             } else if (state.results.isEmpty() && !state.searching) {
-                item { Hint(stringResource(R.string.novel_search_no_results, state.query)) }
+                item(key = "no-results") {
+                    EmptyPlaceholder(
+                        // fillParentMaxSize, not a bare call: EmptyPlaceholder
+                        // scrolls internally, and a lazy item measures its child
+                        // with an unbounded height — which Compose rejects at
+                        // draw time with "Vertically scrollable component was
+                        // measured with an infinity maximum height constraints".
+                        modifier = Modifier.fillParentMaxSize(),
+                        message = stringResource(R.string.novel_search_no_results, state.query),
+                        icon = rememberVectorPainter(Icons.Outlined.SearchOff)
+                    )
+                }
             }
 
-            items(state.results) { result ->
+            items(
+                state.results,
+                key = { "${it.type}-${it.readerIndex}-${it.startOffset}" }
+            ) { result ->
                 ResultRow(result = result, onClick = { onOpenResult(result) })
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
@@ -405,7 +422,7 @@ private fun CharacterRow(character: NovelEntity, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+) {
         Box(
             modifier = Modifier
                 .size(44.dp)
@@ -413,6 +430,14 @@ private fun CharacterRow(character: NovelEntity, onClick: () -> Unit) {
                 .background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center
         ) {
+            // The initial is drawn first so a thumbnail that fails to load (or
+            // that is still arriving) leaves a letter, not an empty circle.
+            StyledText(
+                text = character.name.take(1).uppercase(),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            )
             val thumbnail = character.image.thumbnailUrl ?: character.image.imageUrl
             if (thumbnail != null) {
                 AsyncImage(
@@ -420,13 +445,6 @@ private fun CharacterRow(character: NovelEntity, onClick: () -> Unit) {
                     contentDescription = character.name,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
-                )
-            } else {
-                StyledText(
-                    text = character.name.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
                 )
             }
         }

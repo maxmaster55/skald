@@ -20,6 +20,7 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import javax.inject.Inject
@@ -28,7 +29,12 @@ import javax.inject.Singleton
 /** Progress of getting a model onto the device, for a determinate progress bar. */
 sealed interface TtsInstallState {
     data class Downloading(val bytesRead: Long, val totalBytes: Long) : TtsInstallState {
-        val fraction: Float get() = if (totalBytes > 0) bytesRead.toFloat() / totalBytes else 0f
+        // A server that does not advertise a length (totalBytes == 0) or reports
+        // a length smaller than what it actually streams must never produce
+        // NaN/Infinity progress — callers feed this into a progress bar and a
+        // notification, neither of which tolerates those.
+        val fraction: Float
+            get() = if (totalBytes > 0) (bytesRead.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
     }
 
     /** Extraction has no cheap total, so this reports files rather than a fraction. */
@@ -67,6 +73,17 @@ class TtsModelInstaller @Inject constructor(
             destination.parentFile?.mkdirs()
             val partial = File(destination.parentFile, destination.name + ".part")
             try {
+                if (expectedBytes > 0) {
+                    val free = destination.parentFile?.freeSpace ?: 0L
+                    // freeSpace is 0 on some filesystems; only fail when it is
+                    // actually known to be too small.
+                    if (free > 0 && free < expectedBytes) {
+                        throw IOException(
+                            "Not enough free space (need ${expectedBytes / 1_000_000} MB, " +
+                                "have ${free / 1_000_000} MB)"
+                        )
+                    }
+                }
                 download(url, partial, expectedBytes) { read, total ->
                     emit(TtsInstallState.Downloading(read, total))
                 }
@@ -152,6 +169,17 @@ class TtsModelInstaller @Inject constructor(
         }
 
         try {
+            // Reject error responses before reading any body: a gated (401/403)
+            // or missing (404) file must surface as a readable failure instead of
+            // a cryptic socket error, and never be written to disk as a .gguf.
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val reason = when (code) {
+                    401, 403 -> "access denied — this model may be gated"
+                    else -> "server error"
+                }
+                throw IOException("$reason (HTTP $code) for $url")
+            }
             // Releases are served from a CDN and the length is not always
             // advertised; fall back to the published estimate so the progress
             // bar stays determinate.

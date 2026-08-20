@@ -19,7 +19,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -31,6 +36,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import com.skald.domain.model.analysis.Highlight
 import com.skald.domain.model.reader.ReaderText.Text
 import com.skald.presentation.reader.ReaderEvent
@@ -58,6 +64,10 @@ fun LazyItemScope.ReaderLayoutTextParagraph(
     doubleClickTranslation: Boolean,
     highlightedReading: Boolean,
     highlightedReadingThickness: FontWeight,
+    /** When this block is the one being read aloud, a small overlay marks it. */
+    currentReadingBlockIndex: Int = -1,
+    /** How opaque the read-aloud overlay is, 0f..1f. */
+    highlightedReadingAlpha: Float = 0.18f,
     toolbarHidden: Boolean,
     /** Saved highlights that touch this paragraph. Usually empty. */
     highlights: List<Highlight> = emptyList(),
@@ -98,6 +108,42 @@ fun LazyItemScope.ReaderLayoutTextParagraph(
             text = line,
             onTextLayout = { layout = it },
             modifier = Modifier.then(
+                // The small overlay that follows the paragraph being read aloud.
+                // Drawn as rounded capsules behind each text line — from the
+                // layout, not the paragraph box — so it hugs the words rather
+                // than painting a full-width bar, and coloured by the active
+                // colour preset so it changes with the theme.
+                if (currentReadingBlockIndex == readerIndex) {
+                    Modifier.drawBehind {
+                        val current = layout ?: return@drawBehind
+                        val padX = with(density) { 4.dp.toPx() }
+                        for (i in 0 until current.lineCount) {
+                            val top = current.getLineTop(i)
+                            val bottom = current.getLineBottom(i)
+                            val left = current.getLineLeft(i) - padX
+                            val right = current.getLineRight(i) + padX
+                            val radius = CornerRadius((bottom - top) / 2)
+                            // A single selection-style band: the capsule rounding
+                            // only where the paragraph begins and ends — the left
+                            // edge of the first line and the right edge of the
+                            // last — while the lines in between stay square, like
+                            // text-selection in a word processor.
+                            val path = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        Rect(left, top, right, bottom),
+                                        topLeft = if (i == 0) radius else CornerRadius.Zero,
+                                        topRight = if (i == current.lineCount - 1) radius else CornerRadius.Zero,
+                                        bottomRight = if (i == current.lineCount - 1) radius else CornerRadius.Zero,
+                                        bottomLeft = if (i == 0) radius else CornerRadius.Zero
+                                    )
+                                )
+                            }
+                            drawPath(path, color = fontColor.copy(alpha = highlightedReadingAlpha))
+                        }
+                    }
+                } else Modifier
+            ).then(
                 // Only attached when there is something to tap. A paragraph with
                 // no highlights keeps exactly the gesture handling it had before.
                 if (highlights.isNotEmpty() && toolbarHidden) {

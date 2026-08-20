@@ -40,6 +40,20 @@ interface AnalysisRepository {
     fun cancelAnalysis(bookId: Int)
 
     /**
+     * Mark every indexed book for re-embedding.
+     *
+     * Vectors are stored under the engine's id, so after a model change the old
+     * ones match nothing and semantic search silently returns zero hits — which
+     * reads as "the embedding model is bad" rather than "there is no index".
+     * The stage was claimed to re-run on its own; nothing actually reset it, so
+     * a finished book kept its stale vectors for ever.
+     */
+    suspend fun invalidateEmbeddings()
+
+    /** Re-run the online cover/blurb lookup for one book, without a full re-analysis. */
+    fun refetchMetadata(bookId: Int)
+
+    /**
      * Whether the optional sentence-embedding model is on the device. Search
      * works without it — lexically — so this gates an offer, not the feature.
      */

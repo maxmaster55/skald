@@ -1,13 +1,44 @@
 <!--
-  ~ Book's Story — free and open-source Material You eBook reader.
-  ~ Copyright (C) 2024-2026 Acclorite
+  ~ Skald — audiobook-first eBook reader with on-device neural TTS.
+  ~ Copyright (C) 2026 Skald contributors
   ~ SPDX-License-Identifier: GPL-3.0-only
   -->
 
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:drawable="@drawable/app_icon"
-        android:height="80.dp"
-        android:width="80.dp"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Cover boards, wrapping outside each page and hooking under it -->
+    <path android:fillColor="#FF3B6F86" android:pathData="M22.95,40.74 C22.95,39.56 23.71,38.94 25.17,38.94 L26.25,38.94 L26.76,69.26 C34.99,70.3 43.23,72.96 51.15,76.86 C41.96,76.62 32.46,75.91 25.17,75.43 C23.71,75.34 22.95,74.72 22.95,73.53 Z" />
+    <path android:fillColor="#FF3B6F86" android:pathData="M85.05,40.74 C85.05,39.56 84.29,38.94 82.83,38.94 L81.75,38.94 L81.24,69.26 C73.01,70.3 64.77,72.96 56.85,76.86 C66.04,76.62 75.54,75.91 82.83,75.43 C84.29,75.34 85.05,74.72 85.05,73.53 Z" />
+    <!-- The spread; the right page is lit a shade brighter so the gutter reads -->
+    <path android:pathData="M32.14,31.81 C41.33,32.67 48.93,35.75 52.61,40.74 L52.99,75.48 C46.4,72.96 38.79,70.3 30.43,69.26 L29.86,33.85 C29.86,32.43 30.68,31.81 32.14,31.81 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear"
+                android:startX="22.3" android:startY="31.2" android:endX="85.7" android:endY="78.8">
+                <item android:color="#FF8CC4D8" android:offset="0" />
+                <item android:color="#FF41758A" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M75.86,31.81 C66.67,32.67 59.07,35.75 55.39,40.74 L55.01,75.48 C61.6,72.96 69.21,70.3 77.57,69.26 L78.14,33.85 C78.14,32.43 77.32,31.81 75.86,31.81 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear"
+                android:startX="85.7" android:startY="31.2" android:endX="22.3" android:endY="78.8">
+                <item android:color="#FFA9DDEE" android:offset="0" />
+                <item android:color="#FF4F8AA0" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54.81,37.06 C55.34,39.67 55.94,41.39 56.71,42.48 Q57.82,45.66 60.29,47.09 C61.14,48.09 62.47,48.86 64.5,49.54 Q66.29,50.58 64.5,51.62 C62.47,52.3 61.14,53.08 60.29,54.07 Q57.82,55.5 56.71,58.68 C55.94,59.77 55.34,61.49 54.81,64.1 Q54,66.4 53.19,64.1 C52.66,61.49 52.06,59.77 51.29,58.68 Q50.18,55.5 47.71,54.07 C46.86,53.08 45.53,52.3 43.5,51.62 Q41.71,50.58 43.5,49.54 C45.53,48.86 46.86,48.09 47.71,47.09 Q50.18,45.66 51.29,42.48 C52.06,41.39 52.66,39.67 53.19,37.06 Q54,34.76 54.81,37.06 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear"
+                android:startX="69.8" android:startY="36.0" android:endX="38.2" android:endY="71.6">
+                <item android:color="#FFFFFFFF" android:offset="0" />
+                <item android:color="#FF8FE0F5" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

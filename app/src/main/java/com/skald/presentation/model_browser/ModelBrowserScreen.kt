@@ -33,14 +33,20 @@ data object ModelBrowserScreen : Screen, Parcelable {
             state = state.value,
             onQueryChange = screenModel::onQueryChange,
             onSearch = screenModel::search,
+            onToggleTag = screenModel::toggleTag,
+            onToggleKind = screenModel::toggleKind,
             onOpenRepo = screenModel::openRepo,
             onCloseRepo = screenModel::closeRepo,
-            onAdd = { file ->
+            onAddOrDownload = { file ->
                 // Added and downloaded in one gesture: a model in the picker that
                 // is not on disk is just a row that fails when selected.
-                screenModel.add(file) { model ->
+                screenModel.addOrDownload(file) { model ->
                     TtsDownloadService.downloadModel(context, model)
                 }
+            },
+            onCancelDownload = {
+                TtsDownloadService.cancel(context)
+                screenModel.cancelDownload()
             },
             onBack = { navigator.pop() }
         )

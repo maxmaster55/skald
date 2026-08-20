@@ -18,11 +18,13 @@ import org.junit.Test
 class BookMetadataRankTest {
 
     private fun candidate(title: String, author: String, cover: Long? = 1L) = BookCandidate(
-        workKey = "/works/$title",
+        source = MetadataSource.OPEN_LIBRARY,
+        sourceId = "/works/$title",
         title = title,
         authors = listOf(author),
         firstPublishYear = 1813,
-        coverId = cover
+        coverUrl = cover?.let { "https://covers.openlibrary.org/b/id/$it-L.jpg" },
+        sourceUrl = "https://openlibrary.org/works/$title"
     )
 
     @Test
@@ -32,8 +34,8 @@ class BookMetadataRankTest {
                 candidate("Pride and Prejudice and Zombies", "Seth Grahame-Smith"),
                 candidate("Pride and Prejudice", "Jane Austen")
             ),
-            title = "Pride and Prejudice",
-            author = "Jane Austen"
+            queryTitle = "Pride and Prejudice",
+            queryAuthor = "Jane Austen"
         )
 
         assertEquals("Pride and Prejudice", ranked.first().title)
@@ -43,8 +45,8 @@ class BookMetadataRankTest {
     fun `punctuation and case do not break a match`() {
         val ranked = rankCandidates(
             listOf(candidate("The Clockmaker's Bargain", "A. Writer")),
-            title = "the clockmakers bargain",
-            author = "A. Writer"
+            queryTitle = "the clockmakers bargain",
+            queryAuthor = "A. Writer"
         )
 
         assertTrue(ranked.isNotEmpty())
@@ -54,8 +56,8 @@ class BookMetadataRankTest {
     fun `an unrelated book is rejected rather than guessed at`() {
         val ranked = rankCandidates(
             listOf(candidate("Moby Dick", "Herman Melville")),
-            title = "Pride and Prejudice",
-            author = "Jane Austen"
+            queryTitle = "Pride and Prejudice",
+            queryAuthor = "Jane Austen"
         )
 
         assertTrue("a wrong cover is worse than none", ranked.isEmpty())
@@ -66,8 +68,8 @@ class BookMetadataRankTest {
         // Same title, different author: too weak to put artwork on someone's shelf.
         val ranked = rankCandidates(
             listOf(candidate("Bargain", "Someone Else", cover = null)),
-            title = "The Clockmakers Bargain",
-            author = "A. Writer"
+            queryTitle = "The Clockmakers Bargain",
+            queryAuthor = "A. Writer"
         )
 
         assertTrue(ranked.isEmpty())

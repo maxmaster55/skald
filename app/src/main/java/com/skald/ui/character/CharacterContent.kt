@@ -10,6 +10,8 @@ package com.skald.ui.character
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -114,12 +117,7 @@ fun CharacterContent(
             }
 
             Spacer(Modifier.height(12.dp))
-            StyledText(
-                text = description(state),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            )
+            StatChips(state)
 
             state.sourceName?.takeIf { state.imageUrl != null }?.let { source ->
                 Spacer(Modifier.height(6.dp))
@@ -133,7 +131,7 @@ fun CharacterContent(
 
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onFindAlternatives, enabled = !state.searching) {
+                FilledTonalButton(onClick = onFindAlternatives, enabled = !state.searching) {
                     StyledText(
                         stringResource(
                             if (state.imageUrl == null) R.string.character_find_image
@@ -149,6 +147,7 @@ fun CharacterContent(
             }
 
             if (state.searching) {
+                Spacer(Modifier.height(16.dp))
                 CircularProgressIndicator(Modifier.size(22.dp))
             }
 
@@ -234,12 +233,38 @@ private fun Portrait(state: CharacterState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun description(state: CharacterState): String = buildList {
-    add(stringResource(R.string.novel_search_character_mentions, state.mentionCount))
-    state.gender?.takeIf { !it.equals("UNKNOWN", ignoreCase = true) }?.let { add(it.lowercase()) }
-    if (state.firstChapterIndex >= 0) {
-        add(stringResource(R.string.novel_search_character_first_chapter, state.firstChapterIndex + 1))
+private fun StatChips(state: CharacterState) {
+    // These read as four separate facts, so they are shown as four things. Run
+    // together on one line, separated by interpuncts, they scanned as a single
+    // grey sentence that the eye skipped.
+    val stats = buildList {
+        add(stringResource(R.string.novel_search_character_mentions, state.mentionCount))
+        state.gender?.takeIf { !it.equals("UNKNOWN", ignoreCase = true) }?.let { add(it.lowercase()) }
+        if (state.firstChapterIndex >= 0) {
+            add(stringResource(R.string.novel_search_character_first_chapter, state.firstChapterIndex + 1))
+        }
+        state.importance.takeIf { it != "UNKNOWN" }?.let { add(it.lowercase()) }
     }
-    state.importance.takeIf { it != "UNKNOWN" }?.let { add(it.lowercase()) }
-}.joinToString(" · ")
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        stats.forEach { stat ->
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                StyledText(
+                    text = stat,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
+            }
+        }
+    }
+}

@@ -48,6 +48,10 @@ class NovelRagService @Inject constructor(
         question: String
     ): RagAnswer = withContext(Dispatchers.Default) {
         val passages = searchEngine.rankedChunks(bookId, question, MAX_PASSAGES)
+        // Logged before the early return, because "no answer" looks identical
+        // whether retrieval found nothing or the model failed, and those have
+        // completely different fixes.
+        logD(TAG, "rag: asked book=$bookId passages=${passages.size} llm=${llm.isAvailable()}")
 
         if (passages.isEmpty()) {
             return@withContext RagAnswer(
