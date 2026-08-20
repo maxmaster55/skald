@@ -23,6 +23,7 @@ import com.skald.R
 import com.skald.core.log.logI
 import com.skald.data.analysis.NovelAnalyzer
 import com.skald.data.local.room.BookDatabase
+import com.skald.data.settings.SettingsManager
 import com.skald.domain.model.analysis.AnalysisProgress
 import com.skald.domain.model.analysis.AnalysisStatus
 import dagger.hilt.android.AndroidEntryPoint
@@ -61,6 +62,9 @@ class NovelAnalysisService : Service() {
 
     @Inject
     lateinit var database: BookDatabase
+
+    @Inject
+    lateinit var settingsManager: SettingsManager
 
     private val scope = CoroutineScope(SupervisorJob())
     private val queue = Channel<Int>(Channel.UNLIMITED)
@@ -302,6 +306,8 @@ class NovelAnalysisService : Service() {
             // the user having just asked for this to go away, so it gets none.
             AnalysisStatus.FAILED -> notify(failureNotification(progress))
             AnalysisStatus.CANCELLED -> Unit
+            AnalysisStatus.DONE ->
+                if (settingsManager.notifyAnalysisComplete.lastValue) notify(progressNotification(progress))
             else -> notify(progressNotification(progress))
         }
     }
