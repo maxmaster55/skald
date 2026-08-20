@@ -39,10 +39,23 @@ class CharacterAnalyzerProvider @Inject constructor(
 
     private val isolatedVulkan = IsolatedVulkanGenerator.get(application, preferences)
 
-    /** The model the user picked, used to resolve paths and download targets. */
+    /**
+     * The model the user picked, used to resolve paths and download targets.
+     *
+     * Seeded with the default and corrected once the persisted choice loads
+     * (see [init] / [restoreSelection]) rather than read with a `runBlocking`
+     * DataStore call in the constructor: this is a Hilt `@Singleton` very
+     * likely resolved on the main thread the first time a screen touches it,
+     * and stacking synchronous reads there is real cold-start jank.
+     * [DeepScanModel.DEFAULT] is always a safe fallback — it is also what
+     * every other lookup here already falls back to.
+     */
     @Volatile
-    var selectedModel: DeepScanModel = restoreSelection()
+    var selectedModel: DeepScanModel = DeepScanModel.DEFAULT
         private set
+
+    @Volatile
+    private var selectedModelId: String = selectedModel.id
 
     /** Where the selected deep-scan model lives once downloaded. */
     val modelFile: File
@@ -109,9 +122,15 @@ class CharacterAnalyzerProvider @Inject constructor(
         runBlocking { preferences.setQaModelId(qaModelId) }
     }
 
+    /**
+     * Seeded empty — meaning "no override, fall back to [selectedLlmModel]" —
+     * and corrected once [init]'s collector loads the persisted value, rather
+     * than a `runBlocking` DataStore read taken while Hilt builds this
+     * singleton. An empty id already means exactly the same thing [qaModel]'s
+     * fallback does, so there is nothing unsafe about the seed.
+     */
     @Volatile
-    private var qaModelId: String =
-        runBlocking { runCatching { preferences.qaModelId.first() }.getOrDefault("") }
+    private var qaModelId: String = ""
 
     fun removeCustomModel(model: com.skald.data.models.LlmModel) {
         modelFileFor(model).delete()
@@ -130,15 +149,15 @@ class CharacterAnalyzerProvider @Inject constructor(
     /**
      * Kept in step with the store rather than read once at construction.
      *
-     * It used to be a single runBlocking snapshot taken when Hilt built this
-     * singleton, and nothing refreshed it after a download — so a model added
-     * from the Hub simply never appeared in the picker until the app was
-     * restarted. Collecting the flow means the list is correct the moment the
-     * store changes.
+     * Seeded empty and filled in by [init]'s collector rather than a
+     * `runBlocking` snapshot taken when Hilt built this singleton — that
+     * snapshot ran on whatever thread first resolved this singleton, very
+     * likely the main thread, and a synchronous DataStore read there is
+     * cold-start jank. The list becomes correct within one collection cycle
+     * of construction, same as it always was after a later change.
      */
     @Volatile
-    private var cachedCustomModels: List<com.skald.data.models.LlmModel> =
-        runBlocking { runCatching { customModels.models.first() }.getOrDefault(emptyList()) }
+    private var cachedCustomModels: List<com.skald.data.models.LlmModel> = emptyList()
 
     private val scope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
@@ -146,15 +165,16 @@ class CharacterAnalyzerProvider @Inject constructor(
 
     init {
         scope.launch { customModels.models.collect { cachedCustomModels = it } }
+        scope.launch { restoreSelection() }
+        scope.launch {
+            qaModelId = runCatching { preferences.qaModelId.first() }.getOrDefault("")
+        }
     }
 
     fun refreshCustomModels() {
         cachedCustomModels =
             runBlocking { runCatching { customModels.models.first() }.getOrDefault(emptyList()) }
     }
-
-    @Volatile
-    private var selectedModelId: String = selectedModel.id
 
     fun selectModel(model: DeepScanModel) {
         if (model == selectedModel) return
@@ -308,15 +328,24 @@ class CharacterAnalyzerProvider @Inject constructor(
         } else null
     }
 
-    private fun restoreSelection(): DeepScanModel {
-        val id = runBlocking { preferences.deepScanModelId.first() }
+    /**
+     * Loads the persisted deep-scan model choice and corrects it in place.
+     *
+     * Runs off the constructing thread (launched from [init] on
+     * [kotlinx.coroutines.Dispatchers.IO]) rather than blocking it with
+     * `runBlocking`, since [selectedModel] is already safely seeded with
+     * [DeepScanModel.DEFAULT] until this completes.
+     */
+    private suspend fun restoreSelection() {
+        val id = preferences.deepScanModelId.first()
         val model = DeepScanModel.fromId(id)
         if (model.id != id) {
             // Persisted value pointed at a model we no longer ship; write the
             // default back so the setting and the catalog agree again.
-            runBlocking { preferences.setDeepScanModelId(model.id) }
+            preferences.setDeepScanModelId(model.id)
         }
-        return model
+        selectedModel = model
+        selectedModelId = model.id
     }
 
     private companion object {
