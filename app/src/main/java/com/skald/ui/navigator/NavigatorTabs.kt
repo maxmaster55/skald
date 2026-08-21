@@ -39,6 +39,7 @@ fun NavigatorTabs(
     navigationBar: @Composable () -> Unit,
     navigationRail: @Composable () -> Unit,
     mascotStatusController: MascotStatusController,
+    showMascot: Boolean = true,
     content: @Composable (Screen) -> Unit
 ) {
     val windowClass = calculateWindowSizeClass(activity = LocalActivity.current)
@@ -78,12 +79,16 @@ fun NavigatorTabs(
                         content(it)
                     }
                 )
-                MascotStatusHost(
-                    controller = mascotStatusController,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(12.dp)
-                )
+                // Chat owns a larger, persistent companion inside its layout;
+                // other tabs use this compact app-wide status surface.
+                if (showMascot) {
+                    MascotStatusHost(
+                        controller = mascotStatusController,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(12.dp)
+                    )
+                }
             }
         }
     }

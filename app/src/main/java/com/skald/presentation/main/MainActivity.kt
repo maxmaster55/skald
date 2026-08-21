@@ -49,6 +49,8 @@ import com.skald.presentation.mascot.MascotStatusController
 import com.skald.presentation.navigator.StackEvent
 import com.skald.ui.main.MascotStatusHost
 import com.skald.presentation.player.PlayerScreen
+import com.skald.presentation.reader.ReaderScreen
+import com.skald.presentation.settings.MascotSettingsScreen
 import com.skald.presentation.settings.SettingsModel
 import com.skald.presentation.start.StartScreen
 import com.skald.ui.common.components.navigation_bar.NavigationBar
@@ -227,7 +229,8 @@ class MainActivity : AppCompatActivity() {
                                                 showLabels = settings.showNavigationLabels.value
                                             )
                                         },
-                                        mascotStatusController = mascotStatusController
+                                        mascotStatusController = mascotStatusController,
+                                        showMascot = screen !is ChatScreen
                                     ) { tab ->
                                         tab.Content()
                                     }
@@ -236,10 +239,16 @@ class MainActivity : AppCompatActivity() {
                                 else -> {
                                     Box(Modifier.fillMaxSize()) {
                                         screen.Content()
-                                        MascotStatusHost(
-                                            mascotStatusController,
-                                            Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                                        )
+                                        // Reading is an immersive surface and the
+                                        // mascot settings page already contains a
+                                        // large live preview. Do not float another
+                                        // companion over either screen's content.
+                                        if (screen !is ReaderScreen && screen !is MascotSettingsScreen) {
+                                            MascotStatusHost(
+                                                mascotStatusController,
+                                                Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
