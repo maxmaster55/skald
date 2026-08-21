@@ -268,10 +268,23 @@ class NarrationPlayer(
                 job.isActive
             }
             if (!job.isActive) return
-            // A single sentence failing to synthesize (a flaky system engine, a
-            // stray character) must not end the book — skip it and read on.
-            // Cancellation, which is what a seek or stop looks like, is handled
-            // by the job.isActive check above, not here.
+            if (result.isFailure) {
+                // Never advance past a failed sentence. In particular, a
+                // system TTS callback can fail before producing any PCM; the
+                // old code ignored Result and rapidly skipped the whole book.
+                val error = result.exceptionOrNull()
+                android.util.Log.e("SkaldPlay", "render failed i=$i", error)
+                if (job.isActive) {
+                    runCatching { track.pause() }
+                    _state.update {
+                        it.copy(
+                            status = NarrationStatus.ERROR,
+                            errorMessage = error?.message ?: "Narration failed"
+                        )
+                    }
+                }
+                return
+            }
         }
 
         if (job.isActive) _state.update { it.copy(status = NarrationStatus.ENDED) }

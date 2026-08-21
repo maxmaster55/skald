@@ -45,6 +45,10 @@ class AnalysisRepositoryImpl @Inject constructor(
     private val analyzer: NovelAnalyzer,
     private val embeddings: EmbeddingEngineProvider
 ) : AnalysisRepository {
+    /** Process-start resume is a DB preflight, not an unconditional FGS launch. */
+    private val resumeScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate
+    )
 
     /**
      * The stored record is the source of truth, but it is only written once a
@@ -100,7 +104,14 @@ class AnalysisRepositoryImpl @Inject constructor(
     }
 
     override fun resumeUnfinished() {
-        NovelAnalysisService.resumeAll(application)
+        resumeScope.launch {
+            val unfinished = withContext(Dispatchers.IO) {
+                database.analysisDao.getUnfinishedAnalyses().isNotEmpty()
+            }
+            if (unfinished) {
+                NovelAnalysisService.resumeAll(application)
+            }
+        }
     }
 
     override fun cancelAnalysis(bookId: Int) {

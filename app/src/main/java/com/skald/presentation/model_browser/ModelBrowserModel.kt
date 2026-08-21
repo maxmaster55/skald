@@ -420,19 +420,17 @@ private val EMBEDDING_HINTS = listOf(
 /**
  * The formats that can run on the selected hardware.
  *
- * Both accelerator tags resolve to TFLite, and that is not a bug: a TFLite graph
- * is the only thing here that can be handed to NNAPI or to a GPU delegate at
- * all. GGUF goes through llama.cpp, which has no NPU backend and no GPU backend
- * this class of phone can reach. Selecting both narrows nothing, which is the
- * honest outcome — the alternative is a filter that pretends to distinguish two
- * things the runtime does not.
+ * GGUF reaches CPU and proven Vulkan/OpenCL GPU paths through llama.cpp; TFLite
+ * reaches NNAPI and GPU delegates. A GPU filter therefore includes both formats,
+ * while NPU remains TFLite-only.
  */
 private fun Set<Accelerator>.formats(): Set<ModelFormat> = when {
     isEmpty() -> ModelFormat.entries.toSet()
-    else -> mapTo(mutableSetOf()) { tag ->
+    else -> flatMapTo(mutableSetOf()) { tag ->
         when (tag) {
-            Accelerator.CPU -> ModelFormat.GGUF
-            Accelerator.NPU, Accelerator.GPU -> ModelFormat.TFLITE
+            Accelerator.CPU -> setOf(ModelFormat.GGUF)
+            Accelerator.NPU -> setOf(ModelFormat.TFLITE)
+            Accelerator.GPU -> setOf(ModelFormat.GGUF, ModelFormat.TFLITE)
         }
     }
 }

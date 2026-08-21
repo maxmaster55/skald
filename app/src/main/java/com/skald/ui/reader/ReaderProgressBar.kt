@@ -7,6 +7,9 @@
 package com.skald.ui.reader
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -16,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.theme.model.HorizontalAlignment
 
@@ -23,6 +27,7 @@ import com.skald.ui.theme.model.HorizontalAlignment
 fun ReaderProgressBar(
     progress: String,
     progressBarPadding: Dp,
+    pillStyle: Boolean,
     progressBarAlignment: HorizontalAlignment,
     progressBarFontSize: TextUnit,
     fontColor: Color,
@@ -38,14 +43,21 @@ fun ReaderProgressBar(
         contentAlignment = progressBarAlignment.alignment
     ) {
         DisableSelection {
-            StyledText(
-                text = progress,
-                style = LocalTextStyle.current.copy(
-                    color = fontColor,
-                    fontSize = progressBarFontSize
-                ),
-                maxLines = 1
-            )
+            Surface(
+                color = if (pillStyle) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f) else Color.Transparent,
+                contentColor = fontColor,
+                shape = RoundedCornerShape(if (pillStyle) 50 else 0)
+            ) {
+                StyledText(
+                    text = progress,
+                    modifier = Modifier.padding(horizontal = if (pillStyle) 10.dp else 0.dp, vertical = if (pillStyle) 4.dp else 0.dp),
+                    style = LocalTextStyle.current.copy(
+                        color = fontColor,
+                        fontSize = progressBarFontSize
+                    ),
+                    maxLines = 1
+                )
+            }
         }
     }
 }

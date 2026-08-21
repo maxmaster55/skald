@@ -33,6 +33,24 @@ import com.skald.ui.common.helpers.noRippleClickable
 import com.skald.ui.reader.model.ExpandableChapter
 import com.skald.ui.theme.ExpandingTransition
 
+private fun List<ExpandableChapter>.itemIndexOf(chapter: Chapter?): Int {
+    if (chapter == null) return 0
+
+    var itemIndex = 0
+    for (expandableChapter in this) {
+        if (expandableChapter.parent.id == chapter.id) return itemIndex
+        itemIndex++
+
+        val childIndex = expandableChapter.chapters
+            ?.indexOfFirst { it.id == chapter.id }
+            ?: -1
+        if (childIndex >= 0) return itemIndex + childIndex
+
+        itemIndex += expandableChapter.chapters?.size ?: 0
+    }
+    return 0
+}
+
 @Composable
 fun ReaderChaptersDrawer(
     show: Boolean,
@@ -49,7 +67,17 @@ fun ReaderChaptersDrawer(
                 val chapter = chapters.getOrNull(index) ?: continue
                 when (chapter.nested) {
                     false -> {
-                        val children = chapters.drop(index + 1).takeWhile { it.nested }
+                        // Build the child range in the same pass as the parent
+                        // traversal. Repeated suffix scans become quadratic for
+                        // books with many chapters and make the drawer appear
+                        // to hang while it is being opened.
+                        val children = buildList {
+                            var childIndex = index + 1
+                            while (childIndex < chapters.size && chapters[childIndex].nested) {
+                                add(chapters[childIndex])
+                                childIndex++
+                            }
+                        }
                         add(
                             ExpandableChapter(
                                 parent = chapter,
@@ -76,9 +104,13 @@ fun ReaderChaptersDrawer(
         }
     }
 
+    val startIndex = remember(expandableChapters, currentChapter?.id) {
+        expandableChapters.itemIndexOf(currentChapter)
+    }
+
     ModalDrawer(
         show = show,
-        startIndex = chapters.indexOf(currentChapter).takeIf { it != -1 } ?: 0,
+        startIndex = startIndex,
         onDismissRequest = { dismissDrawer(ReaderEvent.OnDismissDrawer) },
         header = {
             ModalDrawerTitleItem(
@@ -105,7 +137,7 @@ fun ReaderChaptersDrawer(
                         maxLines = 1
                     )
 
-                    if (expandableChapter.parent == currentChapter) {
+                    if (expandableChapter.parent.id == currentChapter?.id) {
                         Spacer(modifier = Modifier.width(18.dp))
                         StyledText(text = "${currentChapterProgress.calculateProgress(0)}%")
                     }
@@ -162,7 +194,7 @@ fun ReaderChaptersDrawer(
                                 maxLines = 1
                             )
 
-                            if (chapter == currentChapter) {
+                            if (chapter.id == currentChapter?.id) {
                                 Spacer(modifier = Modifier.width(18.dp))
                                 StyledText(text = "${currentChapterProgress.calculateProgress(0)}%")
                             }

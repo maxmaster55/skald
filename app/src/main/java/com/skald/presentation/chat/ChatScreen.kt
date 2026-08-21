@@ -57,7 +57,9 @@ data class ChatScreen(
                     ReaderScreen(bookId = target, startReaderIndex = source.readerIndex)
                 )
             },
-            onChooseBook = model::chooseBook
+            onChooseBook = model::chooseBook,
+            onReset = model::reset,
+            onDeleteMessage = model::deleteMessage
         )
     }
 }

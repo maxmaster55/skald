@@ -156,10 +156,10 @@ enum class EmbeddingModel(
  * Capability is a property of the runtime, not of the device or the weights —
  * which is why it is answered here rather than probed. llama.cpp has no NPU
  * backend at all, and both of its GPU backends are unreachable for embeddings:
- * the Vulkan path exists only inside the isolated :llamavk deep-scan process,
- * and the OpenCL backend calls exit(1) on any GPU outside its Adreno/Intel
- * allowlist. MediaPipe's task library exposes a GPU delegate but no NNAPI one.
- * Only a raw TFLite interpreter can reach all three.
+ * the Vulkan path runs only inside the isolated :llamavk process, while the
+ * OpenCL path is used only after the shared allocation probe has approved it.
+ * MediaPipe's task library exposes a GPU delegate but no NNAPI one. Only a raw
+ * TFLite interpreter can reach all three.
  *
  * This says what is *possible*. Whether an accelerator is actually faster than
  * the CPU is a separate question, and one the engines answer by timing it.
@@ -168,8 +168,8 @@ enum class EmbeddingRuntime(val accelerators: Set<Accelerator>) {
     /** Pure Kotlin hashing — no model, and nothing to choose. */
     BUILT_IN(emptySet()),
 
-    /** GGUF through llama.cpp. CPU only on this hardware. */
-    LLAMA(setOf(Accelerator.CPU)),
+    /** GGUF through llama.cpp; Vulkan is isolated from the main process. */
+    LLAMA(setOf(Accelerator.CPU, Accelerator.GPU)),
 
     /** MediaPipe's TextEmbedder task: CPU or its own GPU delegate. */
     MEDIAPIPE(setOf(Accelerator.CPU, Accelerator.GPU)),

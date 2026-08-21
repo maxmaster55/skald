@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -31,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -105,12 +108,24 @@ fun ReaderBottomBar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        StyledText(
-            text = progress,
-            style = MaterialTheme.typography.titleLarge.copy(
-                color = MaterialTheme.colorScheme.onSurface
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            StyledText(
+                text = stringResource(R.string.reading_progress),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             )
-        )
+            StyledText(
+                text = progress,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            )
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             ReaderBottomBarCheckpoints(
@@ -250,9 +265,13 @@ private fun ReaderBottomBarSlider(
         if (isDragging.value) book.progress
         else animatedProgress.value
     }
+    val progressDescription = stringResource(R.string.reading_progress)
 
     Slider(
         value = progress,
+        modifier = Modifier.semantics {
+            contentDescription = progressDescription
+        },
         enabled = !lockMenu,
         onValueChange = {
             if (listState.layoutInfo.totalItemsCount > 0) {

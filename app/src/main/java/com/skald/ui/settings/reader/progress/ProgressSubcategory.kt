@@ -17,6 +17,8 @@ import com.skald.R
 import com.skald.ui.settings.components.SettingsSubcategory
 import com.skald.ui.settings.reader.progress.components.ProgressBarAlignmentOption
 import com.skald.ui.settings.reader.progress.components.ProgressBarFontSizeOption
+import com.skald.ui.settings.reader.progress.components.ReaderProgressPillOption
+import com.skald.ui.settings.reader.progress.components.ReaderTopBarProgressOption
 import com.skald.ui.settings.reader.progress.components.ProgressBarOption
 import com.skald.ui.settings.reader.progress.components.ProgressBarPaddingOption
 import com.skald.ui.settings.reader.progress.components.ProgressCountOption
@@ -41,6 +43,13 @@ fun LazyListScope.ProgressSubcategory(
             ProgressBarOption()
         }
 
+        item {
+            ReaderTopBarProgressOption()
+        }
+
+        item {
+            ReaderProgressPillOption()
+        }
         item {
             ProgressBarFontSizeOption()
         }

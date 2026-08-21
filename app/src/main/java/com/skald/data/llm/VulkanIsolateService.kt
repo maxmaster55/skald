@@ -20,11 +20,13 @@ import android.os.Bundle
 import com.skald.data.llm.VulkanIsolateIpc.MSG_FREE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE_WITH_HANDLE
+import com.skald.data.llm.VulkanIsolateIpc.MSG_EMBED_WITH_HANDLE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_LOAD
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_BACKENDS
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_VULKAN
 import com.skald.data.llm.VulkanIsolateIpc.MSG_SHUTDOWN
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_ERROR
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_EMBED_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_FREE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_GENERATE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_LOAD_RESULT
@@ -57,6 +59,7 @@ class VulkanIsolateService : Service() {
             MSG_PROBE_BACKENDS -> handleProbeBackends(msg)
             MSG_LOAD -> handleLoad(msg)
             MSG_GENERATE_WITH_HANDLE -> handleGenerateWithHandle(msg)
+            MSG_EMBED_WITH_HANDLE -> handleEmbedWithHandle(msg)
             MSG_FREE -> handleFree(msg)
             MSG_SHUTDOWN -> { stopSelf(); true }
             else -> false
@@ -68,6 +71,8 @@ class VulkanIsolateService : Service() {
 
     /** Map from handle ID to native handle, per-client. */
     private val handleMap = ConcurrentHashMap<Long, Long>()
+    /** Native contexts are not re-entrant; serialize operations per handle. */
+    private val handleLocks = ConcurrentHashMap<Long, Any>()
     private val nextHandleId = AtomicLong(1)
 
     override fun onBind(intent: Intent): IBinder = messenger.getBinder()
@@ -83,10 +88,18 @@ class VulkanIsolateService : Service() {
     override fun onDestroy() {
         logD(TAG, "Vulkan isolate process shutting down")
         // Free any remaining handles
-        handleMap.forEach { (_, nativeHandle) ->
-            runCatching { LlamaJni.nativeFree(nativeHandle) }
+        handleMap.forEach { (handleId, nativeHandle) ->
+            val lock = handleLocks[handleId]
+            if (lock != null) {
+                synchronized(lock) {
+                    runCatching { LlamaJni.nativeFree(nativeHandle) }
+                }
+            } else {
+                runCatching { LlamaJni.nativeFree(nativeHandle) }
+            }
         }
         handleMap.clear()
+        handleLocks.clear()
         scope.cancel()
         super.onDestroy()
     }
@@ -186,6 +199,7 @@ class VulkanIsolateService : Service() {
                 }
                 val handleId = nextHandleId.getAndIncrement()
                 handleMap[handleId] = nativeHandle
+                handleLocks[handleId] = Any()
                 handleId
             }
 
@@ -228,7 +242,9 @@ class VulkanIsolateService : Service() {
 
         scope.launch {
             val result = runCatching {
-                LlamaJni.nativeGenerate(nativeHandle, prompt, nPredict)
+                synchronized(handleLocks[handleId] ?: Any()) {
+                    LlamaJni.nativeGenerate(nativeHandle, prompt, nPredict)
+                }
                     ?.toString(Charsets.UTF_8) ?: ""
             }
 
@@ -247,6 +263,52 @@ class VulkanIsolateService : Service() {
         return true
     }
 
+    private fun handleEmbedWithHandle(msg: Message): Boolean {
+        val replyTo = msg.replyTo ?: return false
+        val bundle = msg.getData()
+        val handleId = bundle.getLong("handleId", -1)
+        val text = bundle.getString("text") ?: return false
+        val nativeHandle = handleMap[handleId]
+        val lock = handleLocks[handleId]
+        if (nativeHandle == null || lock == null) {
+            sendError(replyTo, "unknown embedding handle")
+            return true
+        }
+
+        scope.launch {
+            val result = synchronized(lock) {
+                runCatching { LlamaJni.nativeEmbed(nativeHandle, text) }
+            }
+            val reply = Message.obtain(
+                null,
+                if (result.isSuccess && result.getOrNull() != null) {
+                    REPLY_EMBED_RESULT
+                } else {
+                    REPLY_ERROR
+                }
+            )
+            result.getOrNull()?.let { vector ->
+                reply.data = Bundle().apply { putFloatArray("embedding", vector) }
+            }
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send embed reply: ${e.message}")
+            }
+        }
+        return true
+    }
+
+    private fun sendError(replyTo: Messenger, detail: String) {
+        try {
+            replyTo.send(Message.obtain(null, REPLY_ERROR).apply {
+                data = Bundle().apply { putString("error", detail) }
+            })
+        } catch (e: RemoteException) {
+            logE(TAG, "Failed to send error reply: ${e.message}")
+        }
+    }
+
     private fun handleFree(msg: Message): Boolean {
         val replyTo = msg.replyTo ?: return false
         val bundle = msg.getData()
@@ -256,7 +318,12 @@ class VulkanIsolateService : Service() {
             val nativeHandle = handleMap.remove(handleId)
             val success = nativeHandle != null
             if (success) {
-                runCatching { LlamaJni.nativeFree(nativeHandle) }
+                val lock = handleLocks.remove(handleId)
+                if (lock != null) {
+                    synchronized(lock) {
+                        runCatching { LlamaJni.nativeFree(nativeHandle) }
+                    }
+                }
             }
 
             val reply = Message.obtain(null, if (success) REPLY_FREE_RESULT else REPLY_ERROR)

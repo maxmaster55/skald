@@ -24,6 +24,8 @@ import com.skald.data.tts.TtsInstallState
 import com.skald.data.tts.TtsModelInstaller
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
+import com.skald.presentation.mascot.MascotOperation
+import com.skald.presentation.mascot.MascotStatusController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -60,6 +62,11 @@ class ModelDownloadService : Service() {
 
     @Inject
     lateinit var preferences: com.skald.data.tts.TtsPreferences
+
+    @Inject
+    lateinit var mascotStatus: MascotStatusController
+
+    private var mascotToken: Long? = null
 
     private val scope = CoroutineScope(SupervisorJob())
     private var job: Job? = null
@@ -102,6 +109,7 @@ class ModelDownloadService : Service() {
         when (intent?.action) {
             ACTION_CANCEL -> {
                 job?.cancel()
+                mascotToken?.let { mascotStatus.cancel(it); mascotToken = null }
                 finish()
                 return START_NOT_STICKY
             }
@@ -131,6 +139,7 @@ class ModelDownloadService : Service() {
             val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: builtIn.id
 
             startForegroundWith(deepScanNotification(displayName, indeterminate = true, percent = 0))
+            mascotToken = mascotStatus.begin(MascotOperation.MODEL_DOWNLOAD)
             job = scope.launch {
                 // Any exception that escapes a download coroutine crashes the whole
                 // process, so every install is collected inside a guard that turns
@@ -146,11 +155,15 @@ class ModelDownloadService : Service() {
                             is TtsInstallState.Downloading -> notify(
                                 deepScanNotification(displayName, false, (install.fraction * 100).toInt())
                             )
-                            is TtsInstallState.Installed -> finish()
+                            is TtsInstallState.Installed -> {
+                                mascotToken?.let { mascotStatus.success(it); mascotToken = null }
+                                finish()
+                            }
                             is TtsInstallState.Failed -> {
                                 // Surface the failure instead of vanishing silently.
                                 android.util.Log.e("SkaldDeepScan", "download failed", install.cause)
                                 notifyFailure(displayName)
+                                mascotToken?.let { mascotStatus.error(it); mascotToken = null }
                                 finish()
                             }
                             else -> Unit
@@ -161,6 +174,7 @@ class ModelDownloadService : Service() {
                     android.util.Log.e("SkaldDeepScan", "download crashed", throwable)
                     _deepScanState.value = modelId to TtsInstallState.Failed(throwable)
                     notifyFailure(displayName)
+                    mascotToken?.let { mascotStatus.error(it); mascotToken = null }
                     finish()
                 }
             }
@@ -174,6 +188,7 @@ class ModelDownloadService : Service() {
             startForegroundWith(
                 modelNotification(getString(R.string.novel_search_semantic_model), true, 0)
             )
+            mascotToken = mascotStatus.begin(MascotOperation.MODEL_DOWNLOAD)
             job = scope.launch {
                 try {
 installer.installFile(
@@ -195,10 +210,14 @@ installer.installFile(
                                 )
                             )
 
-                            is TtsInstallState.Installed -> finish()
+                            is TtsInstallState.Installed -> {
+                                mascotToken?.let { mascotStatus.success(it); mascotToken = null }
+                                finish()
+                            }
                             is TtsInstallState.Failed -> {
                                 android.util.Log.e("SkaldSearchModel", "download failed", install.cause)
                                 notifyFailure(getString(R.string.novel_search_semantic_model))
+                                mascotToken?.let { mascotStatus.error(it); mascotToken = null }
                                 finish()
                             }
 
@@ -210,6 +229,7 @@ installer.installFile(
                     android.util.Log.e("SkaldSearchModel", "download crashed", throwable)
                     _searchModelState.value = TtsInstallState.Failed(throwable)
                     notifyFailure(getString(R.string.novel_search_semantic_model))
+                    mascotToken?.let { mascotStatus.error(it); mascotToken = null }
                     finish()
                 }
             }
@@ -227,6 +247,7 @@ installer.installFile(
         val model = engines.engine(engineId).model
         startForegroundWith(notification(model, indeterminate = true, percent = 0))
 
+        mascotToken = mascotStatus.begin(MascotOperation.MODEL_DOWNLOAD)
         job = scope.launch {
             installer.install(model).collect { install ->
                 _state.value = TtsDownloadState(engineId, install)
@@ -243,8 +264,14 @@ installer.installFile(
                         notification(model, indeterminate = true, percent = 0, extracting = true)
                     )
 
-                    is TtsInstallState.Installed,
-                    is TtsInstallState.Failed -> finish()
+                    is TtsInstallState.Installed -> {
+                        mascotToken?.let { mascotStatus.success(it); mascotToken = null }
+                        finish()
+                    }
+                    is TtsInstallState.Failed -> {
+                        mascotToken?.let { mascotStatus.error(it); mascotToken = null }
+                        finish()
+                    }
                 }
             }
         }
@@ -253,6 +280,7 @@ installer.installFile(
     }
 
     override fun onDestroy() {
+        mascotToken?.let { mascotStatus.cancel(it); mascotToken = null }
         scope.cancel()
         super.onDestroy()
     }

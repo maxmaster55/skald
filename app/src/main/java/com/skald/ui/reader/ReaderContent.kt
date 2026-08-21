@@ -59,6 +59,8 @@ fun ReaderContent(
     checkpoints: List<Checkpoint>,
     showMenu: Boolean,
     lockMenu: Boolean,
+    showProgressChip: Boolean,
+    progressPill: Boolean,
     contentPadding: PaddingValues,
     verticalPadding: Dp,
     readingMode: ReaderReadingMode,
@@ -134,7 +136,14 @@ fun ReaderContent(
         dismissBottomSheet = dismissBottomSheet
     )
 
-    if (isLoading || errorMessage == null) {
+    if (errorMessage != null) {
+        ReaderErrorPlaceholder(
+            errorMessage = errorMessage,
+            leave = leave,
+            navigateToBookInfo = navigateToBookInfo,
+            navigateBack = navigateBack
+        )
+    } else {
         ReaderScaffold(
             book = book,
             text = text,
@@ -171,6 +180,7 @@ fun ReaderContent(
             progress = progress,
             progressBar = progressBar,
             progressBarPadding = progressBarPadding,
+            showProgressChip = showProgressChip,
             progressBarAlignment = progressBarAlignment,
             progressBarFontSize = progressBarFontSize,
             paragraphHeight = paragraphHeight,
@@ -213,14 +223,8 @@ fun ReaderContent(
             showSettingsBottomSheet = showSettingsBottomSheet,
             showChaptersDrawer = showChaptersDrawer,
             navigateBack = navigateBack,
+            progressPill = progressPill,
             navigateToBookInfo = navigateToBookInfo
-        )
-    } else {
-        ReaderErrorPlaceholder(
-            errorMessage = errorMessage,
-            leave = leave,
-            navigateToBookInfo = navigateToBookInfo,
-            navigateBack = navigateBack
         )
     }
 

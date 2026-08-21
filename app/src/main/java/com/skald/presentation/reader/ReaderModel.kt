@@ -133,10 +133,12 @@ class ReaderModel @Inject constructor(
                                     }
                                     restored = true
                                 } else {
-                                    // Target position not loaded yet: still let the
-                                    // first available chapter render so the screen
-                                    // is interactive, then jump once it arrives.
-                                    _state.update { it.copy(isLoading = false, errorMessage = null) }
+                                    // Keep the loading gate up while the prefix grows.
+                                    // Rendering this prefix here exposes item zero for a
+                                    // frame before the saved item is available, which is
+                                    // especially noticeable when Continue reading opens
+                                    // a later chapter.
+                                    _state.update { it.copy(errorMessage = null) }
                                 }
                             }
                         }
@@ -157,9 +159,19 @@ class ReaderModel @Inject constructor(
                         }
 
                         // Saved index never showed up in any chunk (e.g. stale
-                        // progress on a shorter re-import): fall back to the end.
+                        // progress on a shorter re-import): preserve the saved
+                        // percentage against the new content instead of jumping to
+                        // the end of the book.
                         if (!restored) {
-                            val index = _state.value.text.lastIndex.coerceAtLeast(0)
+                            val text = _state.value.text
+                            val index = if (text.isEmpty()) 0 else {
+                                (((_state.value.book.progress
+                                    .takeUnless { it.isNaN() }
+                                    ?.coerceIn(0f, 1f)
+                                    ?: 0f) * text.lastIndex)
+                                    .roundToInt())
+                                    .coerceIn(0, text.lastIndex)
+                            }
                             _state.value.listState.requestScrollToItem(index = index, scrollOffset = 0)
                             _state.update {
                                 val (currentChapter, currentChapterProgress) =
@@ -280,7 +292,9 @@ class ReaderModel @Inject constructor(
                 is ReaderEvent.OnScrollToChapter -> {
                     withContext(Dispatchers.Default) {
                         val chapterIndex = _state.value.text
-                            .indexOf(event.chapter)
+                            .indexOfFirst {
+                                it is Chapter && it.id == event.chapter.id
+                            }
                             .takeIf { it != -1 }
                         if (chapterIndex == null) return@withContext
 
@@ -305,7 +319,10 @@ class ReaderModel @Inject constructor(
                     scrollJob = viewModelScope.launch(Dispatchers.IO) {
                         delay(300)
 
+                        if (_state.value.text.isEmpty()) return@launch
+
                         val scrollTo = (_state.value.text.lastIndex * event.progress).roundToInt()
+                            .coerceIn(0, _state.value.text.lastIndex)
 
                         _state.value.listState.requestScrollToItem(
                             index = scrollTo,

@@ -7,6 +7,9 @@
 
 package com.skald.data.llm
 
+import android.system.Os
+import java.io.File
+
 /**
  * JNI bridge to the vendored llama.cpp build (libskald_llama.so).
  *
@@ -27,12 +30,39 @@ object LlamaJni {
      */
     val available: Boolean by lazy {
         runCatching {
+            disableVulkanInMainProcess()
             System.loadLibrary("skald_llama")
             android.util.Log.i(TAG, "loaded libskald_llama.so, system: ${nativeSystemInfo()}")
         }.onFailure {
             android.util.Log.e(TAG, "failed to load libskald_llama.so: ${it.message}")
         }.isSuccess
     }
+
+    /**
+     * The main process must keep Vulkan out of ggml's backend registry. On
+     * devices whose Vulkan driver registers successfully but cannot allocate a
+     * model buffer, even a CPU llama.cpp load can enter that broken Vulkan
+     * allocator and take down the process. Vulkan remains enabled in the
+     * dedicated :llamavk process, where its crash is isolated and its probe
+     * decides whether it is usable.
+     */
+    private fun disableVulkanInMainProcess() {
+        if (currentProcessName().endsWith(":llamavk")) return
+        runCatching {
+            // This gate is read by ggml's backend registry during library load,
+            // so it must be set before System.loadLibrary().
+            Os.setenv("GGML_DISABLE_VULKAN", "1", true)
+        }.onFailure {
+            android.util.Log.w(TAG, "Could not disable Vulkan in main process: ${it.message}")
+        }
+    }
+
+    /** API 26-compatible process name; Application.getProcessName() is newer. */
+    private fun currentProcessName(): String = runCatching {
+        File("/proc/self/cmdline").inputStream().use { input ->
+            input.readBytes().toString(Charsets.UTF_8).substringBefore('\u0000')
+        }
+    }.getOrDefault("")
 
     /**
      * Load [modelPath] and create a context.

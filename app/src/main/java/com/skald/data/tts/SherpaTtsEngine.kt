@@ -60,6 +60,16 @@ abstract class SherpaTtsEngine : TtsEngine() {
     var provider: String = PROVIDER_CPU
 
     /**
+     * Provider that successfully created the current native session. This is
+     * intentionally separate from [provider]: a requested NNAPI session can be
+     * rejected by a vendor driver, in which case [onLoad] retries with CPU
+     * and leaves this value as the truthful backend description.
+     */
+    @Volatile
+    var activeProvider: String? = null
+        private set
+
+    /**
      * Serialises load, release and synthesis against the native handle.
      *
      * sherpa-onnx's OfflineTts owns native state with its own mutex, and freeing
@@ -99,17 +109,38 @@ abstract class SherpaTtsEngine : TtsEngine() {
 
     override suspend fun onLoad(modelDir: File): Result<Unit> = withContext(Dispatchers.IO) {
         nativeLock.withLock {
-            runCatching {
-                voiceNames = readVoiceNames(modelDir)
-                tts = OfflineTts(
-                    config = OfflineTtsConfig(
-                        model = buildModelConfig(modelDir, synthesisThreads()),
-                        ruleFsts = ruleFsts(modelDir),
-                        // Skald feeds the engine a sentence at a time, so
-                        // batching here would only delay the first audio.
-                        maxNumSentences = 1
-                    )
+            voiceNames = readVoiceNames(modelDir)
+            val requested = provider
+
+            fun createSession(): OfflineTts = OfflineTts(
+                config = OfflineTtsConfig(
+                    model = buildModelConfig(modelDir, synthesisThreads()),
+                    ruleFsts = ruleFsts(modelDir),
+                    // Skald feeds the engine a sentence at a time, so
+                    // batching here would only delay the first audio.
+                    maxNumSentences = 1
                 )
+            )
+
+            runCatching {
+                tts = createSession()
+                activeProvider = requested
+            }.recoverCatching { failure ->
+                // ONNX Runtime can accept NNAPI during session setup and only
+                // reject an operator while compiling the graph. Retry the same
+                // model on CPU so a driver rejection never breaks speech.
+                if (requested == PROVIDER_CPU) throw failure
+                runCatching { tts?.release() }
+                tts = null
+                android.util.Log.w(
+                    "SkaldTts",
+                    "provider=$requested rejected ${model.displayName}; falling back to CPU: " +
+                        failure.message
+                )
+                provider = PROVIDER_CPU
+                tts = createSession()
+                activeProvider = PROVIDER_CPU
+                Unit
             }
         }
     }
@@ -160,7 +191,8 @@ abstract class SherpaTtsEngine : TtsEngine() {
             if (audioMs > 0) {
                 android.util.Log.i(
                     "SkaldTtsPerf",
-                    "provider=$provider rtf=%.3f synth=%.0fms audio=%.0fms chars=%d"
+                    "provider=${activeProvider ?: provider} requested=$provider " +
+                        "rtf=%.3f synth=%.0fms audio=%.0fms chars=%d"
                         .format(elapsedMs / audioMs, elapsedMs, audioMs, request.text.length)
                 )
             }
@@ -176,6 +208,7 @@ abstract class SherpaTtsEngine : TtsEngine() {
             tts?.release()
             tts = null
             voiceNames = emptyList()
+            activeProvider = null
         }
     }
 

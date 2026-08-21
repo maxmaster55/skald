@@ -82,7 +82,15 @@ class AudiobookRepositoryImpl @Inject constructor(
     }
 
     override fun resumeUnfinished() {
-        AudiobookGenerationService.resumeAll(application)
+        // Process-start resume is a DB preflight, not an unconditional FGS launch.
+        scope.launch {
+            val abandoned = withContext(Dispatchers.IO) {
+                database.audiobookDao.getAbandoned().isNotEmpty()
+            }
+            if (abandoned) {
+                AudiobookGenerationService.resumeAll(application)
+            }
+        }
     }
 
     override fun cancelGeneration(bookId: Int) {

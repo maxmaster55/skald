@@ -35,6 +35,9 @@ object SettingsScreen : Screen, Parcelable {
             navigateToGeneralSettings = {
                 navigator.push(GeneralSettingsScreen)
             },
+            navigateToMascotSettings = {
+                navigator.push(MascotSettingsScreen)
+            },
             navigateToAppearanceSettings = {
                 navigator.push(AppearanceSettingsScreen)
             },

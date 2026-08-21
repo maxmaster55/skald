@@ -13,21 +13,30 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import com.skald.data.local.dto.ChatMessageEntity
 import com.skald.data.local.room.BookDatabase
 import com.skald.data.search.NovelRagService
+import com.skald.presentation.mascot.MascotOperation
+import com.skald.presentation.mascot.MascotStatusController
 import com.skald.domain.model.analysis.SearchResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 
 sealed interface ChatMessage {
-    data class User(val text: String) : ChatMessage
+    val id: Long
+    data class User(val text: String, override val id: Long = 0) : ChatMessage
     data class Assistant(
         val text: String,
         val sources: List<SearchResult> = emptyList(),
-        val answered: Boolean = true
+        val answered: Boolean = true,
+        override val id: Long = 0
     ) : ChatMessage
 }
 
@@ -48,11 +57,14 @@ data class ChatState(
 class ChatModel @Inject constructor(
     private val ragService: NovelRagService,
     private val searchBooks: com.skald.domain.use_case.book.SearchBooksUseCase,
-    private val database: BookDatabase
+    private val database: BookDatabase,
+    private val mascotStatus: MascotStatusController
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatState())
     val state = _state.asStateFlow()
+    private var generationJob: Job? = null
+    private var historyJob: Job? = null
 
     init {
         // Reached from the navigation bar there is no book in hand, so the
@@ -71,7 +83,7 @@ class ChatModel @Inject constructor(
                     modelAvailable = ragService.isAvailable()
                 )
             }
-            if (chosen != null) loadHistory(chosen)
+            if (chosen != null) requestHistory(chosen)
         }
     }
 
@@ -83,28 +95,45 @@ class ChatModel @Inject constructor(
      */
     private suspend fun loadHistory(bookId: Int) {
         val saved = database.chatMessageDao.observeForBook(bookId).first()
-        _state.update {
-            it.copy(
+        currentCoroutineContext().ensureActive()
+        _state.update { state ->
+            if (state.bookId != bookId) return@update state
+            state.copy(
                 messages = saved.map { row ->
                     when (row.role) {
-                        ChatMessageEntity.ROLE_USER -> ChatMessage.User(row.text)
-                        // Sources are deliberately not persisted (see
-                        // ChatMessageEntity's doc comment) — a restored answer
-                        // carries its text but not the passages that produced it.
-                        else -> ChatMessage.Assistant(row.text, answered = row.answered)
+                        ChatMessageEntity.ROLE_USER -> ChatMessage.User(row.text, row.id)
+                        else -> ChatMessage.Assistant(row.text, answered = row.answered, id = row.id)
                     }
                 }
             )
         }
     }
 
-    fun chooseBook(book: ChatBook) {
-        // Messages belong to the book they were asked about; carrying them over
-        // would leave answers on screen that the new book's text never supported.
+    private fun requestHistory(bookId: Int) {
+        historyJob?.cancel()
+        historyJob = viewModelScope.launch { loadHistory(bookId) }
+    }
+
+    private fun switchBook(bookId: Int, bookTitle: String) {
+        val activeGeneration = generationJob
+        generationJob = null
+        historyJob?.cancel()
         _state.update {
-            it.copy(bookId = book.id, bookTitle = book.title, messages = emptyList())
+            it.copy(
+                bookId = bookId,
+                bookTitle = bookTitle,
+                messages = emptyList(),
+                generating = false
+            )
         }
-        viewModelScope.launch { loadHistory(book.id) }
+        historyJob = viewModelScope.launch {
+            activeGeneration?.cancelAndJoin()
+            loadHistory(bookId)
+        }
+    }
+
+    fun chooseBook(book: ChatBook) {
+        switchBook(book.id, book.title)
     }
 
     fun sendMessage(text: String) {
@@ -112,13 +141,13 @@ class ChatModel @Inject constructor(
         val bookId = current.bookId
         if (bookId == null || text.isBlank() || current.generating) return
 
-        _state.update {
-            it.copy(generating = true, messages = it.messages + ChatMessage.User(text))
-        }
-
-        viewModelScope.launch {
+        // Claim the generating slot synchronously, before any database work is
+        // launched, so rapid taps cannot enqueue duplicate questions.
+        _state.update { it.copy(generating = true) }
+        val mascotToken = mascotStatus.begin(MascotOperation.CHAT)
+        generationJob = viewModelScope.launch {
             try {
-                database.chatMessageDao.insert(
+                val userId = database.chatMessageDao.insert(
                     ChatMessageEntity(
                         bookId = bookId,
                         role = ChatMessageEntity.ROLE_USER,
@@ -127,6 +156,11 @@ class ChatModel @Inject constructor(
                         createdAt = System.currentTimeMillis()
                     )
                 )
+                currentCoroutineContext().ensureActive()
+                _state.update { state ->
+                    if (state.bookId != bookId) state
+                    else state.copy(messages = state.messages + ChatMessage.User(text, userId))
+                }
 
                 val answer = ragService.ask(bookId, current.bookTitle, text)
                 val newMsg = ChatMessage.Assistant(
@@ -135,7 +169,7 @@ class ChatModel @Inject constructor(
                     answered = answer.answered
                 )
 
-                database.chatMessageDao.insert(
+                val assistantId = database.chatMessageDao.insert(
                     ChatMessageEntity(
                         bookId = bookId,
                         role = ChatMessageEntity.ROLE_ASSISTANT,
@@ -145,19 +179,57 @@ class ChatModel @Inject constructor(
                     )
                 )
 
-                _state.update { it.copy(generating = false, messages = it.messages + newMsg) }
+                currentCoroutineContext().ensureActive()
+                _state.update { state ->
+                    if (state.bookId != bookId) state
+                    else state.copy(
+                        generating = false,
+                        messages = state.messages + newMsg.copy(id = assistantId)
+                    )
+                }
+                mascotStatus.success(mascotToken)
+            } catch (e: CancellationException) {
+                mascotStatus.cancel(mascotToken)
+                throw e
             } catch (e: Exception) {
-                _state.update { it.copy(generating = false) }
+                mascotStatus.error(mascotToken)
+                _state.update { state ->
+                    if (state.bookId == bookId) state.copy(generating = false) else state
+                }
+            } finally {
+                if (generationJob === kotlinx.coroutines.currentCoroutineContext()[Job]) {
+                    generationJob = null
+                    _state.update { it.copy(generating = false) }
+                }
             }
         }
     }
 
     fun setBook(bookId: Int, bookTitle: String) {
-        _state.update { it.copy(bookId = bookId, bookTitle = bookTitle, messages = emptyList(), generating = false) }
-        viewModelScope.launch { loadHistory(bookId) }
+        switchBook(bookId, bookTitle)
     }
 
     fun reset() {
-        _state.update { ChatState() }
+        val bookId = _state.value.bookId ?: return
+        val activeGeneration = generationJob
+        generationJob = null
+        val activeHistory = historyJob
+        historyJob = null
+        viewModelScope.launch {
+            activeGeneration?.cancelAndJoin()
+            activeHistory?.cancelAndJoin()
+            database.chatMessageDao.deleteForBook(bookId)
+            _state.update { state ->
+                if (state.bookId == bookId) state.copy(messages = emptyList(), generating = false)
+                else state
+            }
+        }
+    }
+
+    fun deleteMessage(message: ChatMessage) {
+        viewModelScope.launch {
+            if (message.id > 0) database.chatMessageDao.deleteById(message.id)
+            _state.update { current -> current.copy(messages = current.messages.filterNot { it == message }) }
+        }
     }
 }

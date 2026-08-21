@@ -23,11 +23,13 @@ import com.skald.core.log.logE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_FREE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE_WITH_HANDLE
+import com.skald.data.llm.VulkanIsolateIpc.MSG_EMBED_WITH_HANDLE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_LOAD
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_BACKENDS
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_VULKAN
 import com.skald.data.llm.VulkanIsolateIpc.MSG_SHUTDOWN
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_ERROR
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_EMBED_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_FREE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_GENERATE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_LOAD_RESULT
@@ -36,6 +38,11 @@ import com.skald.data.llm.VulkanIsolateIpc.REPLY_PROBE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.TAG
 import com.skald.data.tts.TtsPreferences
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -72,6 +79,7 @@ class IsolatedVulkanGenerator private constructor(
      * [onServiceDisconnected] complete it from the main Looper.
      */
     private val pendingBind = AtomicReference<CompletableDeferred<Messenger?>?>(null)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -96,6 +104,8 @@ class IsolatedVulkanGenerator private constructor(
     }
 
     private var bound = false
+    /** Set after binder death so an in-flight caller cannot rebind the dead service. */
+    private var bindingDisabled = false
 
     companion object {
         @Volatile
@@ -153,16 +163,13 @@ class IsolatedVulkanGenerator private constructor(
     }
 
     /**
-     * Runs the hardware-enumeration probe inside the isolate.
-     *
-     * Not gated on [vulkanIsolateFailed] like [probeVulkan]/[generate] are —
-     * this call is what DECIDES whether Vulkan is worth trying at all, so it
-     * has to run even the first time, before any failure could have been
-     * recorded. If the isolate dies during this call, [onServiceDied] still
-     * fires and marks Vulkan failed for everything downstream, same as any
-     * other death.
+     * Runs the hardware-enumeration probe inside the isolate on first use.
+     * Once a probe or model load has killed the isolate, the persisted failure
+     * flag makes this a cheap no-op on later launches instead of recreating the
+     * service just to crash it again.
      */
     suspend fun probeBackends(): BackendProbeResult? {
+        if (vulkanIsolateFailed()) return null
         if (!LlamaJni.available) return null
         val messenger = bindAndGetMessenger() ?: return null
 
@@ -292,6 +299,43 @@ class IsolatedVulkanGenerator private constructor(
         }
     }
 
+    /** Embed text using a model handle owned by the isolated Vulkan process. */
+    suspend fun embedWithHandle(handleId: Long, text: String): FloatArray? {
+        if (vulkanIsolateFailed()) return null
+        if (!LlamaJni.available) return null
+
+        val messenger = bindAndGetMessenger() ?: return null
+
+        return try {
+            val result = CompletableDeferred<FloatArray?>()
+            val replyMessenger = Messenger(Handler(Looper.getMainLooper()) { msg ->
+                when (msg.what) {
+                    REPLY_EMBED_RESULT -> {
+                        result.complete(msg.getData().getFloatArray("embedding"))
+                        true
+                    }
+                    REPLY_ERROR -> {
+                        result.complete(null)
+                        true
+                    }
+                    else -> false
+                }
+            })
+            val msg = Message.obtain(null, MSG_EMBED_WITH_HANDLE).apply {
+                replyTo = replyMessenger
+                data = Bundle().apply {
+                    putLong("handleId", handleId)
+                    putString("text", text)
+                }
+            }
+            messenger.send(msg)
+            withTimeoutOrNull(60_000) { result.await() }
+        } catch (e: Exception) {
+            logE(TAG, "Embed IPC failed: ${e.message}")
+            null
+        }
+    }
+
     /**
      * Free a previously loaded handle in the isolate.
      */
@@ -326,6 +370,11 @@ class IsolatedVulkanGenerator private constructor(
             logE(TAG, "Free IPC failed: ${e.message}")
             false
         }
+    }
+
+    /** Release an isolate handle without blocking a UI caller. */
+    fun freeHandleAsync(handleId: Long) {
+        ioScope.launch { freeHandle(handleId) }
     }
 
     /**
@@ -383,9 +432,13 @@ class IsolatedVulkanGenerator private constructor(
      * completed from [ServiceConnection] callbacks running on the main Looper.
      */
     private suspend fun bindAndGetMessenger(): Messenger? {
+        // This also covers low-frequency cleanup calls such as freeHandle(),
+        // which do not otherwise need to know whether this install has failed.
+        if (vulkanIsolateFailed()) return null
         serviceRef.get()?.let { return it }
 
         val deferred = synchronized(this) {
+            if (bindingDisabled) return@synchronized null
             serviceRef.get()?.let { return it }
 
             pendingBind.get()?.let { return@synchronized it }
@@ -395,7 +448,14 @@ class IsolatedVulkanGenerator private constructor(
 
             if (!bound) {
                 val intent = Intent(context, VulkanIsolateService::class.java)
-                bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+                // This binding is owned by the application singleton, not an
+                // Activity. Keep :llamavk important while a foreground scan
+                // continues with the screen off or the app backgrounded.
+                bound = context.bindService(
+                    intent,
+                    connection,
+                    Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT
+                )
                 if (!bound) {
                     logE(TAG, "bindService returned false")
                     pendingBind.set(null)
@@ -405,13 +465,29 @@ class IsolatedVulkanGenerator private constructor(
             newDeferred
         }
 
-        return withTimeoutOrNull(5_000) { deferred.await() }
+        return deferred?.let { withTimeoutOrNull(5_000) { it.await() } }
     }
 
     private fun onServiceDied() {
         logE(TAG, "Vulkan isolate process died — marking Vulkan as permanently failed")
         serviceRef.set(null)
-        bound = false
+        val shouldUnbind = synchronized(this) {
+            pendingBind.getAndSet(null)?.complete(null)
+            bindingDisabled = true
+            if (!bound) {
+                false
+            } else {
+                // Remove the dead registration before any later caller can try
+                // to bind again. Otherwise Android may restart :llamavk to
+                // satisfy the stale BIND_IMPORTANT connection.
+                bound = false
+                true
+            }
+        }
+        if (shouldUnbind) {
+            runCatching { context.unbindService(connection) }
+                .onFailure { logD(TAG, "Dead Vulkan isolate already unbound: ${it.message}") }
+        }
         markVulkanIsolateFailed()
     }
 
@@ -437,5 +513,6 @@ class IsolatedVulkanGenerator private constructor(
             context.unbindService(connection)
             bound = false
         }
+        ioScope.cancel()
     }
 }

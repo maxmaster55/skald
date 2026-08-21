@@ -78,6 +78,7 @@ fun ReaderLayout(
     progressBarFontSize: TextUnit,
     paragraphHeight: Dp,
     sidePadding: Dp,
+    progressPill: Boolean,
     backgroundColor: Color,
     fontColor: Color,
     images: Boolean,
@@ -361,6 +362,7 @@ fun ReaderLayout(
                     progressBarPadding = progressBarPadding,
                     progressBarAlignment = progressBarAlignment,
                     progressBarFontSize = progressBarFontSize,
+                    pillStyle = progressPill,
                     fontColor = fontColor,
                     sidePadding = sidePadding
                 )

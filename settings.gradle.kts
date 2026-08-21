@@ -18,4 +18,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "Skald"
 include(":app")
+include(":material-mascot")
+project(":material-mascot").projectDir = file("../material-mascot/mascot")
  

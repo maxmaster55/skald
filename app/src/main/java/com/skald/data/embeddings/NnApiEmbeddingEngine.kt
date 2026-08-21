@@ -171,10 +171,19 @@ class NnApiEmbeddingEngine(
                 val candidate = builders.firstNotNullOfOrNull { build ->
                     runCatching {
                         val d = build()
-                        d to Interpreter(
-                            loadModelFile(modelFile),
-                            Interpreter.Options().addDelegate(d)
-                        )
+                        try {
+                            d to Interpreter(
+                                loadModelFile(modelFile),
+                                Interpreter.Options().addDelegate(d)
+                            )
+                        } catch (failure: Throwable) {
+                            // Interpreter construction can fail after the
+                            // delegate has opened a driver/cache handle. Close
+                            // it here or every rejected candidate leaks native
+                            // resources until process death.
+                            runCatching { (d as? AutoCloseable)?.close() }
+                            throw failure
+                        }
                     }.onFailure { e ->
                         lastFailure = e
                         Log.w(TAG, "$kind delegate attempt failed: ${e.message}")

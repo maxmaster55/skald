@@ -16,12 +16,15 @@ import com.skald.data.llm.LlamaJni
 import com.skald.data.llm.computeDevices
 import com.skald.data.llm.workingAccelerators
 import com.skald.data.models.LlmModel
+import com.skald.presentation.mascot.MascotOperation
+import com.skald.presentation.mascot.MascotStatusController
 import com.skald.data.tts.CharacterAnalyzerProvider
 import com.skald.data.tts.SherpaTtsEngine
 import com.skald.data.tts.TtsPreferences
 import com.skald.data.tts.service.ModelDownloadService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -132,7 +135,8 @@ class AiSettingsModel @Inject constructor(
     private val embeddings: EmbeddingEngineProvider,
     private val analysisRepository: com.skald.domain.repository.AnalysisRepository,
     private val computeReports: com.skald.data.compute.ComputeReports,
-    private val ttsEngines: com.skald.data.tts.TtsEngineProvider
+    private val ttsEngines: com.skald.data.tts.TtsEngineProvider,
+    private val mascotStatus: MascotStatusController
 ) : ViewModel() {
 
     private val benchmarking = MutableStateFlow(false)
@@ -155,8 +159,9 @@ class AiSettingsModel @Inject constructor(
      * as unsupported — nothing is claimed about a file that is absent.
      */
     fun runBenchmark() = viewModelScope.launch {
+        val token = mascotStatus.begin(MascotOperation.HARDWARE_TEST)
         benchmarking.value = true
-        runCatching {
+        try {
             withContext(Dispatchers.IO) {
                 embeddings.choices()
                     .filter { embeddings.isInstalled(it) && it.requiresDownload }
@@ -170,8 +175,16 @@ class AiSettingsModel @Inject constructor(
                 // installed voice needs its own load per execution provider.
                 runCatching { ttsEngines.probeAllInstalled() }
             }
+            mascotStatus.success(token)
+        } catch (cancelled: CancellationException) {
+            mascotStatus.cancel(token)
+            throw cancelled
+        } catch (failure: Throwable) {
+            mascotStatus.error(token)
+            throw failure
+        } finally {
+            benchmarking.value = false
         }
-        benchmarking.value = false
         // A fresh set of numbers is exactly the moment auto-selection should
         // reconsider — the model it picked last time may no longer be the
         // fastest one measured.

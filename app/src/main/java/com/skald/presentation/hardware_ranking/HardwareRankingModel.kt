@@ -9,6 +9,8 @@ package com.skald.presentation.hardware_ranking
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.skald.presentation.mascot.MascotOperation
+import com.skald.presentation.mascot.MascotStatusController
 import com.skald.data.analysis.EmbeddingEngineProvider
 import com.skald.data.compute.ComputeJob
 import com.skald.data.compute.ComputeReport
@@ -17,6 +19,7 @@ import com.skald.data.tts.CharacterAnalyzerProvider
 import com.skald.data.tts.TtsEngineProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,7 +61,8 @@ class HardwareRankingModel @Inject constructor(
     private val computeReports: ComputeReports,
     private val embeddings: EmbeddingEngineProvider,
     private val analyzers: CharacterAnalyzerProvider,
-    private val ttsEngines: TtsEngineProvider
+    private val ttsEngines: TtsEngineProvider,
+    private val mascotStatus: MascotStatusController
 ) : ViewModel() {
 
     private val benchmarking = MutableStateFlow(false)
@@ -92,8 +96,9 @@ class HardwareRankingModel @Inject constructor(
 
     /** Same sweep AiSettingsModel.runBenchmark runs — one shared cache, two views onto it. */
     fun runBenchmark() = viewModelScope.launch {
+        val token = mascotStatus.begin(MascotOperation.HARDWARE_TEST)
         benchmarking.value = true
-        runCatching {
+        try {
             withContext(Dispatchers.IO) {
                 embeddings.choices()
                     .filter { embeddings.isInstalled(it) && it.requiresDownload }
@@ -102,8 +107,16 @@ class HardwareRankingModel @Inject constructor(
                 runCatching { analyzers.probeAllGenerationModels() }
                 runCatching { ttsEngines.probeAllInstalled() }
             }
+            mascotStatus.success(token)
+        } catch (cancelled: CancellationException) {
+            mascotStatus.cancel(token)
+            throw cancelled
+        } catch (failure: Throwable) {
+            mascotStatus.error(token)
+            throw failure
+        } finally {
+            benchmarking.value = false
         }
-        benchmarking.value = false
     }
 
     /** Whichever human name the settings screen would show for this report. */

@@ -453,6 +453,8 @@ data class ReaderScreen(
             horizontalGestureSensitivity = horizontalGestureSensitivity,
             horizontalGestureAlphaAnim = settings.horizontalGestureAlphaAnim.value,
             horizontalGesturePullAnim = settings.horizontalGesturePullAnim.value,
+            showProgressChip = settings.readerTopBarProgress.value,
+            progressPill = settings.readerProgressPill.value,
             horizontalGestureDisableScrolling = settings.horizontalGestureDisableScrolling.value,
             highlightedReading = settings.highlightedReading.value,
             highlightedReadingThickness = highlightedReadingThickness,

@@ -122,6 +122,28 @@ class SettingsManager @Inject constructor(
     )
 
     /* ------ Reader ----------------------------- */
+    val mascotEnabled = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("mascot_enabled"), default = true
+    )
+    val mascotColor = setting<String, String>(
+        key = stringPreferencesKey("mascot_color"), default = "THEME"
+    )
+    val mascotStyle = setting<String, String>(
+        key = stringPreferencesKey("mascot_style"), default = "BOOK_WISP"
+    )
+    val mascotExpression = setting<String, String>(
+        key = stringPreferencesKey("mascot_expression"), default = "CURIOUS"
+    )
+    val mascotMotion = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("mascot_motion"), default = true
+    )
+    val mascotMotionIntensity = setting<String, String>(
+        key = stringPreferencesKey("mascot_motion_intensity"), default = "LIVELY"
+    )
+
+    val mascotReactToStatus = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("mascot_react_to_status"), default = true
+    )
     val fontFamily = setting<FontWithName, String>(
         key = stringPreferencesKey("font"), default = ReaderData.fonts[0],
         serialize = { it.id }, deserialize = { id ->
@@ -301,6 +323,12 @@ class SettingsManager @Inject constructor(
     val progressCount = setting<ReaderProgressCount, String>(
         key = stringPreferencesKey("progress_count"), default = ReaderProgressCount.PERCENTAGE,
         serialize = { it.name }, deserialize = { ReaderProgressCount.valueOf(it) }
+    )
+    val readerTopBarProgress = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("reader_top_bar_progress"), default = true
+    )
+    val readerProgressPill = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("reader_progress_pill"), default = true
     )
 
     /* ------ Library ---------------------------- */

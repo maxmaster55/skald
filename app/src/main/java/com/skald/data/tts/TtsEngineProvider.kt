@@ -148,6 +148,20 @@ class TtsEngineProvider @Inject constructor(
                         .replace(Regex("\\s+"), " ").trim().take(160)
                 }
             )
+
+            // NNAPI may reject TTS operators. Count this trial only when the
+            // loaded session retained NNAPI; a CPU fallback is not acceleration.
+            val nnapi = timeProvider(engine, SherpaTtsEngine.PROVIDER_NNAPI)
+            if (engine.activeProvider == SherpaTtsEngine.PROVIDER_NNAPI &&
+                nnapi.isSuccess
+            ) {
+                timings[com.skald.data.compute.Backend.NNAPI] = nnapi
+                notes[com.skald.data.compute.Backend.NNAPI] =
+                    "NNAPI session active; unsupported operators may still run on CPU"
+            } else {
+                notes[com.skald.data.compute.Backend.NNAPI] =
+                    "NNAPI session rejected or fell back to CPU"
+            }
         } finally {
             runCatching {
                 engine.release()
@@ -161,13 +175,19 @@ class TtsEngineProvider @Inject constructor(
                 engineId = engine.model.displayName,
                 runtime = "ONNX Runtime",
                 timings = timings,
-                unavailable = mapOf(
-                    com.skald.data.compute.Backend.GPU to
-                        "sherpa-onnx ships no GPU execution provider for Android",
-                    com.skald.data.compute.Backend.NNAPI to
-                        "This sherpa-onnx build has the NNAPI attach path compiled " +
-                            "out — measured NNAPI numbers were always CPU"
-                ),
+                unavailable = buildMap {
+                    put(
+                        com.skald.data.compute.Backend.GPU,
+                        "sherpa-onnx ships no GPU execution provider for Android"
+                    )
+                    if (com.skald.data.compute.Backend.NNAPI !in timings) {
+                        put(
+                            com.skald.data.compute.Backend.NNAPI,
+                            notes.remove(com.skald.data.compute.Backend.NNAPI)
+                                ?: "NNAPI session rejected or fell back to CPU"
+                        )
+                    }
+                },
                 notes = notes
             )
         )

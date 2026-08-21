@@ -280,25 +280,102 @@ class CharacterAnalyzerProvider @Inject constructor(
                 )
             )
         } else {
-            val offloaded = gpuLayers(isolateAware = false) > 0
+            val timings = mutableMapOf<com.skald.data.compute.Backend, Result<Double>>()
+            val unavailable = mutableMapOf(
+                com.skald.data.compute.Backend.NNAPI to
+                    "GGUF/llama.cpp has no NNAPI backend"
+            )
+            val notes = mutableMapOf<com.skald.data.compute.Backend, String>()
+
+            timings[com.skald.data.compute.Backend.CPU] =
+                benchmarkLocalGeneration(file, nGpuLayers = 0)
+            notes[com.skald.data.compute.Backend.CPU] = "Warm-model short generation"
+
+            val gpuWanted = runCatching { preferences.gpuAcceleration.first() }
+                .getOrDefault(true)
+            val vulkanReady = gpuWanted && LlamaJni.hasWorkingVulkan() &&
+                !isolatedVulkan.vulkanIsolateFailed()
+            val localGpuLayers = gpuLayers(isolateAware = false)
+
+            when {
+                vulkanReady -> {
+                    timings[com.skald.data.compute.Backend.GPU] =
+                        benchmarkIsolatedGeneration(file)
+                    notes[com.skald.data.compute.Backend.GPU] =
+                        "Warm-model short generation through isolated Vulkan"
+                }
+                localGpuLayers > 0 -> {
+                    timings[com.skald.data.compute.Backend.GPU] =
+                        benchmarkLocalGeneration(file, nGpuLayers = localGpuLayers)
+                    notes[com.skald.data.compute.Backend.GPU] =
+                        "Warm-model short generation through llama.cpp GPU offload"
+                }
+                else -> unavailable[com.skald.data.compute.Backend.GPU] =
+                    "No GPU passed the llama.cpp allocation probe on this device"
+            }
+
             com.skald.data.compute.ComputeReports.from(
                 job = job,
                 engineId = model.id,
                 runtime = "llama.cpp",
-                timings = emptyMap(),
-                unavailable = mapOf(
-                    com.skald.data.compute.Backend.CPU to
-                        "Running — llama.cpp offers no alternative to race it against",
-                    com.skald.data.compute.Backend.NNAPI to "llama.cpp has no NNAPI backend",
-                    com.skald.data.compute.Backend.GPU to if (offloaded) {
-                        "Offloading layers to ${LlamaJni.workingAccelerators().first().name}"
-                    } else {
-                        "No usable GPU — Vulkan 1.1+ or OpenCL (Adreno/Intel only)"
-                    }
-                )
+                timings = timings,
+                unavailable = unavailable,
+                notes = notes
             )
         }
         reports.publish(report)
+    }
+
+    private suspend fun benchmarkLocalGeneration(
+        file: File,
+        nGpuLayers: Int
+    ): Result<Double> = runCatching {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val handle = LlamaJni.nativeInit(
+                modelPath = file.absolutePath,
+                nCtx = BENCHMARK_CONTEXT,
+                nGpuLayers = nGpuLayers,
+                nThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
+                seed = 0
+            )
+            check(handle != 0L) { "llama.cpp could not load this model" }
+            try {
+                requireUsefulGeneration(LlamaJni.nativeGenerate(handle, BENCHMARK_PROMPT, BENCHMARK_TOKENS))
+                val started = System.nanoTime()
+                requireUsefulGeneration(LlamaJni.nativeGenerate(handle, BENCHMARK_PROMPT, BENCHMARK_TOKENS))
+                (System.nanoTime() - started) / 1e6
+            } finally {
+                LlamaJni.nativeFree(handle)
+            }
+        }
+    }
+
+    private suspend fun benchmarkIsolatedGeneration(file: File): Result<Double> = runCatching {
+        val handle = isolatedVulkan.loadModel(
+            modelPath = file.absolutePath,
+            nCtx = BENCHMARK_CONTEXT,
+            nGpuLayers = 99,
+            nThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
+            seed = 0
+        ) ?: error("Vulkan could not load this GGUF model")
+        try {
+            check(
+                !isolatedVulkan.generateWithHandle(handle, BENCHMARK_PROMPT, BENCHMARK_TOKENS)
+                    .isNullOrBlank()
+            ) { "Vulkan returned no output" }
+            val started = System.nanoTime()
+            check(
+                !isolatedVulkan.generateWithHandle(handle, BENCHMARK_PROMPT, BENCHMARK_TOKENS)
+                    .isNullOrBlank()
+            ) { "Vulkan returned no output" }
+            (System.nanoTime() - started) / 1e6
+        } finally {
+            isolatedVulkan.freeHandle(handle)
+        }
+    }
+
+    private fun requireUsefulGeneration(output: ByteArray?) {
+        check(output != null && output.isNotEmpty()) { "llama.cpp returned no output" }
     }
 
     /**
@@ -350,5 +427,9 @@ class CharacterAnalyzerProvider @Inject constructor(
 
     private companion object {
         const val TAG = "CharacterAnalyzerProvider"
+        const val BENCHMARK_CONTEXT = 512
+        const val BENCHMARK_TOKENS = 8
+        const val BENCHMARK_PROMPT =
+            "<|im_start|>user\nReply with one word: hello.<|im_end|>\n<|im_start|>assistant\n"
     }
 }

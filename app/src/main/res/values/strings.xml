@@ -128,6 +128,8 @@
     <!-- Settings categories -->
     <string name="general_settings">General</string>
     <string name="general_settings_desc">App language</string>
+    <string name="mascot_settings">Mascot</string>
+    <string name="mascot_settings_desc">Companion appearance, expression, and motion</string>
     <string name="appearance_settings">Appearance</string>
     <string name="appearance_settings_desc">Theme, colors</string>
     <string name="reader_settings">Reader</string>
@@ -265,6 +267,10 @@
     <string name="progress_bar_alignment_option">Alignment</string>
     <string name="progress_bar_font_size_option">Font size</string>
     <string name="progress_count_option">Progress count</string>
+    <string name="reader_top_bar_progress_option">Top bar progress</string>
+    <string name="reader_top_bar_progress_option_desc">Show reading progress beside the chapter title</string>
+    <string name="reader_progress_pill_option">Progress pill</string>
+    <string name="reader_progress_pill_option_desc">Use a compact pill for progress while the reader controls are hidden</string>
 
     <!-- Library -->
     <string name="read_button_option">Show «Read» button</string>
@@ -425,6 +431,7 @@
     <!-- Reader -->
     <string name="no_chapters">No chapters</string>
     <string name="chapters">Chapters</string>
+    <string name="reading_progress">Reading progress</string>
 
     <!-- About -->
     <string name="about_app_summary_title">What is Skald?</string>
@@ -866,10 +873,44 @@
     <string name="chat_sources">Sources (%1$d)</string>
     <string name="chat_no_model">No answer model installed. Passages will still be shown — download a model in AI settings for written answers.</string>
     <string name="chat_pick_book">Choose a book</string>
+    <string name="chat_reset">Reset chat</string>
+    <string name="chat_reset_confirm">Delete all messages in this conversation?</string>
+    <string name="chat_reset_action">Reset</string>
+    <string name="chat_delete_message">Delete message</string>
+    <string name="chat_message_actions">Message actions</string>
     <string name="chat_screen">Ask</string>
+    <string name="chat_mascot_content_desc">Reading companion</string>
+    <string name="chat_mascot_idle">Ready to explore</string>
+    <string name="chat_mascot_thinking">Thinking with you...</string>
+    <string name="chat_mascot_ready">Found something useful</string>
 
     <!-- Settings customization round 2 -->
     <string name="skip_interval_option">Skip interval</string>
     <string name="notify_analysis_complete_option">Analysis complete notifications</string>
+    <string name="mascot_enabled_option">Reading companion</string>
+    <string name="mascot_enabled_option_desc">Show a friendly companion in chat and empty states</string>
+    <string name="mascot_color_option">Companion color</string>
+    <string name="mascot_style_option">Companion style</string>
+    <string name="mascot_style_book_wisp">Book wisp</string>
+    <string name="mascot_style_spark">Spark</string>
+    <string name="mascot_style_circle">Circle</string>
+    <string name="mascot_style_soft_blob">Soft blob</string>
+    <string name="mascot_style_hexagon">Hexagon</string>
+    <string name="mascot_style_triangle">Triangle</string>
+    <string name="mascot_expression_option">Companion expression</string>
+    <string name="mascot_motion_option">Companion motion</string>
+    <string name="mascot_motion_option_desc">Allow a gentle bobbing motion (turn off for reduced motion)</string>
+    <string name="mascot_react_to_status_option">React to app status</string>
+    <string name="mascot_react_to_status_option_desc">Let the companion show working, success, and error expressions</string>
+    <string name="mascot_motion_intensity_option">Motion intensity</string>
+    <string name="mascot_motion_intensity_calm">Calm</string>
+    <string name="mascot_motion_intensity_lively">Lively</string>
+    <string name="mascot_motion_intensity_wild">Wild</string>
+    <string name="mascot_preview_note">This preview updates as you choose a style, color, or expression. Motion can be disabled for reduced motion.</string>
+    <string name="mascot_status_idle">Reading companion is ready</string>
+    <string name="mascot_status_working">Working on it…</string>
+    <string name="mascot_status_slow">This is taking longer than usual…</string>
+    <string name="mascot_status_success">Done!</string>
+    <string name="mascot_status_error">Something went wrong</string>
     <string name="notify_analysis_complete_option_desc">Show notifications when analysis finishes</string>
 </resources>

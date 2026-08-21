@@ -10,11 +10,17 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.skald.materialmascot.MaterialMascot
+import com.skald.ui.settings.general.components.currentMascotConfig
 import com.skald.R
 import com.skald.presentation.library.LibraryEvent
 import com.skald.ui.common.components.placeholder.EmptyPlaceholder
@@ -35,13 +41,19 @@ fun BoxScope.LibraryEmptyPlaceholder(
         enter = Transitions.DefaultTransitionIn,
         exit = fadeOut(tween(0))
     ) {
-        EmptyPlaceholder(
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            MaterialMascot(
+                modifier = Modifier.size(76.dp).padding(bottom = 4.dp),
+                config = currentMascotConfig(),
+                contentDescription = null
+            )
+            EmptyPlaceholder(
             message = stringResource(id = R.string.library_empty),
             icon = painterResource(id = R.drawable.empty_library),
-            modifier = Modifier.align(Alignment.Center),
             actionTitle = stringResource(id = R.string.add_book)
-        ) {
-            navigateToBrowse(LibraryEvent.OnNavigateToBrowse)
+            ) {
+                navigateToBrowse(LibraryEvent.OnNavigateToBrowse)
+            }
         }
     }
 }

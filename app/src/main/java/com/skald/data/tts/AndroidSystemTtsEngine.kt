@@ -13,6 +13,7 @@ import android.os.ParcelFileDescriptor
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.util.Log
 import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
@@ -132,11 +133,14 @@ class AndroidSystemTtsEngine @Inject constructor(
                 // the whole book; bound each sentence generously.
                 withTimeout(SYNTH_TIMEOUT_MS) { renderToFile(engine, request.text, wav) }
                 val (samples, _) = readWavMono16(wav)
+                Log.d(TAG, "synthesize ready bytes=${wav.length()} samples=${samples.size}")
                 onAudio(samples)
                 Unit
             } finally {
                 wav.delete()
             }
+        }.onFailure { error ->
+            Log.e(TAG, "synthesize failed", error)
         }
     }
 
@@ -175,32 +179,43 @@ class AndroidSystemTtsEngine @Inject constructor(
     private suspend fun renderToFile(engine: TextToSpeech, text: String, file: File) =
         suspendCancellableCoroutine { cont ->
             val id = UUID.randomUUID().toString()
-            val pfd = ParcelFileDescriptor.open(
-                file,
-                ParcelFileDescriptor.MODE_CREATE or
-                    ParcelFileDescriptor.MODE_READ_WRITE or
-                    ParcelFileDescriptor.MODE_TRUNCATE
-            )
+            Log.d(TAG, "synthesizeToFile start id=$id chars=${text.length}")
+            var pfd: ParcelFileDescriptor? = null
 
             fun finish(block: () -> Unit) {
-                runCatching { pfd.close() }
+                runCatching { pfd?.close() }
                 block()
             }
 
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = Unit
+                override fun onStart(utteranceId: String?) {
+                    Log.d(TAG, "onStart expected=$id actual=$utteranceId")
+                }
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId == id && cont.isActive) finish { cont.resume(Unit) }
+                    Log.d(TAG, "onDone expected=$id actual=$utteranceId bytes=${file.length()}")
+                    if ((utteranceId == id || utteranceId == null) && cont.isActive) {
+                        finish {
+                            if (waitForFileToSettle(file)) {
+                                cont.resume(Unit)
+                            } else {
+                                cont.resumeWithException(
+                                    IllegalStateException("System TTS completed without a WAV")
+                                )
+                            }
+                        }
+                    }
                 }
 
                 @Deprecated("Deprecated in Java", ReplaceWith(""))
                 override fun onError(utteranceId: String?) {
+                    Log.e(TAG, "onError expected=$id actual=$utteranceId")
                     if (cont.isActive) finish {
                         cont.resumeWithException(IllegalStateException("System TTS failed"))
                     }
                 }
 
                 override fun onError(utteranceId: String?, errorCode: Int) {
+                    Log.e(TAG, "onError expected=$id actual=$utteranceId code=$errorCode")
                     if (cont.isActive) finish {
                         cont.resumeWithException(
                             IllegalStateException("System TTS failed ($errorCode)")
@@ -209,16 +224,115 @@ class AndroidSystemTtsEngine @Inject constructor(
                 }
             })
 
-            cont.invokeOnCancellation { runCatching { pfd.close() } }
+            cont.invokeOnCancellation { runCatching { pfd?.close() } }
 
             val params = Bundle().apply {
                 putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id)
             }
-            val result = engine.synthesizeToFile(text, params, pfd, id)
+            var usesFileApi = false
+            // Huawei's framework TTS on this device does not expose the newer
+            // ParcelFileDescriptor overload at runtime. A direct invocation
+            // compiles against the SDK but throws NoSuchMethodError, which the
+            // player used to mistake for a successful empty sentence. Resolve
+            // the overload at runtime and use the File API on older OEM builds.
+            val result = synthesizeToFileCompat(
+                engine,
+                text,
+                params,
+                file,
+                id,
+                onDescriptor = { pfd = it },
+                onFileApi = { usesFileApi = true }
+            )
+            Log.d(TAG, "synthesizeToFile result=$result id=$id")
             if (result != TextToSpeech.SUCCESS && cont.isActive) {
                 finish { cont.resumeWithException(IllegalStateException("synthesizeToFile refused")) }
+            } else if (usesFileApi && cont.isActive) {
+                // Huawei's File overload writes the WAV correctly but omits
+                // onDone entirely. The file itself is the completion signal.
+                if (waitForFileToSettle(file)) {
+                    cont.resume(Unit)
+                } else {
+                    cont.resumeWithException(
+                        IllegalStateException("System TTS completed without a WAV")
+                    )
+                }
             }
         }
+
+    private fun synthesizeToFileCompat(
+        engine: TextToSpeech,
+        text: String,
+        params: Bundle,
+        file: File,
+        id: String,
+        onDescriptor: (ParcelFileDescriptor) -> Unit,
+        onFileApi: () -> Unit
+    ): Int {
+        val pfdSignature = arrayOf(
+            CharSequence::class.java,
+            Bundle::class.java,
+            ParcelFileDescriptor::class.java,
+            String::class.java
+        )
+        val pfdMethod = TextToSpeech::class.java.methods.firstOrNull {
+            it.name == "synthesizeToFile" && it.parameterTypes.contentEquals(pfdSignature)
+        }
+        if (pfdMethod != null) {
+            val descriptor = ParcelFileDescriptor.open(
+                file,
+                ParcelFileDescriptor.MODE_CREATE or
+                    ParcelFileDescriptor.MODE_READ_WRITE or
+                    ParcelFileDescriptor.MODE_TRUNCATE
+            )
+            onDescriptor(descriptor)
+            Log.d(TAG, "using ParcelFileDescriptor synthesis API")
+            return pfdMethod.invoke(engine, text, params, descriptor, id) as Int
+        }
+
+        val fileMethod = TextToSpeech::class.java.methods.firstOrNull {
+            it.name == "synthesizeToFile" && it.parameterTypes.contentEquals(
+                arrayOf(
+                    CharSequence::class.java,
+                    Bundle::class.java,
+                    File::class.java,
+                    String::class.java
+                )
+            )
+        } ?: error("System TTS exposes no synthesizeToFile API")
+        onFileApi()
+        Log.d(TAG, "using File synthesis API (ParcelFileDescriptor unavailable)")
+        return fileMethod.invoke(engine, text, params, file, id) as Int
+    }
+
+    /**
+     * OEM TTS implementations can dispatch onDone before the descriptor's
+     * final bytes are visible to this process. Huawei's engine also often
+     * reports a null utterance id. Wait for a non-empty, stable file after
+     * closing our descriptor so readWavMono16 never races the writer.
+     */
+    private fun waitForFileToSettle(file: File): Boolean {
+        val deadline = android.os.SystemClock.uptimeMillis() + FILE_SETTLE_TIMEOUT_MS
+        var previous = -1L
+        var stableReads = 0
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            val length = file.length()
+            if (length > WAV_HEADER_BYTES && length == previous) {
+                stableReads++
+                if (stableReads >= FILE_STABLE_READS) return true
+            } else {
+                stableReads = 0
+            }
+            previous = length
+            try {
+                Thread.sleep(FILE_SETTLE_POLL_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+        return file.length() > WAV_HEADER_BYTES
+    }
 
     private suspend fun probeSampleRate(engine: TextToSpeech): Int = runCatching {
         val probe = File(cacheDir, "probe.wav")
@@ -245,24 +359,78 @@ class AndroidSystemTtsEngine @Inject constructor(
             ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
             ((bytes[offset + 3].toInt() and 0xFF) shl 24)
 
-        val rate = le32(24)
+        require(String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(bytes, 8, 4, Charsets.US_ASCII) == "WAVE") { "Not a RIFF/WAVE file" }
 
         // Walk the chunk list to find "data"; some engines insert a LIST/fact
         // chunk before it, so a fixed offset of 44 is not safe.
         var offset = 12
-        var dataOffset = 44
-        var dataLength = bytes.size - 44
+        var dataOffset = -1
+        var dataLength = 0
+        var foundData = false
+        var fmtOffset = -1
+        var fmtSize = 0
+        var fmtRate = 0
+        var fmtValid = false
         while (offset + 8 <= bytes.size) {
             val id = String(bytes, offset, 4, Charsets.US_ASCII)
             val size = le32(offset + 4)
+            if (id == "fmt " && offset + 8 + 16 <= bytes.size) {
+                val format = le16(offset + 8)
+                val channels = le16(offset + 10)
+                val candidateRate = le32(offset + 12)
+                val byteRate = le32(offset + 16)
+                val blockAlign = le16(offset + 20)
+                val bits = le16(offset + 22)
+                // Keep a candidate even when its following chunk marker/size is
+                // corrupt; the standard PCM fmt fields themselves must agree.
+                if (size in 16..40 && candidateRate in 8_000..192_000 &&
+                    byteRate == candidateRate * 2 &&
+                    format == 1 && channels == 1 && bits == 16 && blockAlign == 2 &&
+                    offset + 8 + size <= bytes.size) {
+                    fmtOffset = offset
+                    fmtSize = size
+                    fmtRate = candidateRate
+                    fmtValid = true
+                }
+            }
             if (id == "data") {
                 dataOffset = offset + 8
-                dataLength = size.coerceAtMost(bytes.size - dataOffset)
+                dataLength = if (size >= 0) {
+                    size.coerceAtMost(bytes.size - dataOffset)
+                } else {
+                    bytes.size - dataOffset
+                }
+                foundData = true
                 break
+            }
+            // A few OEM engines emit a corrupt LIST/fact chunk size. Never
+            // trust it to advance the cursor: scan on a four-byte boundary so
+            // a valid data chunk later in the file can still be recovered.
+            if (size < 0 || size > bytes.size - offset - 8) {
+                offset += 4
+                continue
             }
             offset += 8 + size + (size and 1)
         }
 
+        if (!foundData && fmtValid) {
+            // A few OEM writers emit a valid standard PCM fmt chunk followed by
+            // eight bytes whose data marker/length are corrupt or absent. The
+            // PCM payload then begins at the normal fmt-end + chunk-header
+            // boundary (44 for the canonical 12+8+16-byte header).
+            val fallbackOffset = fmtOffset + 8 + fmtSize + 8
+            val fallbackLength = bytes.size - fallbackOffset
+            val maxSamples = fmtRate.toLong() * 60L * 10L
+            if (fallbackOffset >= 0 && fallbackLength >= 2 && fallbackLength % 2 == 0 &&
+                fallbackLength / 2 <= maxSamples) {
+                dataOffset = fallbackOffset
+                dataLength = fallbackLength
+                foundData = true
+            }
+        }
+
+        require(foundData && dataOffset >= 0 && dataOffset <= bytes.size) { "WAV data chunk missing" }
         val sampleCount = dataLength / 2
         val out = FloatArray(sampleCount)
         var i = 0
@@ -273,11 +441,16 @@ class AndroidSystemTtsEngine @Inject constructor(
             i++
             p += 2
         }
-        return out to rate
+        return out to (if (fmtValid) fmtRate else le32(24))
     }
 
     private companion object {
+        const val TAG = "SkaldSystemTts"
         const val DEFAULT_SAMPLE_RATE = 24_000
+        const val WAV_HEADER_BYTES = 44L
+        const val FILE_SETTLE_POLL_MS = 20L
+        const val FILE_STABLE_READS = 2
+        const val FILE_SETTLE_TIMEOUT_MS = 2_000L
         const val SYNTH_TIMEOUT_MS = 20_000L
 
         val SYSTEM_TTS = TtsModel(

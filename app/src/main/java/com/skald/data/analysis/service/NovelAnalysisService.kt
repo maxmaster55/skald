@@ -26,6 +26,8 @@ import com.skald.data.local.room.BookDatabase
 import com.skald.data.settings.SettingsManager
 import com.skald.domain.model.analysis.AnalysisProgress
 import com.skald.domain.model.analysis.AnalysisStatus
+import com.skald.presentation.mascot.MascotOperation
+import com.skald.presentation.mascot.MascotStatusController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -66,6 +68,13 @@ class NovelAnalysisService : Service() {
     @Inject
     lateinit var settingsManager: SettingsManager
 
+    @Inject
+    lateinit var mascotStatus: MascotStatusController
+
+    private var mascotToken: Long? = null
+
+    // A coroutine scope with no dispatcher inherits Dispatchers.Default when
+    // launched, while keeping the service's lifecycle job explicit.
     private val scope = CoroutineScope(SupervisorJob())
     private val queue = Channel<Int>(Channel.UNLIMITED)
     private var worker: Job? = null
@@ -107,6 +116,9 @@ class NovelAnalysisService : Service() {
      */
     private val pending: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
+    /** Serializes queue claims with resume/cancel transitions. */
+    private val queueLock = Any()
+
     /**
      * Set the moment the service decides to go away. Progress can still arrive
      * for a few hundred milliseconds after that while the analyzer reaches its
@@ -127,28 +139,53 @@ class NovelAnalysisService : Service() {
             analyzer.progress.collect { progress ->
                 progress ?: return@collect
                 _active.value = progress
+                when (progress.status) {
+                    AnalysisStatus.RUNNING -> if (mascotToken == null) {
+                        mascotToken = mascotStatus.begin(MascotOperation.ANALYSIS)
+                    }
+                    AnalysisStatus.DONE -> mascotToken?.let {
+                        mascotStatus.success(it)
+                        mascotToken = null
+                    }
+                    AnalysisStatus.FAILED -> mascotToken?.let {
+                        mascotStatus.error(it)
+                        mascotToken = null
+                    }
+                    AnalysisStatus.CANCELLED -> mascotToken?.let {
+                        mascotStatus.cancel(it)
+                        mascotToken = null
+                    }
+                    else -> Unit
+                }
                 notifyProgress(progress)
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every startForegroundService() delivery must enter the foreground
+        // synchronously, including malformed and resume intents.
+        stopping = false
+        startForegroundWith(idleNotification())
         when (intent?.action) {
             ACTION_CANCEL -> {
                 val bookId = intent.getIntExtra(EXTRA_BOOK_ID, -1)
 
-                if (bookId == currentBookId) {
-                    // Cancelling the book in flight. The analyzer marks the row
-                    // CANCELLED itself, so no database write here; the worker
-                    // continues past it and either analyses the next queued book
-                    // or stops the service when the queue is empty.
-                    analysisJob?.cancel()
-                } else if (bookId != -1) {
-                    // A queued book: not running yet, so there is no job to
-                    // cancel. Record it and the worker will skip it on dequeue.
-                    cancelled.add(bookId)
-                    pending.remove(bookId)
+                synchronized(queueLock) {
+                    if (bookId == currentBookId) {
+                        // Cancelling the book in flight. The analyzer marks the row
+                        // CANCELLED itself, so no database write here; the worker
+                        // continues past it and either analyses the next queued book
+                        // or stops the service when the queue is empty.
+                        analysisJob?.cancel()
+                    } else if (bookId != -1) {
+                        // A queued book: not running yet, so there is no job to
+                        // cancel. Record it and the worker will skip it on dequeue.
+                        cancelled.add(bookId)
+                        pending.remove(bookId)
+                    }
                 }
+                stopIfIdle()
                 return START_NOT_STICKY
             }
 
@@ -173,25 +210,30 @@ class NovelAnalysisService : Service() {
             return START_NOT_STICKY
         }
 
-        if (intent?.getBooleanExtra(EXTRA_FORCE, false) == true) forced.add(bookId)
+        val force = intent.getBooleanExtra(EXTRA_FORCE, false)
         // A cancelled service can be started again by a new request; clear the
-        // latch so the new run is allowed to report progress.
+        // latch so the new run is allowed to report progress. The current-book
+        // and pending checks must share the worker/resume lock, or a request can
+        // enqueue the book in the gap between those two transitions.
         stopping = false
-        // A book that was stopped while queued and is now being asked for again
-        // must not be skipped by the stale entry left in the cancelled set.
-        cancelled.remove(bookId)
-        acquireWakeLock()
-        startForegroundWith(idleNotification())
-        // Only queue a book the pipeline does not already know about, so a
-        // duplicate request (double-tap on Retry) does not schedule two runs.
-        if (pending.add(bookId)) {
-            queue.trySend(bookId)
+        synchronized(queueLock) {
+            val alreadyCurrent = bookId == currentBookId
+            if (!alreadyCurrent && force) forced.add(bookId)
+            cancelled.remove(bookId)
+            if (!alreadyCurrent && pending.add(bookId)) {
+                queue.trySend(bookId)
+            }
         }
+        acquireWakeLock()
         return START_STICKY
     }
 
     override fun onDestroy() {
         stopping = true
+        mascotToken?.let {
+            mascotStatus.cancel(it)
+            mascotToken = null
+        }
         scope.cancel()
         releaseWakeLock()
         // Belt and braces: if anything slipped through between the last
@@ -208,8 +250,28 @@ class NovelAnalysisService : Service() {
     private fun startWorker() {
         worker = scope.launch {
             for (bookId in queue) {
-                pending.remove(bookId)
-                if (cancelled.remove(bookId)) {
+                // Claim the queue item, current-book slot, and analysis job as
+                // one transition. Resume can run concurrently with this loop;
+                // removing pending before publishing currentBookId used to let
+                // that race enqueue the same book a second time.
+                val skipped = synchronized(queueLock) {
+                    pending.remove(bookId)
+                    if (cancelled.remove(bookId)) {
+                        true
+                    } else {
+                        currentBookId = bookId
+                        // Create the job while holding the same lock that
+                        // cancellation uses, so it cannot observe a current
+                        // book with a not-yet-assigned job.
+                        analysisJob = launch {
+                            runCatching {
+                                analyzer.analyze(bookId, force = forced.remove(bookId))
+                            }
+                        }
+                        false
+                    }
+                }
+                if (skipped) {
                     // Stopped while it was waiting; mark the row so the resume
                     // list skips it, then move on to the next book.
                     database.analysisDao.markCancelled(bookId, System.currentTimeMillis())
@@ -217,19 +279,15 @@ class NovelAnalysisService : Service() {
                     continue
                 }
 
-                currentBookId = bookId
                 logI(TAG, "Analysing book [$bookId].")
-
-                // Run the book in a child job so ACTION_CANCEL can cancel the
-                // analysis without tearing down this loop. `join` rather than
-                // fire-and-forget keeps books strictly one at a time.
-                analysisJob = launch {
-                    runCatching { analyzer.analyze(bookId, force = forced.remove(bookId)) }
-                }
+                // join rather than fire-and-forget keeps books strictly one at
+                // a time while ACTION_CANCEL can cancel this child job.
                 analysisJob?.join()
-                analysisJob = null
 
-                currentBookId = null
+                synchronized(queueLock) {
+                    analysisJob = null
+                    currentBookId = null
+                }
                 stopIfIdle()
             }
         }
@@ -242,11 +300,12 @@ class NovelAnalysisService : Service() {
      */
     private fun resumeUnfinishedFromDb() {
         acquireWakeLock()
-        startForegroundWith(idleNotification())
         scope.launch {
             database.analysisDao.getUnfinishedAnalyses().forEach {
-                if (it.bookId != currentBookId && pending.add(it.bookId)) {
-                    queue.trySend(it.bookId)
+                synchronized(queueLock) {
+                    if (it.bookId != currentBookId && pending.add(it.bookId)) {
+                        queue.trySend(it.bookId)
+                    }
                 }
             }
             stopIfIdle()
@@ -256,6 +315,10 @@ class NovelAnalysisService : Service() {
     private fun stopIfIdle() {
         if (currentBookId != null) return
         if (!queue.isEmpty) return
+        mascotToken?.let {
+            mascotStatus.cancel(it)
+            mascotToken = null
+        }
         stopping = true
         _active.value = null
         releaseWakeLock()
@@ -403,7 +466,7 @@ class NovelAnalysisService : Service() {
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_ANALYSIS"
         private const val ACTION_RESUME_ALL = "com.skald.action.RESUME_ANALYSIS"
 
-        private val forced = mutableSetOf<Int>()
+        private val forced: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
         private val _active = MutableStateFlow<AnalysisProgress?>(null)
 

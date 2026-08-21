@@ -17,6 +17,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -38,7 +45,9 @@ import com.skald.presentation.library.LibraryModel
 import com.skald.presentation.library.LibraryScreen
 import com.skald.presentation.chat.ChatScreen
 import com.skald.presentation.navigator.NavigatorItem
+import com.skald.presentation.mascot.MascotStatusController
 import com.skald.presentation.navigator.StackEvent
+import com.skald.ui.main.MascotStatusHost
 import com.skald.presentation.player.PlayerScreen
 import com.skald.presentation.settings.SettingsModel
 import com.skald.presentation.start.StartScreen
@@ -62,6 +71,9 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var settings: SettingsManager
+
+    @Inject
+    lateinit var mascotStatusController: MascotStatusController
 
     @Inject
     lateinit var analysisRepository: AnalysisRepository
@@ -214,14 +226,21 @@ class MainActivity : AppCompatActivity() {
                                                 tabs = tabs,
                                                 showLabels = settings.showNavigationLabels.value
                                             )
-                                        }
+                                        },
+                                        mascotStatusController = mascotStatusController
                                     ) { tab ->
                                         tab.Content()
                                     }
                                 }
 
                                 else -> {
-                                    screen.Content()
+                                    Box(Modifier.fillMaxSize()) {
+                                        screen.Content()
+                                        MascotStatusHost(
+                                            mascotStatusController,
+                                            Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -258,7 +277,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        cacheDir.deleteRecursively()
+        // The activity can be destroyed while foreground work is still running
+        // (rotation, task removal, or Android reclaiming the UI process). The
+        // analysis and TTS services deliberately outlive this activity and use
+        // application.cacheDir for model delegates, copied input files, and
+        // temporary audio. Clearing the whole directory here races those
+        // services and makes an otherwise resumable analysis fail with missing
+        // files. Android owns cache eviction; service-owned temporary files
+        // are cleaned up by their respective operations.
         super.onDestroy()
     }
 }

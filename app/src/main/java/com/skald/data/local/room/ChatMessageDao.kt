@@ -24,4 +24,7 @@ interface ChatMessageDao {
 
     @Query("DELETE FROM ChatMessageEntity WHERE bookId = :bookId")
     suspend fun deleteForBook(bookId: Int)
+
+    @Query("DELETE FROM ChatMessageEntity WHERE id = :messageId")
+    suspend fun deleteById(messageId: Long)
 }

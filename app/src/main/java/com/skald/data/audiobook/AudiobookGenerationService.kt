@@ -24,6 +24,8 @@ import com.skald.data.local.room.BookDatabase
 import com.skald.domain.audiobook.AudiobookProgress
 import com.skald.domain.audiobook.AudiobookStatus
 import com.skald.domain.tts.TtsEngineId
+import com.skald.presentation.mascot.MascotOperation
+import com.skald.presentation.mascot.MascotStatusController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +60,11 @@ class AudiobookGenerationService : Service() {
     @Inject
     lateinit var database: BookDatabase
 
+    @Inject
+    lateinit var mascotStatus: MascotStatusController
+
+    private var mascotToken: Long? = null
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var generationJob: Job? = null
 
@@ -81,16 +88,43 @@ class AudiobookGenerationService : Service() {
             generator.progress.collect { progress ->
                 progress ?: return@collect
                 _active.value = progress
+                when (progress.status) {
+                    AudiobookStatus.GENERATING -> if (mascotToken == null) {
+                        mascotToken = mascotStatus.begin(MascotOperation.AUDIOBOOK)
+                    }
+                    AudiobookStatus.COMPLETE -> mascotToken?.let {
+                        mascotStatus.success(it)
+                        mascotToken = null
+                    }
+                    AudiobookStatus.FAILED -> mascotToken?.let {
+                        mascotStatus.error(it)
+                        mascotToken = null
+                    }
+                    AudiobookStatus.PAUSED -> mascotToken?.let {
+                        mascotStatus.cancel(it)
+                        mascotToken = null
+                    }
+                }
                 if (!stopping) notify(progress)
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A startForegroundService() delivery must enter the foreground before
+        // action/ID validation or any asynchronous resume work.
+        stopping = false
+        val activeProgress = _active.value
+        if (generationJob?.isActive == true && activeProgress != null) {
+            startForegroundWith(notification(activeProgress))
+        } else {
+            startForegroundWith(idleNotification())
+        }
         when (intent?.action) {
             ACTION_CANCEL -> {
                 val bookId = intent.getIntExtra(EXTRA_BOOK_ID, -1)
                 cancelGeneration(bookId)
+                if (currentBookId == null) stopIfDone()
                 return START_NOT_STICKY
             }
             ACTION_RESUME_ALL -> {
@@ -105,9 +139,13 @@ class AudiobookGenerationService : Service() {
             resumeAbandonedFromDb()
             return START_STICKY
         }
-
         val bookId = intent.getIntExtra(EXTRA_BOOK_ID, -1)
-        if (bookId == -1 || generationJob?.isActive == true) {
+        if (bookId == -1) {
+            stopIfDone()
+            return START_NOT_STICKY
+        }
+        if (generationJob?.isActive == true) {
+            _active.value?.let { startForegroundWith(notification(it)) }
             return START_NOT_STICKY
         }
 
@@ -145,6 +183,10 @@ class AudiobookGenerationService : Service() {
 
     override fun onDestroy() {
         stopping = true
+        mascotToken?.let {
+            mascotStatus.cancel(it)
+            mascotToken = null
+        }
         scope.cancel()
         releaseWakeLock()
         runCatching { NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID) }

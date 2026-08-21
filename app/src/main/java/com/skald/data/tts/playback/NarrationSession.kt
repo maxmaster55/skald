@@ -18,6 +18,9 @@ import com.skald.domain.tts.narration.NarrationBlock
 import com.skald.domain.tts.narration.NarrationSegmenter
 import com.skald.domain.tts.narration.Speaker
 import com.skald.domain.tts.narration.Utterance
+import com.skald.presentation.mascot.MascotOperation
+import com.skald.presentation.mascot.MascotStatusController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,7 +49,8 @@ data class CastMember(
 class NarrationSession @Inject constructor(
     private val engines: TtsEngineProvider,
     private val preferences: TtsPreferences,
-    private val analyzers: com.skald.data.tts.CharacterAnalyzerProvider
+    private val analyzers: com.skald.data.tts.CharacterAnalyzerProvider,
+    private val mascotStatus: MascotStatusController
 ) {
 
     private val segmenter = NarrationSegmenter()
@@ -98,6 +102,8 @@ class NarrationSession @Inject constructor(
      * cast, and start from [startBlockIndex]. Suspends while the engine loads.
      */
     suspend fun start(book: Book, readerText: List<ReaderText>, startBlockIndex: Int) {
+        val preparationToken = mascotStatus.begin(MascotOperation.NARRATION)
+        try {
         this.book = book
         chapters = readerText.mapIndexedNotNull { index, entry ->
             if (entry is ReaderText.Chapter) ChapterMark(index, entry.title) else null
@@ -149,11 +155,26 @@ class NarrationSession @Inject constructor(
         // metadata the player has no business knowing about.
         mirrorJob?.cancel()
         mirrorJob = sessionScope.launch {
-            newPlayer.state.collect { playerState -> _state.value = playerState.withMetadata() }
+            var previousStatus: NarrationStatus? = null
+            newPlayer.state.collect { playerState ->
+                _state.value = playerState.withMetadata()
+                if (playerState.status == NarrationStatus.ERROR && previousStatus != NarrationStatus.ERROR) {
+                    mascotStatus.begin(MascotOperation.NARRATION).also(mascotStatus::error)
+                }
+                previousStatus = playerState.status
+            }
         }
         android.util.Log.i("SkaldNar", "startIndex=$startIndex, starting playback")
         newPlayer.setPlaylist(utterances, startIndex)
         newPlayer.play()
+        mascotStatus.success(preparationToken)
+        } catch (cancelled: CancellationException) {
+            mascotStatus.cancel(preparationToken)
+            throw cancelled
+        } catch (failure: Throwable) {
+            mascotStatus.error(preparationToken)
+            throw failure
+        }
     }
 
     fun play() = player?.play()

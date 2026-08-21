@@ -27,6 +27,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import com.skald.presentation.navigator.Screen
 import com.skald.ui.common.helpers.LocalActivity
+import com.skald.presentation.mascot.MascotStatusController
+import com.skald.ui.main.MascotStatusHost
+import androidx.compose.ui.Alignment
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
@@ -35,6 +38,7 @@ fun NavigatorTabs(
     transitionSpec: AnimatedContentTransitionScope<Screen>.() -> ContentTransform,
     navigationBar: @Composable () -> Unit,
     navigationRail: @Composable () -> Unit,
+    mascotStatusController: MascotStatusController,
     content: @Composable (Screen) -> Unit
 ) {
     val windowClass = calculateWindowSizeClass(activity = LocalActivity.current)
@@ -73,6 +77,12 @@ fun NavigatorTabs(
                     content = {
                         content(it)
                     }
+                )
+                MascotStatusHost(
+                    controller = mascotStatusController,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
                 )
             }
         }

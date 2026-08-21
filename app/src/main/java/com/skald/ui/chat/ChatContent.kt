@@ -9,6 +9,7 @@ package com.skald.ui.chat
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,6 +35,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,12 +65,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import com.skald.materialmascot.MaterialMascot
+import com.skald.materialmascot.MascotConfig
+import com.skald.materialmascot.MascotExpression
+import com.skald.materialmascot.MascotStyle
 import androidx.compose.ui.unit.dp
 import com.skald.R
 import com.skald.domain.model.analysis.SearchResult
 import com.skald.presentation.chat.ChatBook
 import com.skald.presentation.chat.ChatMessage
 import com.skald.ui.common.components.common.StyledText
+import com.skald.presentation.mascot.MascotColorOption
+import com.skald.presentation.mascot.colorFor
 import com.skald.ui.common.components.common.ThinkingIndicator
 
 /**
@@ -85,11 +97,38 @@ fun ChatContent(
     onClose: () -> Unit,
     onSend: (String) -> Unit,
     onOpenSource: (SearchResult) -> Unit,
-    onChooseBook: (ChatBook) -> Unit
+    onChooseBook: (ChatBook) -> Unit,
+    onReset: () -> Unit,
+    onDeleteMessage: (ChatMessage) -> Unit
 ) {
+    val settings = com.skald.ui.common.helpers.LocalSettings.current
+    val mascotConfig = MascotConfig(
+        enabled = settings.mascotEnabled.value,
+        color = runCatching { MascotColorOption.valueOf(settings.mascotColor.value) }.getOrDefault(MascotColorOption.THEME).colorFor(MaterialTheme.colorScheme),
+        style = runCatching { MascotStyle.valueOf(settings.mascotStyle.value) }.getOrDefault(MascotStyle.BOOK_WISP),
+        expression = runCatching { MascotExpression.valueOf(settings.mascotExpression.value) }.getOrDefault(MascotExpression.CURIOUS),
+        motion = settings.mascotMotion.value
+    )
+    // Keep the companion present in the chat chrome, while letting its face
+    // react to the conversation. The mascot library owns the gentle bobbing;
+    // changing expression here makes sending, thinking, and receiving feel
+    // like one continuous interaction instead of a static decoration.
+    val chatMascotConfig = mascotConfig.copy(
+        expression = when {
+            generating -> MascotExpression.CURIOUS
+            messages.lastOrNull() is ChatMessage.Assistant -> MascotExpression.HAPPY
+            else -> mascotConfig.expression
+        }
+    )
+    val mascotStatus = when {
+        generating -> stringResource(R.string.chat_mascot_thinking)
+        messages.lastOrNull() is ChatMessage.Assistant -> stringResource(R.string.chat_mascot_ready)
+        else -> stringResource(R.string.chat_mascot_idle)
+    }
     val listState = rememberLazyListState()
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
 
     // Entrance tracking, seeded once per book: the first look at a saved
     // conversation is restored history and never moves, while the messages
@@ -144,22 +183,54 @@ fun ChatContent(
                     }
                 },
                 title = {
-                    // The book is the whole context of the conversation, so it
-                    // stays on screen and stays changeable rather than being
-                    // fixed at whatever the tab happened to open with.
-                    Box {
-                        TextButton(onClick = { picking = true }) {
-                            StyledText(
-                                text = bookTitle.ifBlank {
-                                    stringResource(R.string.chat_pick_book)
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(52.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            MaterialMascot(
+                                modifier = Modifier.padding(3.dp),
+                                config = chatMascotConfig,
+                                contentDescription = stringResource(R.string.chat_mascot_content_desc)
                             )
-                            Icon(
-                                imageVector = Icons.Filled.ArrowDropDown,
-                                contentDescription = null
-                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        // The book is the whole context of the conversation,
+                        // so it stays visible and changeable beside the mascot.
+                        Box(modifier = Modifier.weight(1f)) {
+                            TextButton(
+                                onClick = { picking = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        StyledText(
+                                            text = bookTitle.ifBlank {
+                                                stringResource(R.string.chat_pick_book)
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Filled.ArrowDropDown,
+                                            contentDescription = null
+                                        )
+                                    }
+                                    StyledText(
+                                        text = mascotStatus,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                         DropdownMenu(
                             expanded = picking,
@@ -175,6 +246,14 @@ fun ChatContent(
                                 )
                             }
                         }
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { confirmReset = true },
+                        enabled = messages.isNotEmpty() || generating
+                    ) {
+                        Icon(Icons.Filled.RestartAlt, contentDescription = stringResource(R.string.chat_reset))
                     }
                 }
             )
@@ -212,6 +291,7 @@ fun ChatContent(
                                 )
                             )
                             Spacer(Modifier.height(8.dp))
+                            MaterialMascot(Modifier.size(76.dp), mascotConfig, null)
                             StyledText(
                                 text = stringResource(R.string.chat_hint),
                                 style = MaterialTheme.typography.bodySmall.copy(
@@ -251,7 +331,7 @@ fun ChatContent(
                             alignment = Alignment.CenterEnd,
                             color = MaterialTheme.colorScheme.primaryContainer,
                             textColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        ) { MessageActions { onDeleteMessage(message) } }
 
                         is ChatMessage.Assistant -> Column(modifier = messageModifier) {
                             Bubble(
@@ -259,7 +339,7 @@ fun ChatContent(
                                 alignment = Alignment.CenterStart,
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 textColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            ) { MessageActions { onDeleteMessage(message) } }
                             if (message.sources.isNotEmpty()) {
                                 Sources(
                                     sources = message.sources,
@@ -290,7 +370,11 @@ fun ChatContent(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             textColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ) {
-                            ThinkingIndicator()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                MaterialMascot(Modifier.size(42.dp), mascotConfig, null)
+                                Spacer(Modifier.width(4.dp))
+                                ThinkingIndicator()
+                            }
                         }
                     }
                 }
@@ -335,8 +419,18 @@ fun ChatContent(
                     )
 
                     val sendEnabled = !generating && draft.isNotBlank()
+                    val sendScale by animateFloatAsState(
+                        targetValue = if (sendEnabled) 1f else 0.92f,
+                        animationSpec = tween(180),
+                        label = "sendButtonScale"
+                    )
                     Surface(
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .graphicsLayer {
+                                scaleX = sendScale
+                                scaleY = sendScale
+                            },
                         shape = CircleShape,
                         color = if (sendEnabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -358,6 +452,44 @@ fun ChatContent(
                     }
                 }
             }
+        }
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { StyledText(stringResource(R.string.chat_reset)) },
+            text = { StyledText(stringResource(R.string.chat_reset_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    onReset()
+                }) {
+                    StyledText(stringResource(R.string.chat_reset_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) {
+                    StyledText(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun MessageActions(onDelete: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_message_actions))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { StyledText(stringResource(R.string.chat_delete_message)) },
+                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                onClick = { expanded = false; onDelete() }
+            )
         }
     }
 }

@@ -15,6 +15,7 @@ import com.skald.data.compute.ComputeJob
 import com.skald.data.compute.ComputeReports
 import com.skald.data.embeddings.EmbeddingRuntime
 import com.skald.data.llm.LlamaJni
+import com.skald.data.llm.IsolatedVulkanGenerator
 import com.skald.data.llm.workingAccelerators
 import com.skald.data.embeddings.NnApiEmbeddingEngine
 import kotlinx.coroutines.flow.first
@@ -135,14 +136,23 @@ class EmbeddingEngineProvider @Inject constructor(
                 dimension = model.dimension,
                 reports = reports
             ).also { nnApi = it }
-            else -> semantic ?: LlamaEmbeddingEngine(
-                modelFile = modelFile,
-                id = model.id,
-                dimension = model.dimension,
-                gpuLayers = analyzers.gpuLayers(isolateAware = false)
-            ).also {
-                semantic = it
-                reportLlama(model.id)
+            else -> semantic ?: run {
+                val isolate = IsolatedVulkanGenerator.get(application, preferences)
+                val useVulkan = LlamaJni.hasWorkingVulkan() &&
+                    !isolate.vulkanIsolateFailed() &&
+                    analyzers.gpuLayers(isolateAware = true) > 0
+                LlamaEmbeddingEngine(
+                    modelFile = modelFile,
+                    id = model.id,
+                    dimension = model.dimension,
+                    // OpenCL remains available as a safe in-process path when
+                    // Vulkan is not proven. Vulkan always stays in :llamavk.
+                    gpuLayers = if (useVulkan) 0 else analyzers.gpuLayers(isolateAware = false),
+                    isolatedVulkan = isolate.takeIf { useVulkan }
+                ).also {
+                    semantic = it
+                    reportLlama(model.id, useVulkan)
+                }
             }
         }
     }
@@ -156,12 +166,22 @@ class EmbeddingEngineProvider @Inject constructor(
      * holds a GPU this build cannot use. Both are stated rather than flattened
      * into "CPU".
      */
-    private fun reportLlama(engineId: String) {
+    private fun reportLlama(engineId: String, isolatedGpu: Boolean = false) {
+        // Keep a real benchmark when one has already been run. Engine creation
+        // happens whenever the selected model changes and used to overwrite the
+        // measured row with a capability-only report whose timing map was
+        // empty, making the model appear untested again in Hardware ranking.
+        if (reports.reports.value[engineId]?.trials?.any { it.msPerOp != null } == true) return
         val working = LlamaJni.workingAccelerators()
         val gpuNote = if (working.isEmpty()) {
             "No GPU passed the allocation probe — Vulkan 1.1+ or OpenCL (Adreno/Intel only)"
         } else {
-            "Registered as ${working.first().name} but not used for embeddings"
+            val vulkan = working.firstOrNull { it.name.startsWith("Vulkan", ignoreCase = true) }
+            if (isolatedGpu) {
+                "Offloading embedding through isolated ${vulkan?.name ?: "Vulkan"}"
+            } else {
+                "Registered as ${working.first().name} but not used for embeddings"
+            }
         }
         reports.publish(
             ComputeReports.from(
@@ -208,13 +228,125 @@ class EmbeddingEngineProvider @Inject constructor(
                 dimension = model.dimension,
                 reports = reports
             )
-            // llama.cpp has nothing to race, so loading it would cost hundreds
-            // of megabytes of mapping to learn what the runtime already states.
-            else -> return reportLlama(model.id)
+            // GGUF has a real CPU path and, where the allocation probe approves
+            // it, a real GPU path. Benchmark both rather than publishing an
+            // empty capability row: ranking needs an execution time, and a
+            // successful isolated embed is the only honest proof that Vulkan
+            // actually executed this particular model.
+            else -> return probeLlamaEmbedding(model, file)
         }
         // The race happens on first load, which is what embed() triggers.
         runCatching { engine.embed(PROBE_TEXT) }
         runCatching { engine.close() }
+    }
+
+    private suspend fun probeLlamaEmbedding(model: EmbeddingChoice, file: File) {
+        val timings = mutableMapOf<Backend, Result<Double>>()
+        val unavailable = mutableMapOf(
+            Backend.NNAPI to "GGUF/llama.cpp has no NNAPI backend"
+        )
+        val notes = mutableMapOf<Backend, String>()
+
+        timings[Backend.CPU] = benchmarkLocalEmbedding(model, file, gpuLayers = 0)
+        notes[Backend.CPU] = "Warm-model embedding time"
+
+        val isolate = IsolatedVulkanGenerator.get(application, preferences)
+        val vulkanReady = LlamaJni.hasWorkingVulkan() &&
+            !isolate.vulkanIsolateFailed() &&
+            analyzers.gpuLayers(isolateAware = true) > 0
+        val localGpuLayers = analyzers.gpuLayers(isolateAware = false)
+
+        when {
+            vulkanReady -> {
+                timings[Backend.GPU] = benchmarkIsolatedEmbedding(model, file, isolate)
+                notes[Backend.GPU] = "Warm-model embedding through isolated Vulkan"
+            }
+            localGpuLayers > 0 -> {
+                timings[Backend.GPU] = benchmarkLocalEmbedding(model, file, localGpuLayers)
+                notes[Backend.GPU] = "Warm-model embedding through llama.cpp GPU offload"
+            }
+            else -> unavailable[Backend.GPU] =
+                "No GPU passed the llama.cpp allocation probe on this device"
+        }
+
+        reports.publish(
+            ComputeReports.from(
+                job = ComputeJob.SEARCH,
+                engineId = model.id,
+                runtime = "llama.cpp",
+                timings = timings,
+                unavailable = unavailable,
+                notes = notes
+            )
+        )
+    }
+
+    private suspend fun benchmarkLocalEmbedding(
+        model: EmbeddingChoice,
+        file: File,
+        gpuLayers: Int
+    ): Result<Double> = runCatching {
+        val engine = LlamaEmbeddingEngine(
+            modelFile = file,
+            id = model.id,
+            dimension = model.dimension,
+            gpuLayers = gpuLayers
+        )
+        try {
+            requireUsefulEmbedding(engine.embedDocument(PROBE_TEXT), model.dimension)
+            val started = System.nanoTime()
+            requireUsefulEmbedding(engine.embedDocument(PROBE_TEXT), model.dimension)
+            (System.nanoTime() - started) / 1e6
+        } finally {
+            engine.close()
+        }
+    }
+
+    private suspend fun benchmarkIsolatedEmbedding(
+        model: EmbeddingChoice,
+        file: File,
+        isolate: IsolatedVulkanGenerator
+    ): Result<Double> = runCatching {
+        val handle = isolate.loadModel(
+            modelPath = file.absolutePath,
+            nCtx = LlamaEmbeddingEngine.N_CTX,
+            nGpuLayers = 99,
+            nThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
+            seed = 0
+        ) ?: error("Vulkan could not load this GGUF model")
+        try {
+            val text = if (model.id.contains("nomic", ignoreCase = true)) {
+                LlamaEmbeddingEngine.NOMIC_DOCUMENT_PREFIX + PROBE_TEXT
+            } else {
+                PROBE_TEXT
+            }
+            requireUsefulEmbedding(
+                isolate.embedWithHandle(handle, text)
+                    ?: error("Vulkan returned no embedding"),
+                model.dimension
+            )
+            val started = System.nanoTime()
+            requireUsefulEmbedding(
+                isolate.embedWithHandle(handle, text)
+                    ?: error("Vulkan returned no embedding"),
+                model.dimension
+            )
+            (System.nanoTime() - started) / 1e6
+        } finally {
+            isolate.freeHandle(handle)
+        }
+    }
+
+    private fun requireUsefulEmbedding(vector: FloatArray, expectedDimension: Int) {
+        check(vector.isNotEmpty()) { "Embedding was empty" }
+        if (expectedDimension > 0) {
+            check(vector.size == expectedDimension) {
+                "Embedding width ${vector.size} did not match $expectedDimension"
+            }
+        }
+        check(vector.any { it.isFinite() && it != 0f }) {
+            "Embedding contained no usable values"
+        }
     }
 
     /** Frees the model's native memory; the next [engine] call reloads it. */
