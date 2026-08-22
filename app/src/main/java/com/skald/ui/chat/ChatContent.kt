@@ -12,6 +12,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,18 +66,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
-import com.skald.materialmascot.MaterialMascot
-import com.skald.materialmascot.MascotConfig
-import com.skald.materialmascot.MascotExpression
-import com.skald.materialmascot.MascotStyle
+import com.maxmaster.materialmascot.engine.BotState
+import com.maxmaster.materialmascot.ui.MaterialBot
 import androidx.compose.ui.unit.dp
 import com.skald.R
 import com.skald.domain.model.analysis.SearchResult
 import com.skald.presentation.chat.ChatBook
 import com.skald.presentation.chat.ChatMessage
 import com.skald.ui.common.components.common.StyledText
-import com.skald.presentation.mascot.MascotColorOption
-import com.skald.presentation.mascot.colorFor
+import com.skald.ui.settings.general.components.currentMascotConfig
 import com.skald.ui.common.components.common.ThinkingIndicator
 
 /**
@@ -102,22 +100,16 @@ fun ChatContent(
     onDeleteMessage: (ChatMessage) -> Unit
 ) {
     val settings = com.skald.ui.common.helpers.LocalSettings.current
-    val mascotConfig = MascotConfig(
-        enabled = settings.mascotEnabled.value,
-        color = runCatching { MascotColorOption.valueOf(settings.mascotColor.value) }.getOrDefault(MascotColorOption.THEME).colorFor(MaterialTheme.colorScheme),
-        style = runCatching { MascotStyle.valueOf(settings.mascotStyle.value) }.getOrDefault(MascotStyle.BOOK_WISP),
-        expression = runCatching { MascotExpression.valueOf(settings.mascotExpression.value) }.getOrDefault(MascotExpression.CURIOUS),
-        motion = settings.mascotMotion.value
-    )
+    val mascotConfig = currentMascotConfig()
     // Keep the companion present in the chat chrome, while letting its face
     // react to the conversation. The mascot library owns the gentle bobbing;
     // changing expression here makes sending, thinking, and receiving feel
     // like one continuous interaction instead of a static decoration.
     val chatMascotConfig = mascotConfig.copy(
-        expression = when {
-            generating -> MascotExpression.CURIOUS
-            messages.lastOrNull() is ChatMessage.Assistant -> MascotExpression.HAPPY
-            else -> mascotConfig.expression
+        state = when {
+            generating -> BotState.Thinking
+            messages.lastOrNull() is ChatMessage.Assistant -> BotState.Happy
+            else -> mascotConfig.state
         }
     )
     val mascotStatus = when {
@@ -188,26 +180,33 @@ fun ChatContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            modifier = Modifier.size(52.dp),
+                            modifier = Modifier.size(46.dp),
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            MaterialMascot(
+                            MaterialBot(
                                 modifier = Modifier.padding(3.dp),
-                                config = chatMascotConfig,
+                                config = chatMascotConfig.copy(size = 40.dp),
                                 contentDescription = stringResource(R.string.chat_mascot_content_desc)
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         // The book is the whole context of the conversation,
                         // so it stays visible and changeable beside the mascot.
+                        // A plain clickable row instead of a TextButton: the
+                        // button's minimum pill size was squeezing long novel
+                        // names into an early ellipsis against the rounded
+                        // chrome around it.
                         Box(modifier = Modifier.weight(1f)) {
-                            TextButton(
-                                onClick = { picking = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { picking = true }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         StyledText(
                                             text = bookTitle.ifBlank {
@@ -215,11 +214,13 @@ fun ChatContent(
                                             },
                                             modifier = Modifier.weight(1f),
                                             style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Icon(
                                             imageVector = Icons.Filled.ArrowDropDown,
-                                            contentDescription = null
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                     StyledText(
@@ -227,7 +228,8 @@ fun ChatContent(
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         ),
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -276,7 +278,7 @@ fun ChatContent(
                 state = listState,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
             ) {
-                if (messages.isEmpty()) {
+                if (messages.isEmpty() && !generating) {
                     item(key = "empty") {
                         Column(
                             modifier = Modifier
@@ -291,7 +293,8 @@ fun ChatContent(
                                 )
                             )
                             Spacer(Modifier.height(8.dp))
-                            MaterialMascot(Modifier.size(76.dp), mascotConfig, null)
+                            MaterialBot(config = mascotConfig.copy(size = 76.dp), contentDescription = null)
+                            Spacer(Modifier.height(14.dp))
                             StyledText(
                                 text = stringResource(R.string.chat_hint),
                                 style = MaterialTheme.typography.bodySmall.copy(
@@ -351,7 +354,10 @@ fun ChatContent(
                     if (index == messages.lastIndex) Spacer(Modifier.height(4.dp))
                 }
 
-                if (generating) {
+                // The bot bubble only makes sense before the first token
+                // arrives; keeping it during streaming would sit behind the
+                // growing answer text.
+                if (generating && messages.lastOrNull() !is ChatMessage.Assistant) {
                     item(key = "generating") {
                         // The pending answer occupies the same space the answer
                         // will, so the indicator appearing is not followed by a
@@ -371,7 +377,7 @@ fun ChatContent(
                             textColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                MaterialMascot(Modifier.size(42.dp), mascotConfig, null)
+                                MaterialBot(config = mascotConfig.copy(size = 42.dp), contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
                                 ThinkingIndicator()
                             }
@@ -521,11 +527,23 @@ private fun Bubble(
                 )
         ) {
             if (text.isNotBlank()) {
-                StyledText(
-                    text = text,
-                    modifier = Modifier.padding(14.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(color = textColor)
-                )
+                // The actions slot must survive real messages: it carries the
+                // per-message delete menu, which used to vanish whenever the
+                // bubble had text — i.e. always, for anything but the
+                // thinking placeholder. Overlaid at the top end instead.
+                Box {
+                    StyledText(
+                        text = text,
+                        modifier = Modifier.padding(
+                            start = 14.dp,
+                            top = 14.dp,
+                            end = 40.dp,
+                            bottom = 14.dp
+                        ),
+                        style = MaterialTheme.typography.bodyMedium.copy(color = textColor)
+                    )
+                    Box(Modifier.align(Alignment.TopEnd)) { content() }
+                }
             } else {
                 // Empty text slot — used for the thinking indicator while generating.
                 // The content (ThinkingIndicator) has its own padding, so we only need
