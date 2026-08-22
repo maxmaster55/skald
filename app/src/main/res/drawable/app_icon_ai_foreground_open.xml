@@ -1,0 +1,35 @@
+<!--
+  ~ Skald — audiobook-first eBook reader with on-device neural TTS.
+  ~ Copyright (C) 2026 Skald contributors
+  ~ SPDX-License-Identifier: GPL-3.0-only
+  -->
+
+<!--
+  "Both eyes open" foreground for the living launcher icon. Identical to
+  app_icon_ai_foreground except the right eye is an open capsule instead of
+  the wink dash, so BotIconManager can alternate between the two states.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The bot's ink ball, safe-zone sized (r=30 around 54,54) -->
+    <path
+        android:fillColor="#FF0A0A0C"
+        android:pathData="M54,24 a30,30 0 1 1 -0.01,0 Z" />
+
+    <!-- Left eye: open capsule, leaning like the Grok avatar -->
+    <group android:rotation="-8" android:pivotX="45.5" android:pivotY="48">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M41.95,44.6 C41.95,41.05 49.05,41.05 49.05,44.6 L49.05,51.4 C49.05,54.95 41.95,54.95 41.95,51.4 Z" />
+    </group>
+
+    <!-- Right eye: open capsule -->
+    <group android:rotation="-4" android:pivotX="62.5" android:pivotY="48">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M58.95,44.6 C58.95,41.05 66.05,41.05 66.05,44.6 L66.05,51.4 C66.05,54.95 58.95,54.95 58.95,51.4 Z" />
+    </group>
+</vector>

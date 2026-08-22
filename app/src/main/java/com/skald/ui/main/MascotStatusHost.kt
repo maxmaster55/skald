@@ -31,14 +31,12 @@ import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.ui.MaterialBot
 import com.skald.presentation.mascot.MascotStatus
 import com.skald.presentation.mascot.MascotStatusController
-import com.skald.presentation.mascot.LocalShakeDizzy
-import com.skald.presentation.mascot.dizzyWobble
+import com.maxmaster.materialmascot.live.BotStage
+import com.maxmaster.materialmascot.live.DIZZY_FACE_THRESHOLD
+import com.maxmaster.materialmascot.live.LocalShakeDizzy
 import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.settings.general.components.currentMascotConfig
 import kotlinx.coroutines.delay
-
-/** Above this dizziness the bot's face gives up and goes Silly. */
-private const val DIZZY_FACE_THRESHOLD = 0.25f
 
 /**
  * Keeps the companion visible throughout the app and turns real background
@@ -53,6 +51,9 @@ fun MascotStatusHost(
     val state = controller.state.collectAsStateWithLifecycle().value
     val settings = LocalSettings.current
     if (!settings.mascotEnabled.value) return
+    // A screen showing its own big companion (empty library, start screen)
+    // takes the stage; the pill steps aside instead of doubling the bot.
+    if (BotStage.bigCompanionOnStage) return
 
     val configured = currentMascotConfig()
     val reactsToStatus = settings.mascotReactToStatus.value
@@ -115,18 +116,9 @@ fun MascotStatusHost(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MaterialBot(
-                modifier = Modifier.dizzyWobble(
-                    dizzy,
-                    enabled = settings.mascotMotion.value
-                ),
-                config = configured.copy(
-                    enabled = true,
-                    state = shownState,
-                    // Constant size: the pill expands for the label only, so
-                    // the companion never jumps between sizes.
-                    size = 42.dp
-                ),
+            CompanionBot(
+                size = 42.dp,
+                state = shownState,
                 contentDescription = stringResource(description)
             )
             if (active) {

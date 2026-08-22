@@ -32,7 +32,8 @@ import com.skald.ui.common.components.common.StyledText
  *
  * @param modifier Modifier to be applied.
  * @param message The message.
- * @param icon Icon to be displayed.
+ * @param icon Optional icon; leave null when a bigger visual (the companion
+ *             bot) is composed above the placeholder instead.
  * @param actionTitle Optional action.
  * @param action On click action.
  */
@@ -40,7 +41,7 @@ import com.skald.ui.common.components.common.StyledText
 fun EmptyPlaceholder(
     modifier: Modifier = Modifier,
     message: String,
-    icon: Painter,
+    icon: Painter? = null,
     actionTitle: String? = null,
     action: () -> Unit = {}
 ) {
@@ -52,13 +53,15 @@ fun EmptyPlaceholder(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            painter = icon,
-            contentDescription = message,
-            modifier = Modifier.size(150.dp),
-            tint = MaterialTheme.colorScheme.secondary
-        )
-        Spacer(modifier = Modifier.height(4.dp))
+        if (icon != null) {
+            Icon(
+                painter = icon,
+                contentDescription = message,
+                modifier = Modifier.size(150.dp),
+                tint = MaterialTheme.colorScheme.secondary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
         StyledText(
             text = message,
             style = MaterialTheme.typography.bodyLarge.copy(

@@ -76,8 +76,8 @@ import com.skald.presentation.chat.ChatBook
 import com.skald.presentation.chat.ChatMessage
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.settings.general.components.currentMascotConfig
-import com.skald.presentation.mascot.LocalShakeDizzy
-import com.skald.presentation.mascot.dizzyWobble
+import com.maxmaster.materialmascot.live.LocalShakeDizzy
+import com.maxmaster.materialmascot.live.dizzyWobble
 import com.skald.ui.common.components.common.ThinkingIndicator
 
 /**

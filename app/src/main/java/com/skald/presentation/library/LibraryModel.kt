@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 import com.skald.domain.use_case.book.DeleteBookUseCase
 import com.skald.domain.use_case.book.SearchBooksUseCase
 import com.skald.domain.use_case.book.UpdateBookUseCase
+import com.skald.domain.use_case.history.GetHistoryUseCase
 import com.skald.presentation.browse.BrowseScreen
 import com.skald.presentation.history.HistoryScreen
 import com.skald.presentation.library.model.SelectableBook
@@ -36,7 +37,8 @@ import kotlin.coroutines.coroutineContext
 class LibraryModel @Inject constructor(
     private val updateBookUseCase: UpdateBookUseCase,
     private val searchBooksUseCase: SearchBooksUseCase,
-    private val deleteBookUseCase: DeleteBookUseCase
+    private val deleteBookUseCase: DeleteBookUseCase,
+    private val getHistoryUseCase: GetHistoryUseCase
 ) : ViewModel() {
 
     private val mutex = Mutex()
@@ -92,9 +94,17 @@ class LibraryModel @Inject constructor(
                             if (_state.value.showSearch) _state.value.searchQuery
                             else ""
                         ).map { book -> SelectableBook(book, false) }
+
+                        // The companion greets you with where you stopped:
+                        // latest history entry across all books.
+                        val resume = runCatching {
+                            getHistoryUseCase("").firstOrNull()?.history?.firstOrNull()
+                        }.getOrNull()
+
                         _state.update {
                             it.copy(
                                 books = books,
+                                resume = resume,
                                 hasSelectedItems = false,
                                 isLoading = false
                             )

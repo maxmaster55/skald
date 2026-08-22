@@ -16,7 +16,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.maxmaster.materialmascot.config.MascotConfig
 import com.maxmaster.materialmascot.engine.BotState
-import com.maxmaster.materialmascot.ui.MaterialBot
+import com.maxmaster.materialmascot.engine.EyeStyle
+import com.skald.ui.main.CompanionBot
 import com.skald.R
 import com.skald.presentation.mascot.MascotColorOption
 import com.skald.presentation.mascot.MascotEnergyOption
@@ -53,12 +54,15 @@ fun currentMascotConfig(size: Dp = 64.dp): MascotConfig {
     )
     return MascotConfig(
         enabled = settings.mascotEnabled.value,
-        state = storedBotState(settings.mascotExpression.value),
         color = body,
         eyeColor = eye,
         size = size,
         motion = settings.mascotMotion.value,
-        energy = storedEnergy(settings.mascotMotionIntensity.value).energy
+        energy = storedEnergy(settings.mascotMotionIntensity.value).energy,
+        eyeStyle = runCatching {
+            EyeStyle.valueOf(settings.mascotEyeStyle.value)
+        }.getOrDefault(EyeStyle.CLASSIC),
+        state = shapeState(settings) ?: storedBotState(settings.mascotExpression.value)
     )
 }
 
@@ -70,7 +74,14 @@ fun MascotOption() {
             modifier = Modifier.fillMaxWidth().size(132.dp),
             contentAlignment = Alignment.Center
         ) {
-            MaterialBot(config = currentMascotConfig(104.dp))
+            // The preview rides the shared CompanionBot, so it wobbles and
+            // pulls a Silly face when the phone is shaken like every other
+            // instance. The picked expression is pinned as an explicit state
+            // so background work can't hijack the preview.
+            CompanionBot(
+                size = 104.dp,
+                state = storedBotState(settings.mascotExpression.value)
+            )
         }
         SettingsSubcategoryNote(
             text = stringResource(R.string.mascot_preview_note),
@@ -105,6 +116,30 @@ fun MascotOption() {
             },
             onClick = { settings.mascotExpression.update(it.name) }
         )
+        ChipsWithTitle(
+            title = stringResource(R.string.mascot_eye_style_option),
+            chips = EyeStyle.entries.map {
+                ListItem(
+                    item = it,
+                    title = stringResource(
+                        when (it) {
+                            EyeStyle.CLASSIC -> R.string.mascot_eye_style_classic
+                            EyeStyle.BIG -> R.string.mascot_eye_style_big
+                            EyeStyle.ROUND -> R.string.mascot_eye_style_round
+                            EyeStyle.DOT -> R.string.mascot_eye_style_dot
+                            EyeStyle.VIZOR -> R.string.mascot_eye_style_vizor
+                        }
+                    ),
+                    selected = it.name == settings.mascotEyeStyle.value
+                )
+            },
+            onClick = { settings.mascotEyeStyle.update(it.name) }
+        )
+        SwitchWithTitle(
+            selected = settings.mascotShakeBuzz.value,
+            title = stringResource(R.string.mascot_shake_buzz_option),
+            description = stringResource(R.string.mascot_shake_buzz_option_desc)
+        ) { settings.mascotShakeBuzz.update(!settings.mascotShakeBuzz.lastValue) }
         SwitchWithTitle(
             selected = settings.mascotMotion.value,
             title = stringResource(R.string.mascot_motion_option),
@@ -135,4 +170,18 @@ fun MascotOption() {
             description = stringResource(R.string.mascot_react_to_status_option_desc)
         ) { settings.mascotReactToStatus.update(!settings.mascotReactToStatus.lastValue) }
     }
+}
+
+
+/** Shape picker override; null = follow the expression chips. */
+@Composable
+private fun shapeState(
+    settings: com.skald.data.settings.SettingsManager
+): BotState? = when (settings.mascotShape.value.uppercase()) {
+    "EGG" -> BotState.Egg
+    "HEXAGON" -> BotState.Hexagon
+    "PLAY" -> BotState.Play
+    "BURST" -> BotState.Burst
+    "COMET" -> BotState.Comet
+    else -> null
 }

@@ -87,6 +87,11 @@ class ReaderModel @Inject constructor(
                         var announcedOpen = false
                         var restored = false
 
+                        // Set when the first chunk was painted at a progress-derived
+                        // approximation of the saved position; holds that index so a
+                        // later exact re-snap only happens if the user hasn't moved.
+                        var provisionalIndex = -1
+
                         getTextUseCase.stream(_state.value.book.id).collect { chunk ->
                             ensureActive()
                             if (chunk.isEmpty()) return@collect
@@ -110,35 +115,114 @@ class ReaderModel @Inject constructor(
 
                             if (!restored) {
                                 val requested = _state.value.startReaderIndex
+                                    .takeIf { it >= 0 }
+                                val savedIndex = _state.value.book.scrollIndex
                                     .takeIf { it in chunk.indices }
-                                val index = requested ?: _state.value.book.scrollIndex
 
-                                if (index in chunk.indices) {
+                                when {
+                                    // Explicit jump (chapter list / search hit)
+                                    // that is already parsed: land exactly.
+                                    requested != null && requested in chunk.indices -> {
+                                        _state.value.listState.requestScrollToItem(
+                                            index = requested,
+                                            scrollOffset = 0
+                                        )
+                                        _state.update {
+                                            val (chapter, chapterProgress) =
+                                                getChapterProgressUseCase(requested, it.text)
+                                            it.copy(
+                                                currentChapter = chapter,
+                                                currentChapterProgress = chapterProgress,
+                                                isLoading = false,
+                                                errorMessage = null,
+                                                startReaderIndex = -1
+                                            )
+                                        }
+                                        restored = true
+                                    }
+
+                                    // Saved position already parsed: exact restore.
+                                    // Only without a still-pending explicit jump,
+                                    // which must keep waiting for its own index.
+                                    requested == null && savedIndex != null -> {
+                                        _state.value.listState.requestScrollToItem(
+                                            index = savedIndex,
+                                            scrollOffset = _state.value.book.scrollOffset
+                                        )
+                                        _state.update {
+                                            val (chapter, chapterProgress) =
+                                                getChapterProgressUseCase(savedIndex, it.text)
+                                            it.copy(
+                                                currentChapter = chapter,
+                                                currentChapterProgress = chapterProgress,
+                                                isLoading = false,
+                                                errorMessage = null,
+                                                startReaderIndex = -1
+                                            )
+                                        }
+                                        restored = true
+                                    }
+
+                                    // Continue-reading deep into the book: do not
+                                    // wait for every preceding chapter to parse.
+                                    // Land on the saved PERCENTAGE of whatever
+                                    // prefix exists and start reading instantly;
+                                    // the exact paragraph snap follows once its
+                                    // chunk arrives (and only if the user has not
+                                    // already scrolled away). Never taken while an
+                                    // explicit jump target is still pending — that
+                                    // keeps its gated, exact-landing behavior.
+                                    requested == null -> {
+                                        val progress = _state.value.book.progress
+                                            .takeUnless { it.isNaN() }
+                                            ?.coerceIn(0f, 1f)
+                                            ?: 0f
+                                        provisionalIndex = (progress * chunk.lastIndex)
+                                            .roundToInt()
+                                            .coerceIn(0, chunk.lastIndex)
+                                        _state.value.listState.requestScrollToItem(
+                                            index = provisionalIndex,
+                                            scrollOffset = 0
+                                        )
+                                        _state.update {
+                                            val (chapter, chapterProgress) =
+                                                getChapterProgressUseCase(provisionalIndex, it.text)
+                                            it.copy(
+                                                currentChapter = chapter,
+                                                currentChapterProgress = chapterProgress,
+                                                isLoading = false,
+                                                errorMessage = null
+                                            )
+                                        }
+                                        restored = true
+                                    }
+                                }
+                            } else if (provisionalIndex != -1 &&
+                                _state.value.book.scrollIndex in chunk.indices
+                            ) {
+                                // Exact paragraph finally available. Re-snap only
+                                // while the user still sits at the provisional
+                                // spot; any manual scroll cancels the correction.
+                                val stillThere =
+                                    _state.value.listState.firstVisibleItemIndex == provisionalIndex &&
+                                        _state.value.listState.firstVisibleItemScrollOffset == 0
+                                val exact = _state.value.book.scrollIndex
+                                if (stillThere && exact != provisionalIndex) {
                                     _state.value.listState.requestScrollToItem(
-                                        index = index,
-                                        scrollOffset = if (requested != null) 0
-                                        else _state.value.book.scrollOffset
+                                        index = exact,
+                                        scrollOffset = _state.value.book.scrollOffset
                                     )
-
                                     _state.update {
-                                        val (currentChapter, currentChapterProgress) =
-                                            getChapterProgressUseCase(index, it.text)
+                                        val (chapter, chapterProgress) =
+                                            getChapterProgressUseCase(exact, it.text)
                                         it.copy(
-                                            currentChapter = currentChapter,
-                                            currentChapterProgress = currentChapterProgress,
-                                            isLoading = false,
-                                            errorMessage = null,
-                                            startReaderIndex = -1
+                                            currentChapter = chapter,
+                                            currentChapterProgress = chapterProgress
                                         )
                                     }
-                                    restored = true
-                                } else {
-                                    // Keep the loading gate up while the prefix grows.
-                                    // Rendering this prefix here exposes item zero for a
-                                    // frame before the saved item is available, which is
-                                    // especially noticeable when Continue reading opens
-                                    // a later chapter.
-                                    _state.update { it.copy(errorMessage = null) }
+                                }
+                                if (stillThere || exact == provisionalIndex) {
+                                    provisionalIndex = -1
                                 }
                             }
                         }
@@ -647,12 +731,22 @@ class ReaderModel @Inject constructor(
     fun findChapterIndexAndLength(index: Int): Pair<Int, Int> {
         val (chapter, _) = getChapterProgressUseCase(index = index, text = _state.value.text)
         return chapter?.let { chapter ->
-            val startIndex = _state.value.text
+            val text = _state.value.text
+            val startIndex = text
                 .indexOf(chapter)
-                .coerceIn(0, _state.value.text.lastIndex)
-            val endIndex = (_state.value.text.indexOfFirst {
-                it is Chapter && _state.value.text.indexOf(it) > startIndex
-            }.takeIf { it != -1 }) ?: (_state.value.text.lastIndex + 1)
+                .coerceIn(0, text.lastIndex)
+            // Single forward scan — indexOfFirst { ... indexOf(it) ... } was
+            // quadratic in the book's size and ran on every recomposition.
+            val endIndex = run {
+                var found = text.size
+                for (i in startIndex + 1 until text.size) {
+                    if (text[i] is Chapter) {
+                        found = i
+                        break
+                    }
+                }
+                found
+            }
 
             val currentIndexInChapter = (index - startIndex).coerceAtLeast(1)
             val chapterLength = endIndex - (startIndex + 1)

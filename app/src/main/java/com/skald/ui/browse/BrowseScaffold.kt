@@ -23,6 +23,7 @@ import com.skald.presentation.browse.BrowseEvent
 import com.skald.presentation.browse.model.BrowseLayout
 import com.skald.presentation.browse.model.SelectableFile
 import com.skald.ui.theme.DefaultTransition
+import com.skald.ui.common.components.refresh.BotRefreshIndicator
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -145,7 +146,7 @@ fun BrowseScaffold(
                 navigateToBrowseSettings = navigateToBrowseSettings
             )
 
-            BrowseRefreshIndicator(
+            BotRefreshIndicator(
                 isRefreshing = isRefreshing,
                 refreshState = refreshState
             )

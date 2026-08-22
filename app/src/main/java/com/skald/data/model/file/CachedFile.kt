@@ -170,20 +170,43 @@ class CachedFile(
     /**
      * Copies the file to [context].cacheDir and provides [File].
      *
+     * The copy is keyed by the source URI plus its size/last-modified, so
+     * repeated opens of an unchanged book reuse the cached file instead of
+     * streaming the whole thing through the ContentResolver every time.
+     *
      * @return null if the file is directory or failed
      */
     private fun storeInCache(): File? {
         if (isDirectory) return null
-        val cacheFile = File(context.cacheDir, UUID.randomUUID().toString())
 
+        val digest = java.security.MessageDigest.getInstance("MD5")
+            .digest("$uri|$size|$lastModified".toByteArray())
+        val cacheKey = buildString {
+            digest.forEach { byte -> append("%02x".format(byte)) }
+        }
+        val cacheDir = File(context.cacheDir, "book_files").apply { mkdirs() }
+        val cacheFile = File(cacheDir, cacheKey)
+
+        // Trust a cached copy when its length matches what the provider
+        // reports (providers that report no size fall back to existence).
+        if (cacheFile.isFile && (size <= 0L || cacheFile.length() == size)) {
+            return cacheFile
+        }
+
+        val tempFile = File(cacheDir, "$cacheKey.${Thread.currentThread().id}.tmp")
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                BufferedOutputStream(FileOutputStream(cacheFile)).use { output ->
+                BufferedOutputStream(FileOutputStream(tempFile)).use { output ->
                     input.copyTo(output)
                 }
             } ?: throw IllegalStateException("Failed to open InputStream.")
+            if (!tempFile.renameTo(cacheFile)) {
+                tempFile.delete()
+                throw IllegalStateException("Could not commit cached file.")
+            }
         } catch (e: Exception) {
             e.printStackTrace()
+            tempFile.delete()
             return null
         }
 

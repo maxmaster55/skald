@@ -24,10 +24,12 @@ import com.skald.presentation.library.model.LibraryLayout
 import com.skald.presentation.library.model.LibrarySortOrder
 import com.skald.presentation.library.model.LibraryTitlePosition
 import com.skald.presentation.library.model.SelectableBook
+import com.skald.ui.common.components.refresh.BotRefreshIndicator
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
 fun LibraryScaffold(
+    resume: com.skald.domain.model.history.History?,
     books: List<SelectableBook>,
     selectedItemsCount: Int,
     hasSelectedItems: Boolean,
@@ -105,6 +107,7 @@ fun LibraryScaffold(
                 .padding(top = paddingValues.calculateTopPadding())
         ) {
             LibraryPager(
+                resume = resume,
                 books = books,
                 pagerState = pagerState,
                 categories = categories,
@@ -127,7 +130,7 @@ fun LibraryScaffold(
                 navigateToBookInfo = navigateToBookInfo
             )
 
-            LibraryRefreshIndicator(
+            BotRefreshIndicator(
                 isRefreshing = isRefreshing,
                 refreshState = refreshState
             )

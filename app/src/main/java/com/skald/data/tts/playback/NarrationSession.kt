@@ -77,6 +77,13 @@ class NarrationSession @Inject constructor(
     )
     private var mirrorJob: kotlinx.coroutines.Job? = null
 
+    /**
+     * Bumped by [start] and by [stop]/[release], so a preparation that was
+     * interrupted by a stop can tell that its player must never be started.
+     */
+    @Volatile
+    private var startGeneration = 0
+
     /** Reader-index/title pairs for the book being read, for chapter navigation. */
     private var chapters: List<ChapterMark> = emptyList()
     private var utterances: List<Utterance> = emptyList()
@@ -104,6 +111,11 @@ class NarrationSession @Inject constructor(
     suspend fun start(book: Book, readerText: List<ReaderText>, startBlockIndex: Int) {
         val preparationToken = mascotStatus.begin(MascotOperation.NARRATION)
         try {
+        val generation = ++startGeneration
+        // Retire the previous mirror before any book state below is replaced:
+        // a late emission from the old player would otherwise be decorated
+        // with the new book's chapters and flash wrong metadata.
+        mirrorJob?.cancel()
         this.book = book
         chapters = readerText.mapIndexedNotNull { index, entry ->
             if (entry is ReaderText.Chapter) ChapterMark(index, entry.title) else null
@@ -148,12 +160,20 @@ class NarrationSession @Inject constructor(
             speed = { currentSpeed },
             pitch = { currentPitch }
         )
+        // The user stopped while the engine was loading: abandon preparation.
+        // Checked before touching `player` so a stale start can neither begin
+        // speaking afterwards nor release a newer start's active player.
+        if (generation != startGeneration) {
+            newPlayer.release()
+            mascotStatus.cancel(preparationToken)
+            return
+        }
+
         player?.release()
         player = newPlayer
 
         // Mirror the player's state into the session's, adding the media
         // metadata the player has no business knowing about.
-        mirrorJob?.cancel()
         mirrorJob = sessionScope.launch {
             var previousStatus: NarrationStatus? = null
             newPlayer.state.collect { playerState ->
@@ -284,6 +304,7 @@ class NarrationSession @Inject constructor(
     }
 
     fun stop() {
+        startGeneration++
         player?.stop()
         // The mirror would otherwise leave the last playing snapshot on screen.
         mirrorJob?.cancel()
@@ -301,6 +322,7 @@ class NarrationSession @Inject constructor(
     }
 
     fun release() {
+        startGeneration++
         scanJob?.cancel()
         mirrorJob?.cancel()
         player?.release()

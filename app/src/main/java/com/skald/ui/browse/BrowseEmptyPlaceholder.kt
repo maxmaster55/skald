@@ -1,21 +1,26 @@
 /*
- * Book's Story — free and open-source Material You eBook reader.
- * Copyright (C) 2024-2026 Acclorite
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Copyright (C) 2026 Skald contributors
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
 package com.skald.ui.browse
 
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.maxmaster.materialmascot.live.BotStage
 import com.skald.R
 import com.skald.presentation.browse.BrowseEvent
 import com.skald.ui.common.components.common.AnimatedVisibility
 import com.skald.ui.common.components.placeholder.EmptyPlaceholder
+import com.skald.ui.main.CompanionBot
 import com.skald.ui.theme.Transitions
 
 @Composable
@@ -35,13 +40,24 @@ fun BoxScope.BrowseEmptyPlaceholder(
         enter = Transitions.DefaultTransitionIn,
         exit = Transitions.NoExitAnimation
     ) {
-        EmptyPlaceholder(
-            message = stringResource(id = R.string.browse_empty),
-            icon = painterResource(id = R.drawable.empty_browse),
-            actionTitle = stringResource(id = R.string.set_up_scanning),
-            action = {
-                navigateToBrowseSettings(BrowseEvent.OnNavigateToBrowseSettings)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // The mascot is the empty-state visual here too; the floating
+            // pill steps aside while it is on stage.
+            DisposableEffect(Unit) {
+                BotStage.enter()
+                onDispose { BotStage.exit() }
             }
-        )
+            CompanionBot(
+                size = 120.dp,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+            EmptyPlaceholder(
+                message = stringResource(id = R.string.browse_empty),
+                actionTitle = stringResource(id = R.string.set_up_scanning),
+                action = {
+                    navigateToBrowseSettings(BrowseEvent.OnNavigateToBrowseSettings)
+                }
+            )
+        }
     }
 }

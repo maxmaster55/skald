@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -26,20 +25,19 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.skald.materialmascot.MaterialMascot
-import com.skald.materialmascot.MascotConfig
-import com.skald.materialmascot.MascotExpression
-import com.skald.materialmascot.MascotStyle
+import com.maxmaster.materialmascot.config.MascotConfig
+import com.maxmaster.materialmascot.engine.BotState
+import com.maxmaster.materialmascot.ui.MaterialBot
 import com.skald.presentation.main.MainActivity
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Diagnostic render used to inspect the mascot even while a test phone is locked. */
+/** Diagnostic render used to inspect the bot mascot even while a test phone is locked. */
 @RunWith(AndroidJUnit4::class)
 class MascotRenderTest {
 
     @Test
-    fun captureLargeEyeMascot() {
+    fun captureLargeIdleBot() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -51,23 +49,14 @@ class MascotRenderTest {
                                 .background(Color(0xFFF8F6FF)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
-                                MascotStyle.entries.chunked(2).forEach { styles ->
-                                    Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                                        styles.forEach { style ->
-                                            MaterialMascot(
-                                                modifier = Modifier.size(160.dp),
-                                                config = MascotConfig(
-                                                    color = Color(0xFF6D5ACF),
-                                                    style = style,
-                                                    expression = MascotExpression.CURIOUS,
-                                                    motion = true
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            MaterialBot(
+                                config = MascotConfig(
+                                    state = BotState.Idle,
+                                    color = Color(0xFF1A1A1A),
+                                    size = 160.dp,
+                                    motion = true
+                                )
+                            )
                         }
                     }
                 }
@@ -86,7 +75,7 @@ class MascotRenderTest {
     }
 
     @Test
-    fun captureSemanticExpressions() {
+    fun captureBotStates() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -99,25 +88,23 @@ class MascotRenderTest {
                             contentAlignment = Alignment.Center
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                MascotExpression.entries.chunked(2).forEach { expressions ->
+                                BotState.all.chunked(5).forEach { states ->
                                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                        expressions.forEach { expression ->
+                                        states.forEach { state ->
                                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Text(
-                                                    text = expression.name.lowercase()
-                                                        .replaceFirstChar { it.uppercase() },
+                                                    text = state.name.replaceFirstChar { it.uppercase() },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = Color(0xFF322F3A)
                                                 )
-                                                MaterialMascot(
-                                                    modifier = Modifier.size(92.dp),
+                                                MaterialBot(
                                                     config = MascotConfig(
-                                                        color = Color(0xFF6D5ACF),
-                                                        style = MascotStyle.CIRCLE,
-                                                        expression = expression,
-                                                        motion = true,
-                                                        motionScale = 1.5f
-                                                    )
+                                                        state = state,
+                                                        color = Color(0xFF1A1A1A),
+                                                        size = 64.dp,
+                                                        motion = true
+                                                    ),
+                                                    contentDescription = "bot-" + state.name
                                                 )
                                             }
                                         }
@@ -134,7 +121,7 @@ class MascotRenderTest {
                 val view = activity.window.decorView
                 val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
                 view.draw(Canvas(bitmap))
-                activity.filesDir.resolve("mascot-expressions-preview.png").outputStream().use { output ->
+                activity.filesDir.resolve("mascot-states-preview.png").outputStream().use { output ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
                 }
             }

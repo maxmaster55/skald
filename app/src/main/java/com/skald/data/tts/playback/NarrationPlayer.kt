@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Plays a list of [Utterance]s as continuous audio, synthesizing ahead of the
@@ -62,6 +64,14 @@ class NarrationPlayer(
     private var positionJob: Job? = null
 
     /**
+     * Serializes every control operation (play, pause, seek, stop). The scope
+     * runs on the multi-threaded [Dispatchers.Default], so two overlapping
+     * calls — a rapid seek-seek, a UI pause racing a MediaSession pause — used
+     * to interleave mid-setup and leave two live tracks or a stale ticker.
+     */
+    private val controlMutex = Mutex()
+
+    /**
      * Track-frame offset at which each utterance's audio begins, indexed by
      * utterance position. Written as synthesis streams each sentence, read by
      * the position loop to work out what is actually audible right now.
@@ -83,6 +93,7 @@ class NarrationPlayer(
      * for everything before the current track keeps the reported position
      * continuous across those restarts instead of snapping back to zero.
      */
+    @Volatile
     private var elapsedBeforeTrackMs: Long = 0L
 
     /** Load a playlist without starting playback. */
@@ -136,32 +147,26 @@ class NarrationPlayer(
     }
 
     fun play() {
-        val current = _state.value
         if (utterances.isEmpty()) return
-        if (current.status == NarrationStatus.PLAYING) return
-
-        // Resume a paused track without re-synthesizing what is already buffered.
-        if (current.status == NarrationStatus.PAUSED && playbackJob?.isActive == true) {
-            audioTrack?.play()
-            _state.update { it.copy(status = NarrationStatus.PLAYING) }
-            return
-        }
-        startFrom(current.index)
+        scope.launch { controlMutex.withLock { playLocked() } }
     }
 
     fun pause() {
-        if (_state.value.status != NarrationStatus.PLAYING) return
-        audioTrack?.pause()
-        _state.update { it.copy(status = NarrationStatus.PAUSED) }
+        scope.launch { controlMutex.withLock { pauseLocked() } }
     }
 
     fun togglePlayPause() {
-        if (_state.value.status == NarrationStatus.PLAYING) pause() else play()
+        scope.launch {
+            controlMutex.withLock {
+                if (_state.value.status == NarrationStatus.PLAYING) pauseLocked() else playLocked()
+            }
+        }
     }
 
     fun seekTo(index: Int) {
         if (utterances.isEmpty()) return
-        startFrom(index.coerceIn(0, utterances.lastIndex))
+        val target = index.coerceIn(0, utterances.lastIndex)
+        scope.launch { controlMutex.withLock { startFrom(target) } }
     }
 
     fun next() = seekTo(_state.value.index + 1)
@@ -174,52 +179,90 @@ class NarrationPlayer(
         // skip the tail of the sentence the listener can still hear. Pick the
         // audible position instead when audio has started.
         val restartFrom = _state.value.audibleIndex.takeIf { it >= 0 } ?: _state.value.index
-        startFrom(restartFrom)
+        scope.launch { controlMutex.withLock { startFrom(restartFrom) } }
     }
 
     fun stop() {
         scope.launch {
-            teardownPlayback()
-            _state.update { it.copy(status = NarrationStatus.IDLE) }
+            controlMutex.withLock {
+                teardownPlayback()
+                _state.update { it.copy(status = NarrationStatus.IDLE) }
+            }
         }
     }
 
     fun release() {
-        scope.launch { teardownPlayback() }
+        scope.launch {
+            controlMutex.withLock { teardownPlayback() }
+        }
     }
 
-    private fun startFrom(index: Int) {
-        scope.launch {
-            teardownPlayback()
-            if (index !in utterances.indices) {
-                _state.update { it.copy(status = NarrationStatus.ENDED) }
-                return@launch
+    /** Resume or start playback. Caller must hold [controlMutex]. */
+    private suspend fun playLocked() {
+        if (utterances.isEmpty()) return
+        when (_state.value.status) {
+            NarrationStatus.PLAYING -> Unit
+            // Setup is in flight under this same mutex; tearing it down to
+            // restart would loop for ever under repeated taps.
+            NarrationStatus.PREPARING -> Unit
+            NarrationStatus.PAUSED -> {
+                val track = audioTrack
+                if (playbackJob?.isActive == true && track != null) {
+                    runCatching { track.play() }
+                    _state.update { it.copy(status = NarrationStatus.PLAYING) }
+                } else {
+                    startFrom(_state.value.index)
+                }
             }
-
-            elapsedBeforeTrackMs = estimateMsUpTo(index)
-            // A new track restarts the frame clock at zero, so forget every
-            // offset recorded by the previous track.
-            utteranceFrameOffsets.fill(-1L)
-            _state.update {
-                it.copy(
-                    status = NarrationStatus.PREPARING,
-                    index = index,
-                    speaker = utterances[index].speaker,
-                    text = utterances[index].text,
-                    positionMs = elapsedBeforeTrackMs,
-                    durationMs = estimateMsUpTo(utterances.size),
-                    speed = speed(),
-                    audibleIndex = -1
-                )
-            }
-
-            val track = createAudioTrack(engine.sampleRate)
-            audioTrack = track
-            track.play()
-
-            playbackJob = launch { renderFrom(index, track) }
-            startPositionUpdates(track)
+            NarrationStatus.ENDED -> startFrom(0)
+            else -> startFrom(_state.value.index)
         }
+    }
+
+    /** Silence playback. Caller must hold [controlMutex]. */
+    private fun pauseLocked() {
+        val status = _state.value.status
+        // PREPARING counts too: the track already exists (setup ran under this
+        // mutex), and leaving it running would speak the first sentence anyway.
+        if (status != NarrationStatus.PLAYING && status != NarrationStatus.PREPARING) return
+        audioTrack?.let { runCatching { it.pause() } }
+        _state.update { it.copy(status = NarrationStatus.PAUSED) }
+    }
+
+    /** Tear down whatever is playing and rebuild from [index]. Caller must hold [controlMutex]. */
+    private suspend fun startFrom(index: Int) {
+        val resumePaused = _state.value.status == NarrationStatus.PAUSED
+        teardownPlayback()
+        if (index !in utterances.indices) {
+            _state.update { it.copy(status = NarrationStatus.ENDED) }
+            return
+        }
+
+        elapsedBeforeTrackMs = estimateMsUpTo(index)
+        // A new track restarts the frame clock at zero, so forget every
+        // offset recorded by the previous track.
+        utteranceFrameOffsets.fill(-1L)
+        _state.update {
+            it.copy(
+                status = if (resumePaused) NarrationStatus.PAUSED else NarrationStatus.PREPARING,
+                index = index,
+                speaker = utterances[index].speaker,
+                text = utterances[index].text,
+                positionMs = elapsedBeforeTrackMs,
+                durationMs = estimateMsUpTo(utterances.size),
+                speed = speed(),
+                audibleIndex = -1
+            )
+        }
+
+        val track = createAudioTrack(engine.sampleRate)
+        audioTrack = track
+        // A seek while paused must stay silent: leave the new track parked and
+        // let the next play() resume it from the seek target.
+        if (!resumePaused) track.play()
+
+        playbackJob = scope.launch { renderFrom(index, track) }
+        startPositionUpdates(track)
     }
 
     /**
@@ -241,9 +284,15 @@ class NarrationPlayer(
             // of it is written, so the position loop can identify what is audible.
             utteranceFrameOffsets[i] = framesWritten
 
-            _state.update {
-                it.copy(
-                    status = NarrationStatus.PLAYING,
+            _state.update { current ->
+                current.copy(
+                    // Never wake a paused player from here: pause() may have
+                    // silenced the track between sentences, and republishing
+                    // PLAYING would flip the UI, the notification and the
+                    // MediaSession back to "playing" while no audio moves —
+                    // system UIs then advance their scrubber on their own.
+                    status = if (current.status == NarrationStatus.PAUSED) current.status
+                    else NarrationStatus.PLAYING,
                     index = i,
                     speaker = utterance.speaker,
                     text = utterance.text
@@ -263,7 +312,12 @@ class NarrationPlayer(
                 // backpressure and the pause mechanism in one. Returning false
                 // aborts a sentence the user has seeked past.
                 if (!job.isActive) return@synthesize false
-                track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                val written = runCatching {
+                    track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                }
+                // A write can throw if a racing teardown released the track
+                // under us; aborting the sentence is correct in that case too.
+                if (written.isFailure) return@synthesize false
                 framesWritten += samples.size
                 job.isActive
             }
@@ -303,6 +357,11 @@ class NarrationPlayer(
             val sampleRate = engine.sampleRate.toLong()
             while (true) {
                 kotlinx.coroutines.delay(POSITION_INTERVAL_MS)
+                // ENDED and ERROR freeze the playback head for good; keep the
+                // ticker alive only while the head can still move, instead of
+                // spinning for ever re-reading a dead track.
+                val status = _state.value.status
+                if (status == NarrationStatus.ENDED || status == NarrationStatus.ERROR) break
                 val frames = runCatching { track.playbackHeadPosition.toLong() }.getOrNull()
                     ?: continue
                 // playbackHeadPosition is an unsigned 32-bit count in a signed
@@ -348,14 +407,21 @@ class NarrationPlayer(
     private suspend fun teardownPlayback() {
         positionJob?.cancel()
         positionJob = null
-        playbackJob?.cancelAndJoin()
-        playbackJob = null
+        // Unblock the producer BEFORE joining it: with the track paused the
+        // producer is parked inside a blocking write, which coroutine
+        // cancellation cannot interrupt — cancelAndJoin would hang for ever
+        // and every later seek/stop would silently do nothing. Flushing frees
+        // the buffer so the pending write returns and the job can finish.
         audioTrack?.let { track ->
             runCatching {
                 track.pause()
                 track.flush()
-                track.release()
             }
+        }
+        playbackJob?.cancelAndJoin()
+        playbackJob = null
+        audioTrack?.let { track ->
+            runCatching { track.release() }
         }
         audioTrack = null
     }

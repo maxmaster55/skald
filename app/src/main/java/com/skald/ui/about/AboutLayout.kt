@@ -1,6 +1,7 @@
 /*
- * Book's Story — free and open-source Material You eBook reader.
- * Copyright (C) 2024-2026 Acclorite
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
@@ -21,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -28,6 +30,7 @@ import com.skald.BuildConfig
 import com.skald.R
 import com.skald.core.data.LinkData
 import com.skald.presentation.about.AboutEvent
+import com.skald.ui.about.data.AboutData
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.settings.components.SettingsSectionHeader
 
@@ -60,7 +63,7 @@ fun AboutLayout(
                     modifier = Modifier
                         .padding(14.dp)
                         .size(120.dp),
-                    tint = MaterialTheme.colorScheme.secondary
+                    tint = Color.Unspecified
                 )
             }
         }
@@ -89,16 +92,24 @@ fun AboutLayout(
             )
         }
 
-        // A map of where every major feature lives, so Settings' sections are
-        // discoverable from a single place instead of by trial and error.
+        // A map of where every major feature lives, mirroring the Settings
+        // screen's order so the two lists never drift apart.
         item {
             SettingsSectionHeader(text = stringResource(id = R.string.about_feature_map_title))
         }
 
         item {
             AboutItem(
-                title = stringResource(id = R.string.reader_settings),
-                description = stringResource(id = R.string.about_feature_map_reader_desc),
+                title = stringResource(id = R.string.general_settings),
+                description = stringResource(id = R.string.about_feature_map_general_desc),
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.mascot_settings),
+                description = stringResource(id = R.string.about_feature_map_mascot_desc),
                 isOnClickEnabled = false
             )
         }
@@ -113,16 +124,16 @@ fun AboutLayout(
 
         item {
             AboutItem(
-                title = stringResource(id = R.string.ai_settings),
-                description = stringResource(id = R.string.about_feature_map_ai_desc),
+                title = stringResource(id = R.string.reader_settings),
+                description = stringResource(id = R.string.about_feature_map_reader_desc),
                 isOnClickEnabled = false
             )
         }
 
         item {
             AboutItem(
-                title = stringResource(id = R.string.tts_settings),
-                description = stringResource(id = R.string.about_feature_map_voice_desc),
+                title = stringResource(id = R.string.ai_voice_settings),
+                description = stringResource(id = R.string.about_feature_map_ai_voice_desc),
                 isOnClickEnabled = false
             )
         }
@@ -144,14 +155,6 @@ fun AboutLayout(
         }
 
         item {
-            AboutItem(
-                title = stringResource(id = R.string.general_settings),
-                description = stringResource(id = R.string.about_feature_map_general_desc),
-                isOnClickEnabled = false
-            )
-        }
-
-        item {
             HorizontalDivider(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.outlineVariant
@@ -161,11 +164,19 @@ fun AboutLayout(
         item {
             AboutItem(
                 title = stringResource(id = R.string.app_version_option),
-                description = "${stringResource(R.string.app_name)} v${BuildConfig.VERSION_NAME}",
+                description = "${stringResource(R.string.app_name)} v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                isOnClickEnabled = false
+            )
+        }
+
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.source_code_option),
+                description = stringResource(id = R.string.source_code_option_desc)
             ) {
                 navigateToBrowserPage(
                     AboutEvent.OnNavigateToBrowserPage(
-                        page = LinkData.RELEASES
+                        page = AboutData.SOURCE_CODE_URL
                     )
                 )
             }
@@ -183,7 +194,6 @@ fun AboutLayout(
                 )
             }
         }
-
 
         item {
             AboutItem(

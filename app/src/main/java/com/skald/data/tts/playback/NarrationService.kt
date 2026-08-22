@@ -27,14 +27,19 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.media.session.MediaButtonReceiver
 import com.skald.R
 import com.skald.presentation.main.MainActivity
+import com.skald.presentation.widget.BotWidgetProvider
+import com.skald.presentation.widget.NarrationPlaybackBridge
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
@@ -98,6 +103,13 @@ class NarrationService : Service() {
             session.state.collectLatest { state ->
                 updateMetadata(state)
                 updateMediaSession(state)
+                // The home-screen widget mirrors the app bot: happy while a
+                // book is actually being read aloud, idle otherwise.
+                val playing = state.status == NarrationStatus.PLAYING
+                if (NarrationPlaybackBridge.isPlaying != playing) {
+                    NarrationPlaybackBridge.isPlaying = playing
+                    BotWidgetProvider.refresh(this@NarrationService)
+                }
                 val notification = buildNotification(state)
                 when (state.status) {
                     NarrationStatus.PLAYING, NarrationStatus.PREPARING ->
@@ -141,6 +153,10 @@ class NarrationService : Service() {
         sleepTimerJob?.cancel()
         artwork = null
         artworkUri = null
+        if (NarrationPlaybackBridge.isPlaying) {
+            NarrationPlaybackBridge.isPlaying = false
+            BotWidgetProvider.refresh(this)
+        }
         mediaSession.release()
         scope.cancel()
         super.onDestroy()
@@ -210,7 +226,7 @@ class NarrationService : Service() {
      * is the mapping that makes an audiobook look right in a UI designed for
      * songs and albums.
      */
-    private fun updateMetadata(state: NarrationState) {
+    private suspend fun updateMetadata(state: NarrationState) {
         if (!state.isActive) return
         if (state.bookId == lastMetadataBookId && state.chapterIndex == lastMetadataChapter) {
             return
@@ -245,21 +261,25 @@ class NarrationService : Service() {
      *
      * Cached per book because it is decoded on every metadata refresh otherwise,
      * and a full-resolution cover is several megabytes that the notification then
-     * has to marshal across a binder on every update.
+     * has to marshal across a binder on every update. Decoding happens off the
+     * main thread: this runs inside the state collector, and a chapter change
+     * must not jank the very UI it is reporting on.
      */
-    private fun loadArtwork(state: NarrationState): Bitmap? {
+    private suspend fun loadArtwork(state: NarrationState): Bitmap? {
         val uri = state.coverUri ?: return null
         if (uri == artworkUri) return artwork
 
-        val decoded = runCatching {
-            contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(
-                    input,
-                    null,
-                    BitmapFactory.Options().apply { inSampleSize = ARTWORK_SAMPLE_SIZE }
-                )
-            }
-        }.getOrNull()
+        val decoded = withContext(NonCancellable + Dispatchers.Default) {
+            runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(
+                        input,
+                        null,
+                        BitmapFactory.Options().apply { inSampleSize = ARTWORK_SAMPLE_SIZE }
+                    )
+                }
+            }.getOrNull()
+        }
 
         artworkUri = uri
         artwork = decoded

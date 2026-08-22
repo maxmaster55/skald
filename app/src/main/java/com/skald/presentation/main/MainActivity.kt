@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
@@ -49,10 +50,11 @@ import com.skald.presentation.library.LibraryModel
 import com.skald.presentation.library.LibraryScreen
 import com.skald.presentation.chat.ChatScreen
 import com.skald.presentation.navigator.NavigatorItem
-import com.skald.presentation.mascot.LocalShakeDizzy
+import com.maxmaster.materialmascot.live.LocalShakeDizzy
+import com.maxmaster.materialmascot.live.LocalMascotStatus
 import com.skald.presentation.mascot.MascotStatusController
-import com.skald.presentation.mascot.ShakeDizzyController
-import com.skald.presentation.mascot.ShakeDizzyEffect
+import com.maxmaster.materialmascot.live.ShakeDizzyController
+import com.maxmaster.materialmascot.live.ShakeDizzyEffect
 import com.skald.presentation.navigator.StackEvent
 import com.skald.ui.main.MascotStatusHost
 import com.skald.presentation.player.PlayerScreen
@@ -107,9 +109,9 @@ class MainActivity : AppCompatActivity() {
     private val pendingOpenPlayer = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen().setKeepOnScreenCondition {
-            !settings.initialized.value || !settingsModel.initialized.value
-        }
+        // No keep-on-screen hold: the static system splash dismisses on the
+        // first frame and the animated companion splash takes over instantly.
+        installSplashScreen()
 
         super.onCreate(savedInstanceState)
 
@@ -143,11 +145,23 @@ class MainActivity : AppCompatActivity() {
             )
 
             // Shake the phone and the companion gets dizzy (with a light
-            // buzz back). One activity-wide controller; hosts opt in below.
-            val shakeDizzy = remember { ShakeDizzyController(this@MainActivity) }
+            // buzz back, unless the user muted it). One activity-wide
+            // controller; hosts opt in below.
+            val shakeBuzzEnabled = rememberUpdatedState(settings.mascotShakeBuzz.value)
+            val shakeDizzy = remember {
+                ShakeDizzyController(
+                    this@MainActivity,
+                    vibrationEnabled = { shakeBuzzEnabled.value }
+                )
+            }
             ShakeDizzyEffect(shakeDizzy)
 
-            CompositionLocalProvider(LocalShakeDizzy provides shakeDizzy) {
+            // One status bus for every bot instance: provided here, consumed
+            // by CompanionBot wherever a companion is on stage.
+            CompositionLocalProvider(
+                LocalShakeDizzy provides shakeDizzy,
+                LocalMascotStatus provides mascotStatusController.mascotBus
+            ) {
                 ProvideSettings(settings) {
                 val tabs = persistentListOf(
                     NavigatorItem(
@@ -269,22 +283,24 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+
+                // The companion winks at you while settings load, then fades
+                // into the app. Inside ProvideSettings so it renders YOUR
+                // customized bot via CompanionBot.
+                val appInitialized = settings.initialized.collectAsStateWithLifecycle(false).value
+                var splashBeatElapsed by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(1200)
+                    splashBeatElapsed = true
+                }
+                BotSplashOverlay(
+                    visible = !appInitialized || !splashBeatElapsed,
+                    darkTheme = settings.darkTheme.value.isDark()
+                )
                 }
             }
-
-            // The companion winks at you while settings load, then fades into
-            // the app. Held for at least one beat so the handoff never stutters.
-            val appInitialized = settings.initialized.collectAsStateWithLifecycle(false).value
-            var splashBeatElapsed by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
-                kotlinx.coroutines.delay(1200)
-                splashBeatElapsed = true
-            }
-            BotSplashOverlay(
-                visible = !appInitialized || !splashBeatElapsed,
-                darkTheme = settings.darkTheme.value.isDark()
-            )
         }
+
     }
 
     override fun onNewIntent(intent: Intent) {

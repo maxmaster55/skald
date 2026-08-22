@@ -173,6 +173,9 @@ dependencies {
     // Splash Screen API
     implementation("androidx.core:core-splashscreen:1.0.1")
 
+    // Living launcher icon: hourly wink/open toggle
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+
     // SAF
     implementation("com.anggrayudi:storage:2.2.0")
 

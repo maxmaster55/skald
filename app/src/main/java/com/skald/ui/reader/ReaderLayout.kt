@@ -289,27 +289,33 @@ fun ReaderLayout(
                     // transition between them via HorizontalPager. A chapter
                     // longer than one screen still scrolls vertically inside
                     // its own page.
-                    val pages = remember(text) {
-                        val ranges = mutableListOf<IntRange>()
-                        var start = 0
+                    //
+                    // Only chapter START indices are stored: ranges are derived
+                    // per page without materializing anything, so a streaming
+                    // emission that appends chapters never re-allocates the
+                    // existing pages.
+                    val pageStarts = remember(text) {
+                        val starts = mutableListOf<Int>()
                         text.forEachIndexed { index, entry ->
-                            if (entry is ReaderText.Chapter && index != 0) {
-                                ranges += start until index
-                                start = index
+                            if (entry is ReaderText.Chapter && index != 0 && starts.lastOrNull() != index) {
+                                starts += index
                             }
                         }
-                        if (start <= text.lastIndex) ranges += start..text.lastIndex
-                        if (ranges.isEmpty() && text.isNotEmpty()) ranges += 0..text.lastIndex
-                        ranges
+                        starts.toIntArray()
                     }
-                    val pagerState = rememberPagerState(pageCount = { pages.size })
+                    val pageCount = pageStarts.size + 1
+                    val pagerState = rememberPagerState(pageCount = { pageCount })
 
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.weight(1f),
                         userScrollEnabled = !horizontalGestureDisableScrolling
                     ) { page ->
-                        val range = pages.getOrNull(page) ?: return@HorizontalPager
+                        val rangeStart = pageStarts.getOrNull(page - 1)?.plus(1) ?: 0
+                        val rangeEndInclusive = pageStarts.getOrNull(page)
+                            ?.minus(1)
+                            ?: text.lastIndex
+                        val pageSize = (rangeEndInclusive - rangeStart + 1).coerceAtLeast(0)
                         val pageListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
                         LazyColumnWithScrollbar(
@@ -327,16 +333,17 @@ fun ReaderLayout(
                                     .coerceAtLeast(18.dp),
                             )
                         ) {
-                            itemsIndexed(
-                                range.map { it to text[it] },
-                                key = { _, pair -> pair.first }
-                            ) { _, pair ->
-                                val (index, entry) = pair
+                            items(
+                                count = pageSize,
+                                key = { rangeStart + it }
+                            ) { offset ->
+                                val index = rangeStart + offset
+                                val entry = text[index]
                                 val previousEntry = text.getOrNull(index - 1)
 
                                 when {
-                                    !images && (entry is ReaderText.Image || previousEntry is ReaderText.Image) -> return@itemsIndexed
-                                    !imagesCaptions && previousEntry is ReaderText.Image -> return@itemsIndexed
+                                    !images && (entry is ReaderText.Image || previousEntry is ReaderText.Image) -> return@items
+                                    !imagesCaptions && previousEntry is ReaderText.Image -> return@items
                                     else -> {
                                         SpacedItem(
                                             index = index,

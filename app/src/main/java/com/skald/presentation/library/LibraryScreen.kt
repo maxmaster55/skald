@@ -107,6 +107,7 @@ object LibraryScreen : Screen, Parcelable {
 
         LibraryContent(
             books = state.value.books,
+            resume = state.value.resume,
             selectedItemsCount = state.value.selectedItemsCount,
             hasSelectedItems = state.value.hasSelectedItems,
             titlePosition = settings.libraryTitlePosition.value,

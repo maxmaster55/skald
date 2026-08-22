@@ -12,18 +12,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.skald.materialmascot.MaterialMascot
-import com.skald.ui.settings.general.components.currentMascotConfig
+import com.maxmaster.materialmascot.engine.BotState
 import com.skald.R
 import com.skald.presentation.library.LibraryEvent
+import com.maxmaster.materialmascot.live.BotStage
 import com.skald.ui.common.components.placeholder.EmptyPlaceholder
+import com.skald.ui.main.CompanionBot
 import com.skald.ui.theme.Transitions
 
 @Composable
@@ -33,26 +34,33 @@ fun BoxScope.LibraryEmptyPlaceholder(
     isBooksEmpty: Boolean,
     navigateToBrowse: (LibraryEvent.OnNavigateToBrowse) -> Unit
 ) {
+    val busy = isLoading || isRefreshing
     AnimatedVisibility(
-        visible = !isLoading
-                && !isRefreshing
-                && isBooksEmpty,
+        visible = isBooksEmpty,
         modifier = Modifier.align(Alignment.Center),
         enter = Transitions.DefaultTransitionIn,
         exit = fadeOut(tween(0))
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            MaterialMascot(
-                modifier = Modifier.size(76.dp).padding(bottom = 4.dp),
-                config = currentMascotConfig(),
-                contentDescription = null
+            // This big companion owns the stage: the floating status pill
+            // hides while the placeholder is visible (one bot per screen).
+            DisposableEffect(Unit) {
+                BotStage.enter()
+                onDispose { BotStage.exit() }
+            }
+            // The mascot IS the empty-state visual; no stock icon above it.
+            CompanionBot(
+                size = 120.dp,
+                state = if (busy) BotState.Comet else null,
+                modifier = Modifier.padding(bottom = 12.dp)
             )
-            EmptyPlaceholder(
-            message = stringResource(id = R.string.library_empty),
-            icon = painterResource(id = R.drawable.empty_library),
-            actionTitle = stringResource(id = R.string.add_book)
-            ) {
-                navigateToBrowse(LibraryEvent.OnNavigateToBrowse)
+            if (!busy) {
+                EmptyPlaceholder(
+                    message = stringResource(id = R.string.library_empty),
+                    actionTitle = stringResource(id = R.string.add_book)
+                ) {
+                    navigateToBrowse(LibraryEvent.OnNavigateToBrowse)
+                }
             }
         }
     }

@@ -46,7 +46,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,11 +62,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.maxmaster.materialmascot.engine.BotState
+import com.maxmaster.materialmascot.live.BotStage
+import com.skald.ui.main.CompanionBot
 import com.skald.R
 import com.skald.data.tts.playback.CastMember
 import com.skald.data.tts.playback.NarrationState
 import com.skald.data.tts.playback.NarrationStatus
+import com.skald.presentation.mascot.MascotPaletteEasing
+import com.skald.presentation.mascot.eyeColorFor
+import com.skald.presentation.mascot.mascotColor
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.settings.general.components.currentMascotConfig
+import com.skald.domain.tts.narration.Speaker
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -229,33 +240,64 @@ fun PlayerContent(
 
 @Composable
 private fun NowReading(state: NarrationState) {
+    // The companion IS the narrator: it reads along while playing, dozes to
+    // idle when paused, and wears each speaker's color as voices change.
+    val playing = state.status == NarrationStatus.PLAYING
+    val targetBody = (state.speaker ?: Speaker.Narrator).mascotColor()
+    val body by animateColorAsState(
+        targetValue = targetBody,
+        animationSpec = tween(durationMillis = 550, easing = MascotPaletteEasing),
+        label = "speakerBody"
+    )
+    DisposableEffect(Unit) {
+        BotStage.enter()
+        onDispose { BotStage.exit() }
+    }
+
+    val eye by animateColorAsState(
+        targetValue = eyeColorFor(targetBody),
+        animationSpec = tween(durationMillis = 550, easing = MascotPaletteEasing),
+        label = "speakerEye"
+    )
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            StyledText(
-                text = stringResource(R.string.tts_now_playing),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CompanionBot(
+                size = 52.dp,
+                color = body,
+                eyeColor = eye,
+                state = if (playing) BotState.Narrating else BotState.Idle,
+                modifier = Modifier.padding(end = 12.dp)
+            )
+            Column {
+                StyledText(
+                    text = stringResource(R.string.tts_now_playing),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 )
-            )
-            Spacer(Modifier.height(6.dp))
-            StyledText(
-                text = state.text,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 3
-            )
-            state.speaker?.let { speaker ->
                 Spacer(Modifier.height(6.dp))
                 StyledText(
-                    text = speakerLabel(speaker),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = MaterialTheme.colorScheme.primary
-                    ),
-                    maxLines = 1
+                    text = state.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3
                 )
+                state.speaker?.let { speaker ->
+                    Spacer(Modifier.height(6.dp))
+                    StyledText(
+                        text = speakerLabel(speaker),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = MaterialTheme.colorScheme.primary
+                        ),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
