@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.ui.MaterialBot
 import androidx.compose.ui.unit.dp
@@ -75,6 +76,8 @@ import com.skald.presentation.chat.ChatBook
 import com.skald.presentation.chat.ChatMessage
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.settings.general.components.currentMascotConfig
+import com.skald.presentation.mascot.LocalShakeDizzy
+import com.skald.presentation.mascot.dizzyWobble
 import com.skald.ui.common.components.common.ThinkingIndicator
 
 /**
@@ -101,12 +104,14 @@ fun ChatContent(
 ) {
     val settings = com.skald.ui.common.helpers.LocalSettings.current
     val mascotConfig = currentMascotConfig()
+    val dizzy = LocalShakeDizzy.current
     // Keep the companion present in the chat chrome, while letting its face
     // react to the conversation. The mascot library owns the gentle bobbing;
     // changing expression here makes sending, thinking, and receiving feel
     // like one continuous interaction instead of a static decoration.
     val chatMascotConfig = mascotConfig.copy(
         state = when {
+            dizzy != null && dizzy.level.floatValue > 0.25f -> BotState.Silly
             generating -> BotState.Thinking
             messages.lastOrNull() is ChatMessage.Assistant -> BotState.Happy
             else -> mascotConfig.state
@@ -185,7 +190,9 @@ fun ChatContent(
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             MaterialBot(
-                                modifier = Modifier.padding(3.dp),
+                                modifier = Modifier
+                                    .padding(3.dp)
+                                    .dizzyWobble(dizzy, enabled = chatMascotConfig.motion),
                                 config = chatMascotConfig.copy(size = 40.dp),
                                 contentDescription = stringResource(R.string.chat_mascot_content_desc)
                             )
@@ -293,7 +300,14 @@ fun ChatContent(
                                 )
                             )
                             Spacer(Modifier.height(8.dp))
-                            MaterialBot(config = mascotConfig.copy(size = 76.dp), contentDescription = null)
+                            MaterialBot(
+                                modifier = Modifier.dizzyWobble(
+                                    dizzy,
+                                    enabled = mascotConfig.motion
+                                ),
+                                config = mascotConfig.copy(size = 76.dp),
+                                contentDescription = null
+                            )
                             Spacer(Modifier.height(14.dp))
                             StyledText(
                                 text = stringResource(R.string.chat_hint),

@@ -24,8 +24,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -45,7 +49,10 @@ import com.skald.presentation.library.LibraryModel
 import com.skald.presentation.library.LibraryScreen
 import com.skald.presentation.chat.ChatScreen
 import com.skald.presentation.navigator.NavigatorItem
+import com.skald.presentation.mascot.LocalShakeDizzy
 import com.skald.presentation.mascot.MascotStatusController
+import com.skald.presentation.mascot.ShakeDizzyController
+import com.skald.presentation.mascot.ShakeDizzyEffect
 import com.skald.presentation.navigator.StackEvent
 import com.skald.ui.main.MascotStatusHost
 import com.skald.presentation.player.PlayerScreen
@@ -57,6 +64,7 @@ import com.skald.ui.common.components.navigation_bar.NavigationBar
 import com.skald.ui.common.components.navigation_rail.NavigationRail
 import com.skald.ui.common.helpers.ProvideSettings
 import com.skald.ui.main.MainActivityKeyboardManager
+import com.skald.ui.splash.BotSplashOverlay
 import com.skald.ui.navigator.LocalNavigator
 import com.skald.ui.navigator.Navigator
 import com.skald.ui.navigator.NavigatorTabs
@@ -134,7 +142,13 @@ class MainActivity : AppCompatActivity() {
                 effects = settingsModel.effects
             )
 
-            ProvideSettings(settings) {
+            // Shake the phone and the companion gets dizzy (with a light
+            // buzz back). One activity-wide controller; hosts opt in below.
+            val shakeDizzy = remember { ShakeDizzyController(this@MainActivity) }
+            ShakeDizzyEffect(shakeDizzy)
+
+            CompositionLocalProvider(LocalShakeDizzy provides shakeDizzy) {
+                ProvideSettings(settings) {
                 val tabs = persistentListOf(
                     NavigatorItem(
                         screen = LibraryScreen,
@@ -255,7 +269,21 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+                }
             }
+
+            // The companion winks at you while settings load, then fades into
+            // the app. Held for at least one beat so the handoff never stutters.
+            val appInitialized = settings.initialized.collectAsStateWithLifecycle(false).value
+            var splashBeatElapsed by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(1200)
+                splashBeatElapsed = true
+            }
+            BotSplashOverlay(
+                visible = !appInitialized || !splashBeatElapsed,
+                darkTheme = settings.darkTheme.value.isDark()
+            )
         }
     }
 
