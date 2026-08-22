@@ -27,11 +27,19 @@ class FileProviderImpl @Inject constructor(
             if (!storageFile.isDirectory) return@forEach
             if (!book.filePath.startsWith(storageFile.path, ignoreCase = true)) return@forEach
 
-            storageFile.walk().forEach { file ->
-                if (book.filePath.equals(file.path, ignoreCase = true)) {
-                    return@runCatching file
+            // Match inside the walk callback so the whole library tree is not
+            // materialized as a list before the first comparison happens.
+            var found: CachedFile? = null
+            storageFile.walk(
+                forEach = { file ->
+                    if (found == null &&
+                        book.filePath.equals(file.path, ignoreCase = true)
+                    ) {
+                        found = file
+                    }
                 }
-            }
+            )
+            found?.let { return@runCatching it }
         }
 
         throw NoSuchElementException("Could not find file from book.")

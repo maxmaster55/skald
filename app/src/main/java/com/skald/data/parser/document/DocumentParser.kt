@@ -25,6 +25,16 @@ import javax.inject.Inject
 class DocumentParser @Inject constructor(
     private val markdownParser: MarkdownParser
 ) {
+
+    // Compiled once instead of per line/element: the line-level chain below
+    // runs for every paragraph of every chapter, so per-call Regex
+    // construction dominated parse CPU.
+    private val newlineRunRegex = Regex("\\n+")
+    private val boldItalicRegex = Regex("""\*\*\*\s*(.*?)\s*\*\*\*""")
+    private val boldRegex = Regex("""\*\*\s*(.*?)\s*\*\*""")
+    private val italicRegex = Regex("""_\s*(.*?)\s*_""")
+    private val imageRegex = Regex("""\[\[(.*?)\|(.*?)]]""")
+
     /**
      * Parses document to get it's text.
      * Fixes issues such as manual line breaking in <p>.
@@ -43,18 +53,25 @@ class DocumentParser @Inject constructor(
         val readerText = mutableListOf<ReaderText>()
         var chapterAdded = false
 
+        // One lowercase name → entry map per document instead of scanning the
+        // whole image list (with fresh decoded/lowercased strings) for every
+        // <img>/<image> element.
+        val imagesByName = imageEntries?.associateBy { image ->
+            image.name.substringAfterLast(File.separator).lowercase()
+        }
+
         document.selectFirst("body")
             .run { this ?: document.body() }
             .apply {
                 // Remove manual line breaks from all <p>, <a>
                 select("p").forEach { element ->
                     yield()
-                    element.html(element.html().replace(Regex("\\n+"), " "))
+                    element.html(element.html().replace(newlineRunRegex, " "))
                     element.append("\n")
                 }
                 select("a").forEach { element ->
                     yield()
-                    element.html(element.html().replace(Regex("\\n+"), ""))
+                    element.html(element.html().replace(newlineRunRegex, ""))
                 }
 
                 // Remove <head>'s title
@@ -88,9 +105,7 @@ class DocumentParser @Inject constructor(
                         .lowercase()
                         .let { src -> URLDecoder.decode(src, StandardCharsets.UTF_8.name()) }
                         .takeIf {
-                            it.containsVisibleText() && imageEntries?.any { image ->
-                                it == image.name.substringAfterLast(File.separator).lowercase()
-                            } == true
+                            it.containsVisibleText() && imagesByName?.containsKey(it) == true
                         } ?: return@forEach
 
                     val alt = element.attr("alt").trim().takeIf {
@@ -108,9 +123,7 @@ class DocumentParser @Inject constructor(
                         .lowercase()
                         .let { src -> URLDecoder.decode(src, StandardCharsets.UTF_8.name()) }
                         .takeIf {
-                            it.containsVisibleText() && imageEntries?.any { image ->
-                                it == image.name.substringAfterLast(File.separator).lowercase()
-                            } == true
+                            it.containsVisibleText() && imagesByName?.containsKey(it) == true
                         } ?: return@forEach
 
                     val alt = "Image"
@@ -121,14 +134,12 @@ class DocumentParser @Inject constructor(
                 yield()
 
                 val formattedLine = line.replace(
-                    Regex("""\*\*\*\s*(.*?)\s*\*\*\*"""), "_**$1**_"
+                    boldItalicRegex, "_**$1**_"
                 ).replace(
-                    Regex("""\*\*\s*(.*?)\s*\*\*"""), "**$1**"
+                    boldRegex, "**$1**"
                 ).replace(
-                    Regex("""_\s*(.*?)\s*_"""), "_$1_"
+                    italicRegex, "_$1_"
                 ).trim()
-
-                val imageRegex = Regex("""\[\[(.*?)\|(.*?)]]""")
 
                 if (line.containsVisibleText()) {
                     when {
@@ -138,9 +149,7 @@ class DocumentParser @Inject constructor(
                             val alt = "_${trimmedLine.substringAfter("|")}_"
 
                             val image = try {
-                                val imageEntry = imageEntries?.find { image ->
-                                    src == image.name.substringAfterLast(File.separator).lowercase()
-                                } ?: return@forEach
+                                val imageEntry = imagesByName?.get(src) ?: return@forEach
 
                                 zipFile?.getImage(imageEntry)?.asImageBitmap()
                             } catch (e: Exception) {
@@ -207,21 +216,34 @@ class DocumentParser @Inject constructor(
      * that depends on the [imageEntry] size.
      */
     private fun ZipFile.getImage(imageEntry: ZipEntry): Bitmap? {
-        fun getBitmapFromInputStream(compressionLevel: Int = 1): Bitmap? {
-            return getInputStream(imageEntry).use { inputStream ->
-                BitmapFactory.decodeStream(
-                    inputStream,
-                    null,
-                    BitmapFactory.Options().apply {
-                        inPreferredConfig = Bitmap.Config.RGB_565
-                        inSampleSize = compressionLevel
-                    }
-                )
+        // Covers are frequently several megapixels; decoding them at native
+        // resolution stalled parsing for hundreds of milliseconds per image.
+        // Cap the longest side — the reader scales images down anyway, so
+        // anything above this is invisible on-device.
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        getInputStream(imageEntry).use { inputStream ->
+            BitmapFactory.decodeStream(inputStream, null, bounds)
+        }
+        var sampleSize = 1
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > MAX_IMAGE_SIDE) {
+                sampleSize *= 2
             }
         }
 
+        return getInputStream(imageEntry).use { inputStream ->
+            BitmapFactory.decodeStream(
+                inputStream,
+                null,
+                BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                    inSampleSize = sampleSize
+                }
+            )
+        }
+    }
 
-        val uncompressedBitmap = getBitmapFromInputStream() ?: return null
-        return uncompressedBitmap
+    private companion object {
+        const val MAX_IMAGE_SIDE = 2048
     }
 }

@@ -8,6 +8,7 @@
 package com.skald.data.tts
 
 import android.app.Application
+import android.media.AudioAttributes
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.speech.tts.TextToSpeech
@@ -20,10 +21,12 @@ import com.skald.domain.tts.TtsModel
 import com.skald.domain.tts.TtsRequest
 import com.skald.domain.tts.TtsVoice
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -68,6 +71,19 @@ class AndroidSystemTtsEngine @Inject constructor(
     @Volatile
     private var probedSampleRate: Int = DEFAULT_SAMPLE_RATE
 
+    // The voice the engine selected for itself, captured before we ever
+    // override it. Restored when a sentence asks for the narrator again —
+    // engine.voice is sticky, so without this one line of dialogue would
+    // leave every later narration line in that character's voice.
+    @Volatile
+    private var defaultVoice: Voice? = null
+
+    // True only while an explicit character voice is applied; the restore in
+    // synthesize() then hands back [defaultVoice] once and stops touching the
+    // engine (some OEM engines hang when handed an explicit Voice).
+    @Volatile
+    private var voiceOverrideActive: Boolean = false
+
     private val cacheDir: File
         get() = File(application.cacheDir, "tts-system").apply { mkdirs() }
 
@@ -103,8 +119,50 @@ class AndroidSystemTtsEngine @Inject constructor(
                     .orEmpty()
             }.getOrDefault(emptyList())
 
+            // Match the attributes NarrationPlayer's AudioTrack plays back
+            // with, so engines that inspect their own routing see the same
+            // kind of stream the rendered output does.
+            runCatching {
+                engine.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+            }
+
+            defaultVoice = runCatching { engine.voice }.getOrNull()
+            voiceOverrideActive = false
+
+            // A device with no speech data at all would otherwise fail every
+            // sentence one by one mid-book with opaque engine errors; fail the
+            // load instead, so the message reaches the same narration error
+            // state the neural engines use. An engine that exposes voices but
+            // no default language can still speak, so only warn there.
+            val hasDefaultLanguage = runCatching { engine.language != null }.getOrDefault(false)
+            if (!hasDefaultLanguage && availableVoices.isEmpty()) {
+                error(
+                    "No system text-to-speech voice data installed — install a " +
+                        "voice in the device's text-to-speech settings"
+                )
+            }
+            if (runCatching {
+                    engine.isLanguageAvailable(Locale.getDefault())
+                }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED) < TextToSpeech.LANG_AVAILABLE
+            ) {
+                Log.w(
+                    TAG,
+                    "System TTS cannot speak ${Locale.getDefault()}; nearest voice will be used"
+                )
+            }
+
             probedSampleRate = probeSampleRate(engine)
         }
+    }.onFailure {
+        // A failed load must not leave the connection open: TtsEngine.release()
+        // skips onRelease() when load never succeeded, so a leaked engine here
+        // would stay resident for the life of the process.
+        teardownConnection()
     }
 
     override suspend fun synthesize(
@@ -117,9 +175,21 @@ class AndroidSystemTtsEngine @Inject constructor(
 
             // Some system engines (seen on Huawei HiAI) hang when handed an
             // explicit Voice, so only override for a non-default selection and
-            // never let it break synthesis.
+            // never let it break synthesis. engine.voice is sticky, so once a
+            // character voice has been applied the narrator (voiceId <= 0)
+            // gets the engine's own default back — otherwise every later
+            // narration line stays in the last character's voice.
             if (request.voiceId > 0) {
-                runCatching { availableVoices.getOrNull(request.voiceId)?.let { engine.voice = it } }
+                runCatching {
+                    availableVoices.getOrNull(request.voiceId)?.let {
+                        if (engine.setVoice(it) == TextToSpeech.SUCCESS) {
+                            voiceOverrideActive = true
+                        }
+                    }
+                }
+            } else if (voiceOverrideActive) {
+                voiceOverrideActive = false
+                runCatching { defaultVoice?.let { engine.voice = it } }
             }
             // Android's rate is a multiplier where 1.0 is normal, matching ours.
             engine.setSpeechRate(request.speed)
@@ -144,26 +214,55 @@ class AndroidSystemTtsEngine @Inject constructor(
         }
     }
 
-    override suspend fun onRelease() = withContext(Dispatchers.Main) {
-        tts?.shutdown()
+    override suspend fun onRelease() = teardownConnection()
+
+    /** Tear the system connection down; safe to call when already released. */
+    private suspend fun teardownConnection() = withContext(Dispatchers.Main) {
+        // Stop first, so shutdown is not racing an utterance still rendering.
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
         tts = null
         availableVoices = emptyList()
+        defaultVoice = null
+        voiceOverrideActive = false
+        probedSampleRate = DEFAULT_SAMPLE_RATE
     }
 
-    /** Bring up [TextToSpeech], which reports readiness on a callback. */
-    private suspend fun awaitInit(): TextToSpeech = suspendCancellableCoroutine { cont ->
+    /**
+     * Bring up [TextToSpeech], which reports readiness on a callback.
+     *
+     * A broken OEM engine can simply never deliver the callback (and a fresh
+     * AOSP build may have no engine at all), which would hang [onLoad] for
+     * ever and leave the player stuck preparing — so bound the wait and tear
+     * the connection down when it expires.
+     */
+    private suspend fun awaitInit(): TextToSpeech {
         var engine: TextToSpeech? = null
-        engine = TextToSpeech(application) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts = engine
-                cont.resume(engine!!)
-            } else {
-                cont.resumeWithException(
-                    IllegalStateException("System TTS unavailable (status $status)")
-                )
+        try {
+            return withTimeout(INIT_TIMEOUT_MS) {
+                suspendCancellableCoroutine { cont ->
+                    engine = TextToSpeech(application) { status ->
+                        val created = engine
+                        if (status == TextToSpeech.SUCCESS && created != null) {
+                            tts = created
+                            cont.resume(created)
+                        } else {
+                            // A failed bind still opened a service connection.
+                            runCatching { created?.shutdown() }
+                            cont.resumeWithException(
+                                IllegalStateException("System TTS unavailable (status $status)")
+                            )
+                        }
+                    }
+                    cont.invokeOnCancellation { runCatching { engine?.shutdown() } }
+                }
             }
+        } catch (timedOut: TimeoutCancellationException) {
+            runCatching { engine?.shutdown() }
+            throw IllegalStateException(
+                "System TTS did not initialise within ${INIT_TIMEOUT_MS / 1000} s"
+            )
         }
-        cont.invokeOnCancellation { engine?.shutdown() }
     }
 
     /**
@@ -222,9 +321,27 @@ class AndroidSystemTtsEngine @Inject constructor(
                         )
                     }
                 }
+
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    Log.d(TAG, "onStop expected=$id actual=$utteranceId")
+                    // A stopped utterance never sends onDone; resume now rather
+                    // than sit out the whole synthesis timeout. When the stop
+                    // came from our own cancellation the continuation is
+                    // already inactive and this is a no-op.
+                    if (cont.isActive) finish {
+                        cont.resumeWithException(IllegalStateException("System TTS was stopped"))
+                    }
+                }
             })
 
-            cont.invokeOnCancellation { runCatching { pfd?.close() } }
+            // Closing the descriptor alone leaves the engine rendering the
+            // abandoned sentence, and its late onDone — often carrying a null
+            // id on OEM engines — could then be mistaken for the *next*
+            // sentence's completion. Flush the queue so nothing stale fires.
+            cont.invokeOnCancellation {
+                runCatching { pfd?.close() }
+                runCatching { engine.stop() }
+            }
 
             val params = Bundle().apply {
                 putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id)
@@ -447,6 +564,7 @@ class AndroidSystemTtsEngine @Inject constructor(
     private companion object {
         const val TAG = "SkaldSystemTts"
         const val DEFAULT_SAMPLE_RATE = 24_000
+        const val INIT_TIMEOUT_MS = 10_000L
         const val WAV_HEADER_BYTES = 44L
         const val FILE_SETTLE_POLL_MS = 20L
         const val FILE_STABLE_READS = 2

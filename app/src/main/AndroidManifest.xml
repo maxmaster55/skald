@@ -16,6 +16,7 @@
          synthesis and playback are entirely on-device. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -48,18 +49,58 @@
         tools:ignore="DataExtractionRules"
         tools:targetApi="tiramisu">
 
-        <!-- Main activity -->
+        <!-- Main activity. The launcher intent-filter lives on the two
+             aliases below (BotIconManager flips between them hourly so the
+             drawer icon alternates winking/open-eyed, calendar-app style). -->
         <activity
             android:name=".presentation.main.MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|locale|density|uiMode"
             android:exported="true"
             android:theme="@style/Splash"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Living icon face 1 (default): the bot winking -->
+        <activity-alias
+            android:name=".presentation.main.LauncherWink"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/app_icon"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_round"
+            android:targetActivity=".presentation.main.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <!-- Living icon face 2: both eyes open -->
+        <activity-alias
+            android:name=".presentation.main.LauncherOpen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_open"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_open_round"
+            android:targetActivity=".presentation.main.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Live companion widget: blinks via the layout's ViewFlipper,
+             entirely inside the launcher process. -->
+        <receiver
+            android:name=".presentation.widget.BotWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bot_widget_info" />
+        </receiver>
 
         <!-- Crash activity -->
         <service

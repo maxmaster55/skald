@@ -100,12 +100,28 @@ class EpubTextParser @Inject constructor(
                         }
                     }
 
+                    // Each emission copies the whole accumulated prefix, so
+                    // emitting after EVERY chapter costs O(n^2) over the load
+                    // and makes the UI re-diff the full list each time. The
+                    // FIRST non-empty chapter always flushes immediately (the
+                    // reader needs one chunk to paint / restore against);
+                    // afterwards the prefix is flushed every five chapters,
+                    // with a final guaranteed flush so nothing is lost.
+                    var chaptersSinceEmission = 0
+                    var emittedAny = false
                     for (deferred in deferredChapters) {
                         val chapterText = deferred.await()
-                        if (chapterText.isNotEmpty()) {
-                            readerText.addAll(chapterText)
+                        if (chapterText.isEmpty()) continue
+                        readerText.addAll(chapterText)
+                        chaptersSinceEmission++
+                        if (!emittedAny || chaptersSinceEmission >= 5) {
                             emit(readerText.toList())
+                            emittedAny = true
+                            chaptersSinceEmission = 0
                         }
+                    }
+                    if (chaptersSinceEmission > 0 || !emittedAny) {
+                        emit(readerText.toList())
                     }
                 }
             }

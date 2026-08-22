@@ -377,9 +377,24 @@ data class ReaderScreen(
         }
 
         DisposableEffect(settings.screenOrientation.value) {
-            activity.requestedOrientation = settings.screenOrientation.lastValue.code
+            // Only touch the activity orientation when the reader actually has
+            // one forced. Writing requestedOrientation unconditionally — even
+            // UNSPECIFIED — makes some OEM builds rewrite the SYSTEM auto-
+            // rotate toggle behind the user's back, so the default path must
+            // not write anything at all.
+            val code = settings.screenOrientation.lastValue.code
+            val previousOrientation = activity.requestedOrientation
+            val overriding = code != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED &&
+                    code != previousOrientation
+            if (overriding) {
+                activity.requestedOrientation = code
+            }
             onDispose {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                if (overriding) {
+                    // Restore whatever the activity had before the reader,
+                    // rather than forcing UNSPECIFIED.
+                    activity.requestedOrientation = previousOrientation
+                }
             }
         }
         DisposableEffect(

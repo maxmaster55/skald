@@ -86,6 +86,7 @@
     <!-- Action Texts -->
     <string name="cancel">Cancel</string>
     <string name="add_book">Add a book</string>
+    <string name="resume_companion_title">Continue reading</string>
     <string name="move">Move</string>
     <string name="delete">Delete</string>
     <string name="never">Never</string>
@@ -435,17 +436,19 @@
 
     <!-- About -->
     <string name="about_app_summary_title">What is Skald?</string>
-    <string name="about_app_summary_desc">Skald is a free, open-source novel and eBook reader. Bring in books from your device or the built-in catalog, read them with a fully customizable reader, and optionally have them narrated aloud or summarized with on-device AI.</string>
+    <string name="about_app_summary_desc">Skald is a free, open-source audiobook-first eBook reader. Import books from your device or the built-in catalog, read them with a fully customizable reader, or listen with on-device neural TTS and multi-speaker character voices. Ask an AI that answers from your book, with a living companion bot along for the ride.</string>
     <string name="about_feature_map_title">Find your way around</string>
-    <string name="about_feature_map_reader_desc">Settings > Reader — font, text, margins, chapters, images, reading mode</string>
+    <string name="about_feature_map_general_desc">Settings > General — app language and general behavior</string>
+    <string name="about_feature_map_mascot_desc">Settings > Mascot — companion style, color, expression and motion</string>
     <string name="about_feature_map_appearance_desc">Settings > Appearance — theme, colors, dark mode</string>
-    <string name="about_feature_map_ai_desc">Settings > AI — on-device models for characters, search and images</string>
-    <string name="about_feature_map_voice_desc">Settings > Voice — narration model, voice and speed</string>
+    <string name="about_feature_map_reader_desc">Settings > Reader — font, text, margins, chapters, images, reading mode</string>
+    <string name="about_feature_map_ai_voice_desc">Settings > AI &amp; Voice — chat grounded in your book, neural narration engines, multi-speaker character voices</string>
     <string name="about_feature_map_library_desc">Settings > Library — categories, display, tabs, sorting</string>
     <string name="about_feature_map_browse_desc">Settings > Browse — scan, display, filters</string>
-    <string name="about_feature_map_general_desc">Settings > General — app language and general behavior</string>
     <!-- Options -->
     <string name="app_version_option">App version</string>
+    <string name="source_code_option">Source code</string>
+    <string name="source_code_option_desc">Skald is built on Book\'s Story by Acclorite</string>
     <string name="report_bug_option">Report a bug</string>
     <string name="licenses_option">Open source licenses</string>
     <string name="credits_option">Credits</string>
@@ -513,6 +516,7 @@
     <string name="revert_content_desc">Revert</string>
     <string name="selected_content_desc">Selected</string>
     <string name="app_icon_content_desc">App icon</string>
+    <string name="bot_widget_content_desc">Skald companion bot, blinking</string>
     <string name="delete_history_element_content_desc">Delete history element</string>
     <string name="library_content_desc">Your library</string>
     <string name="history_content_desc">Reading history</string>
@@ -902,6 +906,15 @@
     <string name="mascot_motion_option_desc">Allow a gentle bobbing motion (turn off for reduced motion)</string>
     <string name="mascot_react_to_status_option">React to app status</string>
     <string name="mascot_react_to_status_option_desc">Let the companion show working, success, and error expressions</string>
+    <string name="mascot_eye_style_option">Eye style</string>
+    <string name="mascot_shape_option">Shape</string>
+    <string name="mascot_eye_style_classic">Classic</string>
+    <string name="mascot_eye_style_big">Big</string>
+    <string name="mascot_eye_style_round">Round</string>
+    <string name="mascot_eye_style_dot">Dot</string>
+    <string name="mascot_eye_style_vizor">Visor</string>
+    <string name="mascot_shake_buzz_option">Shake buzz</string>
+    <string name="mascot_shake_buzz_option_desc">Vibrate back when a shake makes the companion dizzy</string>
     <string name="mascot_motion_intensity_option">Motion intensity</string>
     <string name="mascot_motion_intensity_calm">Calm</string>
     <string name="mascot_motion_intensity_lively">Lively</string>

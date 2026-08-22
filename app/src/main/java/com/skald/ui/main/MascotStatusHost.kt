@@ -15,18 +15,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skald.R
-import com.skald.materialmascot.MaterialMascot
-import com.skald.materialmascot.MascotExpression
+import com.maxmaster.materialmascot.engine.BotState
+import com.maxmaster.materialmascot.ui.MaterialBot
 import com.skald.presentation.mascot.MascotStatus
 import com.skald.presentation.mascot.MascotStatusController
+import com.maxmaster.materialmascot.live.BotStage
+import com.maxmaster.materialmascot.live.DIZZY_FACE_THRESHOLD
+import com.maxmaster.materialmascot.live.LocalShakeDizzy
 import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.settings.general.components.currentMascotConfig
+import kotlinx.coroutines.delay
 
 /**
  * Keeps the companion visible throughout the app and turns real background
@@ -41,16 +51,45 @@ fun MascotStatusHost(
     val state = controller.state.collectAsStateWithLifecycle().value
     val settings = LocalSettings.current
     if (!settings.mascotEnabled.value) return
+    // A screen showing its own big companion (empty library, start screen)
+    // takes the stage; the pill steps aside instead of doubling the bot.
+    if (BotStage.bigCompanionOnStage) return
 
     val configured = currentMascotConfig()
     val reactsToStatus = settings.mascotReactToStatus.value
-    val expression = if (!reactsToStatus) configured.expression else when (state.status) {
-        MascotStatus.SUCCESS -> MascotExpression.SUCCESS
-        MascotStatus.ERROR -> MascotExpression.ERROR
-        MascotStatus.SLOW -> MascotExpression.SLEEPY
-        MascotStatus.WORKING -> MascotExpression.FOCUSED
-        MascotStatus.IDLE -> configured.expression
+    val botState = if (!reactsToStatus) configured.state else when (state.status) {
+        MascotStatus.SUCCESS -> BotState.Happy
+        MascotStatus.ERROR -> BotState.Alert
+        MascotStatus.SLOW -> BotState.Sleepy
+        MascotStatus.WORKING -> BotState.Working
+        MascotStatus.IDLE -> configured.state
     }
+
+    // App awareness: greet a theme flip with a wink once the new coat lands.
+    val surfaceLuminance = MaterialTheme.colorScheme.surface.luminance()
+    var celebrating by remember { mutableStateOf(false) }
+    var firstComposition by remember { mutableStateOf(true) }
+    LaunchedEffect(surfaceLuminance) {
+        if (firstComposition) {
+            firstComposition = false
+            return@LaunchedEffect
+        }
+        celebrating = true
+        delay(1600)
+        celebrating = false
+    }
+    val awareState = if (celebrating && state.status == MascotStatus.IDLE) {
+        BotState.Happy
+    } else {
+        botState
+    }
+    // Shaken too hard: the wobble takes over the face until it sobers up.
+    // Reading the level here subscribes the host for the dizzy spell only —
+    // the decay ticks a couple of seconds, then this stops recomposing.
+    val dizzy = LocalShakeDizzy.current
+    val shownState =
+        if (dizzy != null && dizzy.level.floatValue > DIZZY_FACE_THRESHOLD) BotState.Silly
+        else awareState
     val description = when (state.status) {
         MascotStatus.IDLE -> R.string.mascot_status_idle
         MascotStatus.WORKING -> R.string.mascot_status_working
@@ -59,11 +98,6 @@ fun MascotStatusHost(
         MascotStatus.ERROR -> R.string.mascot_status_error
     }
     val active = reactsToStatus && state.status != MascotStatus.IDLE
-    val statusMotionBoost = when (state.status) {
-        MascotStatus.ERROR, MascotStatus.SUCCESS -> 1.30f
-        MascotStatus.WORKING -> 1.15f
-        MascotStatus.SLOW, MascotStatus.IDLE -> 1f
-    }
 
     Surface(
         modifier = modifier
@@ -82,14 +116,9 @@ fun MascotStatusHost(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MaterialMascot(
-                modifier = Modifier.size(if (active) 64.dp else 42.dp),
-                config = configured.copy(
-                    enabled = true,
-                    expression = expression,
-                    motion = settings.mascotMotion.value,
-                    motionScale = configured.motionScale * statusMotionBoost
-                ),
+            CompanionBot(
+                size = 42.dp,
+                state = shownState,
                 contentDescription = stringResource(description)
             )
             if (active) {

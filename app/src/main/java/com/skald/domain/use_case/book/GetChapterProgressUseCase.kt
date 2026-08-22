@@ -27,9 +27,15 @@ class GetChapterProgressUseCase @Inject constructor() {
         fun getCurrentChapterProgress(currentChapter: Chapter?): Float {
             return currentChapter?.let { currentChapter ->
                 val startIndex = text.indexOf(currentChapter).coerceIn(0, text.lastIndex)
-                val endIndex = (text.indexOfFirst {
-                    it is Chapter && text.indexOf(it) > startIndex
-                }.takeIf { it != -1 }) ?: (text.lastIndex + 1)
+                // Single forward scan for the next chapter — the previous
+                // indexOfFirst { ... indexOf(it) ... } was O(items × chapters).
+                var endIndex = text.size
+                for (i in startIndex + 1 until text.size) {
+                    if (text[i] is Chapter) {
+                        endIndex = i
+                        break
+                    }
+                }
 
                 val currentIndexInChapter = (index - startIndex).coerceAtLeast(1)
                 val chapterLength = endIndex - (startIndex + 1)

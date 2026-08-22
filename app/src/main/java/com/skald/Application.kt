@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import com.skald.core.crash.CrashHandler
+import com.skald.core.data.BotIconManager
 
 @HiltAndroidApp
 class Application : Application(), ImageLoaderFactory {
@@ -38,6 +39,12 @@ class Application : Application(), ImageLoaderFactory {
         // cannot happen lazily on whichever thread asks first any more.
         applicationScope.launch {
             LlamaJni.warmUpAccelerators(this@Application, TtsPreferences(this@Application))
+        }
+        // Keep the living launcher icon cycling (wink/open hourly). Only the
+        // main process schedules it — auxiliary processes share onCreate but
+        // must not touch WorkManager.
+        if (isMainProcess()) {
+            BotIconManager.schedule(this)
         }
     }
 
@@ -69,4 +76,16 @@ class Application : Application(), ImageLoaderFactory {
         const val IMAGE_USER_AGENT =
             "Skald/1.8 (Android eBook reader; character illustration lookup)"
     }
+
+    private fun isMainProcess(): Boolean = runCatching {
+        val name = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            Application.getProcessName()
+        } else {
+            java.io.File("/proc/self/cmdline")
+                .readText()
+                .replace("\u0000", "")
+                .trim()
+        }
+        name == packageName
+    }.getOrDefault(true)
 }

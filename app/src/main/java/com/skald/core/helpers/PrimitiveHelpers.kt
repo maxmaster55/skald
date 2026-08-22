@@ -30,12 +30,17 @@ fun Float?.coerceAndPreventNaN(): Float {
     return this.coerceIn(0f, 1f)
 }
 
+// Compiled once instead of per call: these run for every parsed line and
+// every markdown node, so re-compiling dominated parse CPU.
+private val MARKDOWN_EMPHASIS_REGEX = Regex("(_+)|(\\*+)")
+private val MARKDOWN_ALL_REGEX = Regex("(_+)|(\\*+)|(#+)")
+
 fun String.clearMarkdown(): String {
-    return replace(Regex("(_+)|(\\*+)"), "")
+    return replace(MARKDOWN_EMPHASIS_REGEX, "")
 }
 
 fun String.clearAllMarkdown(): String {
-    return replace(Regex("(_+)|(\\*+)|(#+)"), "").trim()
+    return replace(MARKDOWN_ALL_REGEX, "").trim()
 }
 
 fun String.containsVisibleText(): Boolean {

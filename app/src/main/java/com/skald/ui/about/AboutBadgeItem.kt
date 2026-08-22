@@ -1,6 +1,7 @@
 /*
- * Book's Story — free and open-source Material You eBook reader.
- * Copyright (C) 2024-2026 Acclorite
+ * Skald — audiobook-first eBook reader with on-device neural TTS.
+ * Forked from Book's Story, Copyright (C) 2024-2026 Acclorite
+ * Copyright (C) 2026 Skald contributors
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
@@ -19,20 +20,20 @@ fun AboutBadgeItem(
     badge: Badge,
     onClick: () -> Unit
 ) {
-    if (badge.imageVector == null && badge.drawable != null) {
-        IconButton(
+    when {
+        badge.imageVector != null -> IconButton(
             modifier = Modifier.size(22.dp),
-            icon = badge.drawable,
+            icon = badge.imageVector,
             contentDescription = badge.contentDescription,
             disableOnClick = false,
             color = MaterialTheme.colorScheme.tertiary
         ) {
             onClick()
         }
-    } else if (badge.imageVector != null && badge.drawable == null) {
-        IconButton(
+
+        badge.drawable != null -> IconButton(
             modifier = Modifier.size(22.dp),
-            icon = badge.imageVector,
+            icon = badge.drawable,
             contentDescription = badge.contentDescription,
             disableOnClick = false,
             color = MaterialTheme.colorScheme.tertiary

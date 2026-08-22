@@ -9,11 +9,15 @@ package com.skald.presentation.library
 import androidx.compose.runtime.Immutable
 import com.skald.core.BottomSheet
 import com.skald.core.Dialog
+import com.skald.domain.model.history.History
 import com.skald.presentation.library.model.SelectableBook
 
 @Immutable
 data class LibraryState(
     val books: List<SelectableBook> = emptyList(),
+
+    /** Most recent history entry, powering the resume companion card. */
+    val resume: History? = null,
 
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,

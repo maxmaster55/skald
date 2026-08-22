@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Skald — audiobook-first eBook reader with on-device neural TTS.
+  ~ Copyright (C) 2026 Skald contributors
+  ~ SPDX-License-Identifier: GPL-3.0-only
+  -->
+
+<!-- Widget expression "thinking", phase A: middle dot up (eyes closed) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFF1EFE9"
+        android:pathData="M54,24 a30,30 0 1 1 -0.01,0 Z" />
+
+    <path android:fillColor="#FF0A0A0C" android:pathData="M41,54 m-3.6,0 a3.6,3.6 0 1 1 7.2,0 a3.6,3.6 0 1 1 -7.2,0 Z" />
+    <path android:fillColor="#FF0A0A0C" android:pathData="M54,51.5 m-5.4,0 a5.4,5.4 0 1 1 10.8,0 a5.4,5.4 0 1 1 -10.8,0 Z" />
+    <path android:fillColor="#FF0A0A0C" android:pathData="M67,54 m-3.6,0 a3.6,3.6 0 1 1 7.2,0 a3.6,3.6 0 1 1 -7.2,0 Z" />
+</vector>

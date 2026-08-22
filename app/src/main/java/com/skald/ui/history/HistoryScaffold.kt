@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.FocusRequester
 import com.skald.presentation.history.HistoryEvent
 import com.skald.presentation.history.model.GroupedHistory
 import com.skald.ui.common.components.common.Snackbar
+import com.skald.ui.common.components.refresh.BotRefreshIndicator
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -92,7 +93,7 @@ fun HistoryScaffold(
                 isHistoryEmpty = historyIsEmpty
             )
 
-            HistoryRefreshIndicator(
+            BotRefreshIndicator(
                 isRefreshing = isRefreshing,
                 refreshState = refreshState
             )

@@ -8,7 +8,9 @@
 package com.skald.data.search
 
 import com.skald.data.analysis.EmbeddingEngineProvider
+import com.skald.data.local.dto.ChapterEntity
 import com.skald.data.local.dto.ChunkEntity
+import com.skald.data.local.dto.EntityMentionEntity
 import com.skald.data.local.room.BookDatabase
 import com.skald.domain.analysis.Vectors
 import com.skald.domain.model.analysis.EntityType
@@ -65,7 +67,7 @@ class NovelSearchEngine @Inject constructor(
         }
 
         if (filter == SearchFilter.ALL || filter == SearchFilter.CHAPTERS) {
-            results += chapterResults(bookId, trimmed, passages, limit)
+            results += chapterResults(bookId, trimmed, passages, limit, chapters)
         }
 
         // Null means "every type" under ALL, and "no entities at all" under the
@@ -189,19 +191,19 @@ class NovelSearchEngine @Inject constructor(
         val stored = database.chunkDao.countEmbeddings(bookId, engine.id)
         if (stored == 0) return emptyList()
 
-        val queryVector = engine.embedQuery(query)
+        val queryVector = queryEmbedding(engine, query)
         val selector = TopKSelector(limit)
 
-        var offset = 0
-        while (offset < stored) {
+        var afterChunkId = 0L
+        while (true) {
             coroutineContext.ensureActive()
-            val page = database.chunkDao.getEmbeddingPage(bookId, engine.id, PAGE_SIZE, offset)
+            val page = database.chunkDao.getEmbeddingPage(bookId, engine.id, PAGE_SIZE, afterChunkId)
             if (page.isEmpty()) break
 
             page.forEach { row ->
                 selector.add(row.chunkId, Vectors.fromBytes(row.vector), queryVector)
             }
-            offset += page.size
+            afterChunkId = page.last().chunkId
         }
 
         val ordered = selector.result().filter { it.second > MIN_SIMILARITY }
@@ -210,6 +212,34 @@ class NovelSearchEngine @Inject constructor(
         val chunks = database.chunkDao.getChunksByIds(ordered.map { it.first }).associateBy { it.id }
         return ordered.mapNotNull { (id, similarity) ->
             chunks[id]?.let { ScoredChunk(it, similarity, semantic = true) }
+        }
+    }
+
+    /**
+     * One-entry memo for the query vector, keyed by engine id.
+     *
+     * The search screen re-runs the whole search when only the *filter* changes,
+     * and each of those runs used to re-encode an identical question — a full
+     * model inference for nothing. Keyed by engine id so a model swap can never
+     * score a book against another model's vector.
+     */
+    @Volatile
+    private var cachedQueryKey: Pair<String, String>? = null
+    @Volatile
+    private var cachedQueryVector: FloatArray? = null
+
+    private suspend fun queryEmbedding(
+        engine: com.skald.domain.analysis.EmbeddingEngine,
+        query: String
+    ): FloatArray {
+        val cached = cachedQueryKey
+        val vector = cachedQueryVector
+        if (cached != null && vector != null && cached.first == engine.id && cached.second == query) {
+            return vector
+        }
+        return engine.embedQuery(query).also {
+            cachedQueryKey = engine.id to query
+            cachedQueryVector = it
         }
     }
 
@@ -226,9 +256,9 @@ class NovelSearchEngine @Inject constructor(
         bookId: Int,
         query: String,
         passages: List<ScoredChunk>,
-        limit: Int
+        limit: Int,
+        chapters: List<ChapterEntity>
     ): List<SearchResult> {
-        val chapters = database.analysisDao.getChapters(bookId)
         val bestByChapter = passages.groupBy { it.chunk.chapterIndex }
 
         return chapters.mapNotNull { chapter ->
@@ -268,9 +298,28 @@ class NovelSearchEngine @Inject constructor(
         if (entities.isEmpty()) return emptyList()
 
         val topChunkIds = passages.take(20).map { it.chunk.id }
-        val mentions = if (topChunkIds.isEmpty()) emptyList()
-        else database.novelEntityDao.getMentionsForChunks(bookId, topChunkIds)
-        val appearancesInResults = mentions.groupingBy { it.entityId }.eachCount()
+        val topChunkIdSet = topChunkIds.toHashSet()
+        val readerIndexByChunk = passages.associate { it.chunk.id to it.chunk.readerIndex }
+
+        // Every mention row for the book, once. This used to be one query per
+        // result row (`getMentions` inside the map below) plus one for the top
+        // chunks — an entity-heavy query could easily run twenty round trips
+        // where one does the work.
+        val mentions = database.novelEntityDao.getMentionsForBook(bookId)
+        val firstMentionByEntity = HashMap<Long, EntityMentionEntity>()
+        val firstResultChunkByEntity = HashMap<Long, Long>()
+        mentions.forEach { mention ->
+            firstMentionByEntity.merge(mention.entityId, mention) { kept, next ->
+                if (next.id < kept.id) next else kept
+            }
+            if (mention.chunkId in topChunkIdSet) {
+                firstResultChunkByEntity.putIfAbsent(mention.entityId, mention.chunkId)
+            }
+        }
+        val appearancesInResults = mentions
+            .filter { it.chunkId in topChunkIdSet }
+            .groupingBy { it.entityId }
+            .eachCount()
 
         return entities.mapNotNull { entity ->
             val nameMatch = entity.name.contains(query, ignoreCase = true) ||
@@ -283,7 +332,7 @@ class NovelSearchEngine @Inject constructor(
                 EntityType.EVENT.name -> SearchResultType.EVENT
                 else -> SearchResultType.CHARACTER
             }
-            val firstMention = database.novelEntityDao.getMentions(bookId, entity.id).firstOrNull()
+            val firstMention = firstMentionByEntity[entity.id]
 
             SearchResult(
                 type = resultType,
@@ -295,9 +344,8 @@ class NovelSearchEngine @Inject constructor(
                     } else "",
                 chapterIndex = entity.firstChapterIndex,
                 chapterTitle = chapterTitles[entity.firstChapterIndex].orEmpty(),
-                readerIndex = passages.firstOrNull {
-                    it.chunk.id == mentions.firstOrNull { m -> m.entityId == entity.id }?.chunkId
-                }?.chunk?.readerIndex ?: -1,
+                readerIndex = firstResultChunkByEntity[entity.id]
+                    ?.let { readerIndexByChunk[it] } ?: -1,
                 startOffset = firstMention?.startOffset ?: -1,
                 endOffset = firstMention?.endOffset ?: -1,
                 characters = listOf(entity.name),

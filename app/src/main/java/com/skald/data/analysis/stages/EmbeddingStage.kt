@@ -56,30 +56,26 @@ class EmbeddingStage(
         done = min(done, total)
         report(StageProgress(done, total))
 
+        // Chunks are fetched and embedded in `index` order, so each fetch can
+        // continue after the last batch instead of re-probing every earlier
+        // chunk's LEFT JOIN miss. A resumed run starts from the beginning and
+        // still skips everything already embedded, via the join itself.
+        var lastIndex = -1
         while (true) {
             coroutineContext.ensureActive()
 
-            val batch = chunkDao.getUnembeddedChunks(context.bookId, engine.id, batchSize)
+            val batch = chunkDao.getUnembeddedChunks(context.bookId, engine.id, batchSize, lastIndex)
             if (batch.isEmpty()) break
 
-            // Embedded one at a time rather than through embedAll, which runs the
-            // whole batch back to back: Stop then waits for 24 embeddings before
-            // anything checks it, which on a phone is long enough that the user
-            // presses it again thinking it did not register.
-            val embedded = batch.map { chunk ->
-                coroutineContext.ensureActive()
-                // Timed per chunk, not per batch. A batch of 24 on a large model
-                // can take minutes, so batch-level timing produces no data at all
-                // during the window being investigated — which is exactly what
-                // happened on the first attempt at measuring this.
-                val startedAt = System.currentTimeMillis()
-                val vector = engine.embed(chunk.text)
-                android.util.Log.i(
-                    "SkaldEmbedPace",
-                    "engine=${engine.id} chars=${chunk.text.length} " +
-                        "ms=${System.currentTimeMillis() - startedAt} done=$done/$total"
-                )
-                chunk to vector
+            // One suspend call per DB batch. Engines that can push several rows
+            // through the model per invocation (the TFLite export is shaped
+            // [4, seq]) do so here; the rest fall back to their sequential
+            // default. Cancellation surfaces between embeddings either way, so
+            // Stop stays responsive without giving up the batching.
+            val startedAt = System.currentTimeMillis()
+            val vectors = engine.embedAll(batch.map { it.text })
+            if (vectors.size != batch.size) {
+                error("Embedder returned ${vectors.size} vectors for ${batch.size} chunks")
             }
             // Timed per batch because "indexing pauses when the screen goes off"
             // has two very different causes with the same symptom: an
@@ -87,9 +83,14 @@ class EmbeddingStage(
             // freezing the thread outright. Elapsed time against wall-clock
             // tells them apart — a frozen thread shows one enormous gap, a
             // stalled backend shows every batch slowing together.
+            android.util.Log.i(
+                "SkaldEmbedPace",
+                "engine=${engine.id} chars=${batch.sumOf { it.text.length }} " +
+                    "ms=${System.currentTimeMillis() - startedAt} done=$done/$total"
+            )
 
             chunkDao.upsertEmbeddings(
-                embedded.map { (chunk, vector) ->
+                batch.zip(vectors) { chunk, vector ->
                     EmbeddingEntity(
                         chunkId = chunk.id,
                         bookId = context.bookId,
@@ -100,6 +101,7 @@ class EmbeddingStage(
                 }
             )
 
+            lastIndex = batch.last().index
             done += batch.size
             report(
                 StageProgress(

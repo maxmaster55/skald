@@ -1,25 +1,31 @@
 package com.skald.ui.settings.general.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.maxmaster.materialmascot.config.MascotConfig
+import com.maxmaster.materialmascot.engine.BotState
+import com.maxmaster.materialmascot.engine.EyeStyle
+import com.skald.ui.main.CompanionBot
 import com.skald.R
-import com.skald.materialmascot.MaterialMascot
-import com.skald.materialmascot.MascotConfig
-import com.skald.materialmascot.MascotExpression
-import com.skald.materialmascot.MascotStyle
 import com.skald.presentation.mascot.MascotColorOption
-import com.skald.presentation.mascot.MascotExpressionOption
-import com.skald.presentation.mascot.MascotMotionOption
-import com.skald.presentation.mascot.MascotStyleOption
+import com.skald.presentation.mascot.MascotEnergyOption
+import com.skald.presentation.mascot.MascotPaletteEasing
 import com.skald.presentation.mascot.colorFor
+import com.skald.presentation.mascot.eyeColorFor
+import com.skald.presentation.mascot.storedBotState
+import com.skald.presentation.mascot.storedEnergy
 import com.skald.ui.common.components.settings.ChipsWithTitle
 import com.skald.ui.common.components.settings.SwitchWithTitle
 import com.skald.ui.common.helpers.LocalSettings
@@ -27,20 +33,36 @@ import com.skald.ui.common.model.ListItem
 import com.skald.ui.settings.components.SettingsSubcategoryNote
 
 @Composable
-fun currentMascotConfig(): MascotConfig {
+fun currentMascotConfig(size: Dp = 64.dp): MascotConfig {
     val settings = LocalSettings.current
+    val option = runCatching { MascotColorOption.valueOf(settings.mascotColor.value) }
+        .getOrDefault(MascotColorOption.THEME)
+    // Theme reaction: when the palette changes (dark/light flip, dynamic
+    // color, user picking another option) the bot glides into its new coat
+    // with an ease-out instead of snapping.
+    val targetBody = option.colorFor(MaterialTheme.colorScheme)
+    val targetEye = eyeColorFor(targetBody)
+    val body by animateColorAsState(
+        targetValue = targetBody,
+        animationSpec = tween(durationMillis = 550, easing = MascotPaletteEasing),
+        label = "mascotBody"
+    )
+    val eye by animateColorAsState(
+        targetValue = targetEye,
+        animationSpec = tween(durationMillis = 550, easing = MascotPaletteEasing),
+        label = "mascotEye"
+    )
     return MascotConfig(
         enabled = settings.mascotEnabled.value,
-        color = runCatching { MascotColorOption.valueOf(settings.mascotColor.value) }
-            .getOrDefault(MascotColorOption.THEME).colorFor(MaterialTheme.colorScheme),
-        style = runCatching { MascotStyle.valueOf(settings.mascotStyle.value) }
-            .getOrDefault(MascotStyle.BOOK_WISP),
-        expression = runCatching { MascotExpression.valueOf(settings.mascotExpression.value) }
-            .getOrDefault(MascotExpression.CURIOUS),
+        color = body,
+        eyeColor = eye,
+        size = size,
         motion = settings.mascotMotion.value,
-        motionScale = runCatching {
-            MascotMotionOption.valueOf(settings.mascotMotionIntensity.value).scale
-        }.getOrDefault(MascotMotionOption.LIVELY.scale)
+        energy = storedEnergy(settings.mascotMotionIntensity.value).energy,
+        eyeStyle = runCatching {
+            EyeStyle.valueOf(settings.mascotEyeStyle.value)
+        }.getOrDefault(EyeStyle.CLASSIC),
+        state = shapeState(settings) ?: storedBotState(settings.mascotExpression.value)
     )
 }
 
@@ -52,7 +74,14 @@ fun MascotOption() {
             modifier = Modifier.fillMaxWidth().size(132.dp),
             contentAlignment = Alignment.Center
         ) {
-            MaterialMascot(Modifier.size(104.dp), currentMascotConfig(), null)
+            // The preview rides the shared CompanionBot, so it wobbles and
+            // pulls a Silly face when the phone is shaken like every other
+            // instance. The picked expression is pinned as an explicit state
+            // so background work can't hijack the preview.
+            CompanionBot(
+                size = 104.dp,
+                state = storedBotState(settings.mascotExpression.value)
+            )
         }
         SettingsSubcategoryNote(
             text = stringResource(R.string.mascot_preview_note),
@@ -68,67 +97,91 @@ fun MascotOption() {
             chips = MascotColorOption.entries.map {
                 ListItem(
                     item = it,
-                    title = it.readableName(),
+                    title = it.name.lowercase().replaceFirstChar { c -> c.uppercase() },
                     selected = it.name == settings.mascotColor.value
                 )
             },
             onClick = { settings.mascotColor.update(it.name) }
         )
         ChipsWithTitle(
-            title = stringResource(R.string.mascot_style_option),
-            chips = MascotStyleOption.entries.map {
-                ListItem(item = it, title = it.label(), selected = it.name == settings.mascotStyle.value)
-            },
-            onClick = { settings.mascotStyle.update(it.name) }
-        )
-        ChipsWithTitle(
             title = stringResource(R.string.mascot_expression_option),
-            chips = MascotExpressionOption.entries.map {
+            chips = BotState.all.map {
                 ListItem(
                     item = it,
-                    title = it.readableName(),
-                    selected = it.name == settings.mascotExpression.value
+                    title = it.name.replaceFirstChar { c -> c.uppercase() },
+                    // Resolve through storedBotState so legacy values
+                    // (CURIOUS, EXCITED...) still highlight the right chip.
+                    selected = storedBotState(settings.mascotExpression.value) == it
                 )
             },
             onClick = { settings.mascotExpression.update(it.name) }
         )
+        ChipsWithTitle(
+            title = stringResource(R.string.mascot_eye_style_option),
+            chips = EyeStyle.entries.map {
+                ListItem(
+                    item = it,
+                    title = stringResource(
+                        when (it) {
+                            EyeStyle.CLASSIC -> R.string.mascot_eye_style_classic
+                            EyeStyle.BIG -> R.string.mascot_eye_style_big
+                            EyeStyle.ROUND -> R.string.mascot_eye_style_round
+                            EyeStyle.DOT -> R.string.mascot_eye_style_dot
+                            EyeStyle.VIZOR -> R.string.mascot_eye_style_vizor
+                        }
+                    ),
+                    selected = it.name == settings.mascotEyeStyle.value
+                )
+            },
+            onClick = { settings.mascotEyeStyle.update(it.name) }
+        )
+        SwitchWithTitle(
+            selected = settings.mascotShakeBuzz.value,
+            title = stringResource(R.string.mascot_shake_buzz_option),
+            description = stringResource(R.string.mascot_shake_buzz_option_desc)
+        ) { settings.mascotShakeBuzz.update(!settings.mascotShakeBuzz.lastValue) }
         SwitchWithTitle(
             selected = settings.mascotMotion.value,
             title = stringResource(R.string.mascot_motion_option),
             description = stringResource(R.string.mascot_motion_option_desc)
         ) { settings.mascotMotion.update(!settings.mascotMotion.lastValue) }
+        ChipsWithTitle(
+            title = stringResource(R.string.mascot_motion_intensity_option),
+            chips = MascotEnergyOption.entries.map {
+                ListItem(
+                    item = it,
+                    title = stringResource(
+                        when (it) {
+                            MascotEnergyOption.CALM -> R.string.mascot_motion_intensity_calm
+                            MascotEnergyOption.LIVELY -> R.string.mascot_motion_intensity_lively
+                            MascotEnergyOption.WILD -> R.string.mascot_motion_intensity_wild
+                        }
+                    ),
+                    // Resolve through storedEnergy so legacy stored values
+                    // (anything unknown falls back to LIVELY) highlight right.
+                    selected = storedEnergy(settings.mascotMotionIntensity.value) == it
+                )
+            },
+            onClick = { settings.mascotMotionIntensity.update(it.name) }
+        )
         SwitchWithTitle(
             selected = settings.mascotReactToStatus.value,
             title = stringResource(R.string.mascot_react_to_status_option),
             description = stringResource(R.string.mascot_react_to_status_option_desc)
         ) { settings.mascotReactToStatus.update(!settings.mascotReactToStatus.lastValue) }
-        ChipsWithTitle(
-            title = stringResource(R.string.mascot_motion_intensity_option),
-            chips = MascotMotionOption.entries.map {
-                ListItem(
-                    item = it,
-                    title = when (it) {
-                        MascotMotionOption.CALM -> stringResource(R.string.mascot_motion_intensity_calm)
-                        MascotMotionOption.LIVELY -> stringResource(R.string.mascot_motion_intensity_lively)
-                        MascotMotionOption.WILD -> stringResource(R.string.mascot_motion_intensity_wild)
-                    },
-                    selected = it.name == settings.mascotMotionIntensity.value
-                )
-            },
-            onClick = { settings.mascotMotionIntensity.update(it.name) }
-        )
     }
 }
 
-private fun Enum<*>.readableName(): String =
-    name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 
+/** Shape picker override; null = follow the expression chips. */
 @Composable
-private fun MascotStyleOption.label(): String = when (this) {
-    MascotStyleOption.BOOK_WISP -> stringResource(R.string.mascot_style_book_wisp)
-    MascotStyleOption.SPARK -> stringResource(R.string.mascot_style_spark)
-    MascotStyleOption.CIRCLE -> stringResource(R.string.mascot_style_circle)
-    MascotStyleOption.SOFT_BLOB -> stringResource(R.string.mascot_style_soft_blob)
-    MascotStyleOption.HEXAGON -> stringResource(R.string.mascot_style_hexagon)
-    MascotStyleOption.TRIANGLE -> stringResource(R.string.mascot_style_triangle)
+private fun shapeState(
+    settings: com.skald.data.settings.SettingsManager
+): BotState? = when (settings.mascotShape.value.uppercase()) {
+    "EGG" -> BotState.Egg
+    "HEXAGON" -> BotState.Hexagon
+    "PLAY" -> BotState.Play
+    "BURST" -> BotState.Burst
+    "COMET" -> BotState.Comet
+    else -> null
 }

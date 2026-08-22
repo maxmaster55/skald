@@ -55,29 +55,44 @@ interface ChunkDao {
 
     /**
      * Read in pages so a large book's vectors never all sit in memory at once;
-     * the search loop keeps only the running top-k.
+     * the search loop keeps only the running top-k. Keyset pagination on
+     * chunkId rather than LIMIT/OFFSET: an OFFSET page re-walks every row
+     * before it, so scanning a whole book cost O(pages²) index steps.
      */
     @Query(
         "SELECT * FROM EmbeddingEntity WHERE bookId = :bookId AND model = :model " +
-            "ORDER BY chunkId ASC LIMIT :limit OFFSET :offset"
+            "AND chunkId > :afterChunkId ORDER BY chunkId ASC LIMIT :limit"
     )
     suspend fun getEmbeddingPage(
         bookId: Int,
         model: String,
         limit: Int,
-        offset: Int
+        afterChunkId: Long
     ): List<EmbeddingEntity>
 
     @Query("SELECT COUNT(*) FROM EmbeddingEntity WHERE bookId = :bookId AND model = :model")
     suspend fun countEmbeddings(bookId: Int, model: String): Int
 
-    /** Chunks with no vector for this model yet — the resume point of EMBEDDING. */
+    /**
+     * Chunks with no vector for this model yet — the resume point of EMBEDDING.
+     *
+     * [afterIndex] continues a scan past the batches already embedded (they are
+     * always processed in `index` order), so fetching batch N does not re-probe
+     * the LEFT JOIN for the batches before it. A resumed run starts from -1 and
+     * still skips everything already embedded, via the join itself.
+     */
     @Query(
         "SELECT c.* FROM ChunkEntity c LEFT JOIN EmbeddingEntity e " +
             "ON e.chunkId = c.id AND e.model = :model " +
-            "WHERE c.bookId = :bookId AND e.chunkId IS NULL ORDER BY c.`index` ASC LIMIT :limit"
+            "WHERE c.bookId = :bookId AND c.`index` > :afterIndex AND e.chunkId IS NULL " +
+            "ORDER BY c.`index` ASC LIMIT :limit"
     )
-    suspend fun getUnembeddedChunks(bookId: Int, model: String, limit: Int): List<ChunkEntity>
+    suspend fun getUnembeddedChunks(
+        bookId: Int,
+        model: String,
+        limit: Int,
+        afterIndex: Int = -1
+    ): List<ChunkEntity>
 
     @Query("DELETE FROM EmbeddingEntity WHERE bookId = :bookId")
     suspend fun deleteEmbeddings(bookId: Int)

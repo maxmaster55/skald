@@ -13,7 +13,10 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import com.skald.core.helpers.compareByWithOrder
 import com.skald.domain.model.library.Category
 import com.skald.presentation.library.LibraryEvent
@@ -25,6 +28,7 @@ import com.skald.ui.theme.DefaultTransition
 
 @Composable
 fun LibraryPager(
+    resume: com.skald.domain.model.history.History?,
     books: List<SelectableBook>,
     pagerState: PagerState,
     categories: List<Category>,
@@ -124,6 +128,17 @@ fun LibraryPager(
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
+            if (!isLoading && !isRefreshing && !hasSelectedItems && resume != null && category.value.isNotEmpty()) {
+                ResumeCompanionCard(
+                    history = resume,
+                    navigateToReader = { id ->
+                        navigateToReader(LibraryEvent.OnNavigateToReader(id))
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 4.dp)
+                )
+            }
             DefaultTransition(visible = !isLoading) {
                 LibraryLayout(
                     books = category.value,

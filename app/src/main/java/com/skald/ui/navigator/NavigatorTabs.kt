@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import com.skald.presentation.navigator.Screen
+import com.skald.presentation.chat.ChatScreen
 import com.skald.ui.common.helpers.LocalActivity
 import com.skald.presentation.mascot.MascotStatusController
 import com.skald.ui.main.MascotStatusHost
@@ -80,8 +81,9 @@ fun NavigatorTabs(
                     }
                 )
                 // Chat owns a larger, persistent companion inside its layout;
-                // other tabs use this compact app-wide status surface.
-                if (showMascot) {
+                // other tabs use this compact app-wide status surface. The
+                // pill would overlap chat text there, so it stays hidden.
+                if (showMascot && currentTab !is ChatScreen) {
                     MascotStatusHost(
                         controller = mascotStatusController,
                         modifier = Modifier

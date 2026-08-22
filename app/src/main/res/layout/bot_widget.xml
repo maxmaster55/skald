@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Skald — audiobook-first eBook reader with on-device neural TTS.
+  ~ Copyright (C) 2026 Skald contributors
+  ~ SPDX-License-Identifier: GPL-3.0-only
+  -->
+
+<!--
+  The live bot widget. RemoteViews cannot run an AnimatedVectorDrawable in
+  the launcher process, so the blink is a ViewFlipper flipping between two
+  static frames (open / wink) entirely system-side — it animates forever
+  with zero app process involvement, which keeps it alive on aggressive
+  OEM skins like EMUI.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bot_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bot_widget_background">
+
+    <ViewFlipper
+        android:id="@+id/bot_widget_flipper"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:autoStart="true"
+        android:flipInterval="900">
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_bot_open"
+            android:contentDescription="@string/bot_widget_content_desc" />
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_bot_wink"
+            android:contentDescription="@string/bot_widget_content_desc" />
+    </ViewFlipper>
+</FrameLayout>

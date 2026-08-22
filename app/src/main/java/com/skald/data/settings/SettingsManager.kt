@@ -135,10 +135,18 @@ class SettingsManager @Inject constructor(
         key = stringPreferencesKey("mascot_expression"), default = "CURIOUS"
     )
     val mascotMotion = setting<Boolean, Boolean>(
-        key = booleanPreferencesKey("mascot_motion"), default = true
-    )
+        key = booleanPreferencesKey("mascot_motion"), default = true    )
     val mascotMotionIntensity = setting<String, String>(
         key = stringPreferencesKey("mascot_motion_intensity"), default = "LIVELY"
+    )
+    val mascotEyeStyle = setting<String, String>(
+        key = stringPreferencesKey("mascot_eye_style"), default = "CLASSIC"
+    )
+    val mascotShape = setting<String, String>(
+        key = stringPreferencesKey("mascot_shape"), default = "BALL"
+    )
+    val mascotShakeBuzz = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("mascot_shake_buzz"), default = true
     )
 
     val mascotReactToStatus = setting<Boolean, Boolean>(

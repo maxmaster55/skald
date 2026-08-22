@@ -1,34 +1,81 @@
 package com.skald.presentation.mascot
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.maxmaster.materialmascot.engine.BotState
+import com.skald.domain.tts.narration.Speaker
+import kotlin.math.abs
 
-enum class MascotColorOption { THEME, MINT, SUNSET, LAVENDER }
-enum class MascotStyleOption { BOOK_WISP, SPARK, CIRCLE, SOFT_BLOB, HEXAGON, TRIANGLE }
-enum class MascotExpressionOption {
-    CURIOUS,
-    HAPPY,
-    SLEEPY,
-    SAD,
-    ALERT,
-    ERROR,
-    FOCUSED,
-    THINKING,
-    EXCITED,
-    SUCCESS,
-    CONFUSED
-}
+enum class MascotColorOption { AUTO, THEME, MINT, SUNSET, LAVENDER }
 
-/** User-facing animation intensity; reactive states add a bounded boost. */
-enum class MascotMotionOption(val scale: Float) {
-    CALM(0.65f),
-    LIVELY(1.0f),
-    WILD(1.5f)
-}
+/** bloub's resting palette: near-black ink body on paper, inverted for dark surfaces. */
+private val INK = Color(0xFF0A0A0C)
+private val CREME = Color(0xFFF1EFE9)
+
+/** Same curve family as the mascot's own morphs: fast settle, no overshoot. */
+internal val MascotPaletteEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 fun MascotColorOption.colorFor(scheme: ColorScheme): Color = when (this) {
+    MascotColorOption.AUTO -> if (scheme.surface.luminance() < 0.5f) CREME else INK
     MascotColorOption.THEME -> scheme.primary
     MascotColorOption.MINT -> Color(0xFF2F8F83)
     MascotColorOption.SUNSET -> Color(0xFFC66A3D)
     MascotColorOption.LAVENDER -> Color(0xFF8064B8)
 }
+
+/**
+ * Eye color that keeps the face readable against any chosen body color:
+ * white capsules on dark bodies, ink capsules on light ones.
+ */
+fun eyeColorFor(body: Color): Color = if (body.luminance() < 0.5f) Color.White else INK
+
+/**
+ * The narrator bot wears its speaker: a stable, distinct body color per voice.
+ * Narrator is the storyteller blue; every named character hashes into the
+ * bloub palette; unattributed dialogue gets gray.
+ */
+fun Speaker.mascotColor(): Color = when (this) {
+    Speaker.Narrator -> Color(0xFF3B93F0)
+    Speaker.UnknownSpeaker -> Color(0xFFA3A3A3)
+    is Speaker.Character -> {
+        val palette = arrayOf(
+            Color(0xFFE8483F), // rouge
+            Color(0xFFF08A24), // orange
+            Color(0xFFF0B429), // ambre
+            Color(0xFF3ECF8E), // vert
+            Color(0xFF2FBFA0), // turquoise
+            Color(0xFF8B5CF6), // violet
+            Color(0xFFE152B0), // rose
+            Color(0xFF2F8F83)  // menthe
+        )
+        palette[abs(name.hashCode()) % palette.size]
+    }
+}
+
+fun storedBotState(raw: String): BotState = when (raw.uppercase()) {
+    "CURIOUS" -> BotState.Listening
+    "FOCUSED", "THINKING" -> BotState.Thinking
+    "EXCITED", "SUCCESS", "HAPPY" -> BotState.Happy
+    "SAD" -> BotState.Sad
+    "LOVE" -> BotState.Love
+    "SILLY" -> BotState.Silly
+    "ERROR", "ALERT" -> BotState.Alert
+    else -> BotState.fromName(raw)
+}
+
+/**
+ * The mascot's energy dial, exposed as three named levels. Each maps straight
+ * onto the engine's `energy` multiplier (1.0 = the measured calm of the
+ * reference video; higher shortens every period and widens every amplitude).
+ */
+enum class MascotEnergyOption(val energy: Float) {
+    CALM(1f),
+    LIVELY(1.9f),
+    WILD(2.4f)
+}
+
+/** Resolve a stored intensity string, tolerating legacy or unknown values. */
+fun storedEnergy(raw: String): MascotEnergyOption =
+    MascotEnergyOption.entries.firstOrNull { it.name == raw.uppercase() } ?: MascotEnergyOption.LIVELY

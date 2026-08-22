@@ -1,0 +1,11 @@
+<!--
+  ~ Skald — audiobook-first eBook reader with on-device neural TTS.
+  ~ Copyright (C) 2026 Skald contributors
+  ~ SPDX-License-Identifier: GPL-3.0-only
+  -->
+
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/app_icon_ai_background" />
+    <foreground android:drawable="@drawable/app_icon_ai_foreground_open" />
+    <monochrome android:drawable="@drawable/app_icon_ai_mono" />
+</adaptive-icon>

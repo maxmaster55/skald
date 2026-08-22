@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.focus.FocusRequester
 import com.skald.core.BottomSheet
 import com.skald.core.Dialog
+import com.skald.domain.model.history.History
 import com.skald.domain.model.library.Category
 import com.skald.presentation.library.LibraryEvent
 import com.skald.presentation.library.model.LibraryLayout
@@ -25,6 +26,7 @@ import com.skald.presentation.settings.SettingsEvent
 @Composable
 fun LibraryContent(
     books: List<SelectableBook>,
+    resume: History?,
     selectedItemsCount: Int,
     hasSelectedItems: Boolean,
     titlePosition: LibraryTitlePosition,
@@ -99,6 +101,7 @@ fun LibraryContent(
     )
 
     LibraryScaffold(
+        resume = resume,
         books = books,
         selectedItemsCount = selectedItemsCount,
         hasSelectedItems = hasSelectedItems,

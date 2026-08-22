@@ -14,6 +14,7 @@ import com.skald.core.log.logE
 import com.skald.domain.analysis.EmbeddingEngine
 import com.skald.domain.analysis.Vectors
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import org.tensorflow.lite.Delegate
@@ -27,6 +28,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import kotlin.coroutines.coroutineContext
 
 /**
  * NPU-accelerated sentence embeddings via TensorFlow Lite + NNAPI delegate.
@@ -447,9 +449,9 @@ class NnApiEmbeddingEngine(
      * at nine trillion milliseconds instead of saying it had failed.
      */
     private fun timeProbe(engine: Interpreter): Result<Long> = runCatching {
-        repeat(2) { runInference(engine, PROBE_TEXT) }
+        repeat(2) { runOne(engine, PROBE_TEXT) }
         val startedAt = System.nanoTime()
-        repeat(PROBE_RUNS) { runInference(engine, PROBE_TEXT) }
+        repeat(PROBE_RUNS) { runOne(engine, PROBE_TEXT) }
         (System.nanoTime() - startedAt) / PROBE_RUNS
     }.onFailure { Log.w(TAG, "probe failed: ${it.message}") }
 
@@ -502,19 +504,39 @@ class NnApiEmbeddingEngine(
     }
 
     /** The shared inference body, so the probe measures exactly what embed() does. */
-    private fun runInference(engine: Interpreter, text: String): FloatArray {
+    private fun runOne(engine: Interpreter, text: String): FloatArray {
         // Both the batch size and the sequence length are asked of the model
         // rather than assumed. The sequence length was once hardcoded to 256
         // against an export built for 128, and TFLite rejected every call with
         // "Cannot copy ... 512 bytes from a Java Buffer with 1024 bytes" — the
         // engine then returned a zero vector each time, so search indexed
-        // nothing while looking like it worked. The same mistake repeated with
-        // the batch dimension: these exports are shaped [4, 256], and a buffer
-        // sized for one row is rejected exactly the same way.
+        // nothing while looking like it worked.
         val shape = engine.getInputTensor(0).shape()
-        val sequenceLength = shape.last()
-        val batch = shape.dropLast(1).fold(1) { acc, d -> acc * d }
-        val (inputIds, attentionMask, tokenTypeIds) = tokenizer.encode(text, sequenceLength)
+        return runBatch(
+            engine,
+            listOf(text),
+            shape.last(),
+            shape.dropLast(1).fold(1) { acc, d -> acc * d }
+        ).first()
+    }
+
+    /**
+     * Runs up to [batchDim] texts through one invocation of the graph and reads
+     * one embedding row back per text.
+     *
+     * These exports are shaped [4, seqLen] — the batch dimension is part of the
+     * graph, so a single-text call already pays to run four rows through it with
+     * three of them zero-padded. Filling the spare rows with real chunks makes
+     * indexing roughly four times faster for free; a [1, seq] export reduces to
+     * the old single-row path unchanged.
+     */
+    private fun runBatch(
+        engine: Interpreter,
+        texts: List<String>,
+        sequenceLength: Int,
+        batchDim: Int
+    ): List<FloatArray> {
+        val encoded = texts.map { tokenizer.encode(it, sequenceLength) }
 
         // Plain int buffers rather than TensorBuffer: the support library only
         // implements FLOAT32 and UINT8, so asking it for the INT32 tensors a
@@ -523,18 +545,18 @@ class NnApiEmbeddingEngine(
             val name = engine.getInputTensor(index).name().lowercase()
             intBuffer(
                 sequenceLength,
-                batch,
+                batchDim,
                 when {
                     // Exporters disagree on both the names and the order, so try
                     // the names first and fall back to the conventional order.
                     // Converters that emit "args_0/args_1/args_2" carry no names
                     // at all, which is why the positional fallback has to stay.
-                    "mask" in name -> attentionMask
-                    "type" in name || "segment" in name -> tokenTypeIds
-                    "ids" in name || "input" in name -> inputIds
-                    index == 1 -> attentionMask
-                    index == 2 -> tokenTypeIds
-                    else -> inputIds
+                    "mask" in name -> encoded.map { it.second }
+                    "type" in name || "segment" in name -> encoded.map { it.third }
+                    "ids" in name || "input" in name -> encoded.map { it.first }
+                    index == 1 -> encoded.map { it.second }
+                    index == 2 -> encoded.map { it.third }
+                    else -> encoded.map { it.first }
                 }
             )
         }
@@ -545,33 +567,62 @@ class NnApiEmbeddingEngine(
 
         output.rewind()
         val floats = output.asFloatBuffer()
-        // Only the first row is ours; the rest of the batch was padding.
-        // ponytail: a [4, 256] model could embed four chunks per call, which
-        // would cut indexing time by roughly four. Worth doing if embedding ever
-        // becomes the bottleneck again — it needs EmbeddingEngine to grow a
-        // batch entry point, so it is not a change to make on spec.
-        return FloatArray(dimension) { floats.get(it) }
+        val rowFloats = floats.remaining() / batchDim
+        return texts.indices.map { row ->
+            floats.position(row * rowFloats)
+            FloatArray(rowFloats) { floats.get() }
+        }
     }
 
     /**
-     * Fills row zero with [values] and zeroes the remaining [batch] - 1 rows, so
-     * the buffer is exactly the size the tensor demands.
+     * Fills successive rows with [rows] and zeroes any remaining ones, so the
+     * buffer is exactly the size the tensor demands.
      */
-    private fun intBuffer(length: Int, batch: Int, values: IntArray): ByteBuffer =
+    private fun intBuffer(length: Int, batch: Int, rows: List<IntArray>): ByteBuffer =
         ByteBuffer.allocateDirect(length * batch * Int.SIZE_BYTES)
             .order(ByteOrder.nativeOrder())
             .also { buffer ->
-                repeat(length) { index -> buffer.putInt(values.getOrElse(index) { 0 }) }
-                repeat(length * (batch - 1)) { buffer.putInt(0) }
+                rows.forEach { values ->
+                    repeat(length) { index -> buffer.putInt(values.getOrElse(index) { 0 }) }
+                }
+                repeat(length * (batch - rows.size)) { buffer.putInt(0) }
                 buffer.rewind()
             }
 
     override suspend fun embed(text: String): FloatArray = withContext(inference) {
         runCatching {
-            Vectors.normalise(runInference(ensureLoaded(), text))
+            Vectors.normalise(runOne(ensureLoaded(), text))
         }.getOrElse { e ->
             logE(TAG, "Embedding failed, returning zero vector: ${e.message}")
             FloatArray(dimension)
+        }
+    }
+
+    override suspend fun embedAll(texts: List<String>): List<FloatArray> = withContext(inference) {
+        if (texts.isEmpty()) return@withContext emptyList()
+        runCatching {
+            val engine = ensureLoaded()
+            val shape = engine.getInputTensor(0).shape()
+            val sequenceLength = shape.last()
+            val batchDim = shape.dropLast(1).fold(1) { acc, d -> acc * d }
+
+            val result = ArrayList<FloatArray>(texts.size)
+            texts.chunked(batchDim).forEach { group ->
+                // The native invoke blocks, so cancellation is checked between
+                // groups; within one it is bounded by the fixed graph width.
+                coroutineContext.ensureActive()
+                result += runCatching {
+                    runBatch(engine, group, sequenceLength, batchDim)
+                        .map { Vectors.normalise(it) }
+                }.getOrElse { e ->
+                    logE(TAG, "Batched embedding failed, returning zero vectors: ${e.message}")
+                    List(group.size) { FloatArray(dimension) }
+                }
+            }
+            result
+        }.getOrElse { e ->
+            logE(TAG, "Batched embedding failed, returning zero vectors: ${e.message}")
+            List(texts.size) { FloatArray(dimension) }
         }
     }
 
