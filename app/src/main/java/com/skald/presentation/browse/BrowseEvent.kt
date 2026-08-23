@@ -14,7 +14,8 @@ import com.skald.presentation.browse.model.SelectableNullableBook
 sealed class BrowseEvent {
     data class OnRefreshList(
         val loading: Boolean,
-        val hideSearch: Boolean
+        val hideSearch: Boolean,
+        val showRefreshIndicator: Boolean = false
     ) : BrowseEvent()
 
     data class OnSearchVisibility(

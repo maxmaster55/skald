@@ -32,9 +32,14 @@ fun CompanionBot(
     state: BotState? = null,
     color: Color? = null,
     eyeColor: Color? = null,
-    contentDescription: String? = null
+    contentDescription: String? = null,
+    onClick: (() -> Unit)? = null
 ) {
     val settings = LocalSettings.current
+    // The kill switch wins everywhere: LiveBot/MaterialBot force enabled=true
+    // internally, so without this early-out the preview, refresh indicator and
+    // splash bots stayed on screen with the mascot disabled.
+    if (!settings.mascotEnabled.value) return
     val configured = currentMascotConfig(size)
 
     // Status reactions opted out: pin the configured state so the bus cannot
@@ -52,6 +57,7 @@ fun CompanionBot(
         ),
         modifier = modifier,
         state = effectiveState,
-        contentDescription = contentDescription
+        contentDescription = contentDescription,
+        onClick = onClick
     )
 }

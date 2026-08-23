@@ -8,6 +8,7 @@
 
 package com.skald.data.settings
 
+import android.app.Application
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -22,13 +23,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.skald.core.data.CoreData
+import com.skald.core.data.BotIconManager
 import com.skald.core.language.Language
 import com.skald.core.language.LanguageUtils
+import com.skald.core.log.logE
 import com.skald.core.log.logI
 import com.skald.data.local.data_store.DataStore
 import com.skald.data.settings.model.Setting
 import com.skald.presentation.browse.model.BrowseLayout
 import com.skald.presentation.browse.model.BrowseSortOrder
+import com.skald.presentation.widget.BotWidgetProvider
+import com.skald.presentation.widget.WidgetMascot
 import com.skald.presentation.library.model.LibraryLayout
 import com.skald.presentation.library.model.LibrarySortOrder
 import com.skald.presentation.library.model.LibraryTitlePosition
@@ -56,7 +61,8 @@ private const val TAG = "SettingsManager"
 @Suppress("UNCHECKED_CAST")
 @Singleton
 class SettingsManager @Inject constructor(
-    private val dataStore: DataStore
+    private val dataStore: DataStore,
+    private val application: Application
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -121,6 +127,11 @@ class SettingsManager @Inject constructor(
         key = booleanPreferencesKey("notify_analysis_complete"), default = true
     )
 
+    // Active online catalog source id ("" = let the app pick its default).
+    val onlineSource = setting<String, String>(
+        key = stringPreferencesKey("online_source"), default = ""
+    )
+
     /* ------ Reader ----------------------------- */
     val mascotEnabled = setting<Boolean, Boolean>(
         key = booleanPreferencesKey("mascot_enabled"), default = true
@@ -141,6 +152,18 @@ class SettingsManager @Inject constructor(
     )
     val mascotEyeStyle = setting<String, String>(
         key = stringPreferencesKey("mascot_eye_style"), default = "CLASSIC"
+    )
+    /**
+     * Catalogs pinned for multi-source search, as a comma-separated id list.
+     * Empty means search only the selected catalog.
+     */
+    val pinnedSources = setting<String, String>(
+        key = stringPreferencesKey("pinned_sources"), default = ""
+    )
+
+    /** Flat (the measured 2D look) or chrome (lit body, glowing eyes). */
+    val mascotFinish = setting<String, String>(
+        key = stringPreferencesKey("mascot_finish"), default = "CHROME"
     )
     val mascotShape = setting<String, String>(
         key = stringPreferencesKey("mascot_shape"), default = "BALL"
@@ -422,12 +445,38 @@ class SettingsManager @Inject constructor(
             default = default,
             setSetting = {
                 scope.launch {
-                    logI(TAG, "Updating setting: [${key.name}].")
-                    dataStore.putData(key, it)
+                    // Never let a persistence or side-effect failure kill the
+                    // process (the scope has no exception handler): a failed
+                    // PackageManager call or disk hiccup must not crash the app.
+                    runCatching {
+                        logI(TAG, "Updating setting: [${key.name}].")
+                        dataStore.putData(key, it)
+                        // Refresh only after persistence. Reading before putData
+                        // completes races and used to redraw the previous look.
+                        if (key.name in WidgetMascot.settingNames) {
+                            BotWidgetProvider.refresh(application)
+                            BotIconManager.customizationChanged(application, dataStore, key.name)
+                        }
+                    }.onFailure { error ->
+                        logE(TAG, "Failed to persist setting [${key.name}]: $error")
+                    }
                 }
             },
             serialize = serialize,
-            deserialize = deserialize
+            deserialize = deserialize,
+            // First-launch default seeding persists silently: fanning the
+            // widget/icon refresh out for ~8 mascot defaults on every fresh
+            // install flipped launcher icons and spammed PACKAGE_CHANGED
+            // broadcasts before the user touched anything.
+            initSetting = { seed ->
+                scope.launch {
+                    runCatching {
+                        dataStore.putData(key, seed)
+                    }.onFailure { error ->
+                        logE(TAG, "Failed to seed default for [${key.name}]: $error")
+                    }
+                }
+            }
         ).also { setting ->
             scope.launch {
                 setting.init(dataStore.getNullableData<P>(key))

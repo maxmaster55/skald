@@ -11,9 +11,10 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverters
 import com.skald.data.converter.CategoryConverter
+import com.skald.data.converter.StringListConverter
 
 @Entity
-@TypeConverters(CategoryConverter::class)
+@TypeConverters(CategoryConverter::class, StringListConverter::class)
 data class BookEntity(
     @PrimaryKey(true) val id: Int = 0,
     val title: String,
@@ -24,5 +25,8 @@ data class BookEntity(
     val scrollOffset: Int,
     val progress: Float,
     val image: String? = null,
-    @ColumnInfo(defaultValue = "[]") val categories: List<Int>
+    @ColumnInfo(defaultValue = "[]") val categories: List<Int>,
+    // Genre labels detected by the analysis pipeline (e.g. "Science Fiction"),
+    // stored as a JSON string array. Feeds online-catalog recommendations.
+    @ColumnInfo(defaultValue = "[]") val genres: List<String> = emptyList()
 )

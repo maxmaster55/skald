@@ -60,9 +60,10 @@ import java.io.File
         // Ask-AI chat history, per book.
         ChatMessageEntity::class
     ],
-    version = 19,
+    version = 20,
     autoMigrations = [
         AutoMigration(18, 19),
+        AutoMigration(19, 20),
         AutoMigration(1, 2),
         AutoMigration(2, 3),
         AutoMigration(3, 4, spec = DatabaseHelper.AUTO_MIGRATION_3_4::class),

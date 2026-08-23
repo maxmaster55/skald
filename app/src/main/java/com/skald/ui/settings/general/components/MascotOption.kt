@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.maxmaster.materialmascot.config.MascotConfig
+import com.maxmaster.materialmascot.config.MascotFinish
 import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.engine.EyeStyle
 import com.skald.ui.main.CompanionBot
@@ -26,6 +27,7 @@ import com.skald.presentation.mascot.colorFor
 import com.skald.presentation.mascot.eyeColorFor
 import com.skald.presentation.mascot.storedBotState
 import com.skald.presentation.mascot.storedEnergy
+import com.skald.presentation.mascot.storedFinish
 import com.skald.ui.common.components.settings.ChipsWithTitle
 import com.skald.ui.common.components.settings.SwitchWithTitle
 import com.skald.ui.common.helpers.LocalSettings
@@ -40,6 +42,10 @@ fun currentMascotConfig(size: Dp = 64.dp): MascotConfig {
     // Theme reaction: when the palette changes (dark/light flip, dynamic
     // color, user picking another option) the bot glides into its new coat
     // with an ease-out instead of snapping.
+    val finish = storedFinish(settings.mascotFinish.value)
+    // The chrome finish shades whatever body color the theme picks; it does
+    // not override it. The eye bloom already switches itself off when the
+    // eyes are not brighter than the body, so a light bot stays correct.
     val targetBody = option.colorFor(MaterialTheme.colorScheme)
     val targetEye = eyeColorFor(targetBody)
     val body by animateColorAsState(
@@ -62,6 +68,7 @@ fun currentMascotConfig(size: Dp = 64.dp): MascotConfig {
         eyeStyle = runCatching {
             EyeStyle.valueOf(settings.mascotEyeStyle.value)
         }.getOrDefault(EyeStyle.CLASSIC),
+        finish = finish,
         state = shapeState(settings) ?: storedBotState(settings.mascotExpression.value)
     )
 }
@@ -76,11 +83,12 @@ fun MascotOption() {
         ) {
             // The preview rides the shared CompanionBot, so it wobbles and
             // pulls a Silly face when the phone is shaken like every other
-            // instance. The picked expression is pinned as an explicit state
-            // so background work can't hijack the preview.
+            // instance. The state comes from currentMascotConfig so the shape
+            // picker (EGG/BURST/COMET...) shows up here too, while still being
+            // pinned as an explicit override the status bus can't hijack.
             CompanionBot(
                 size = 104.dp,
-                state = storedBotState(settings.mascotExpression.value)
+                state = currentMascotConfig(104.dp).state
             )
         }
         SettingsSubcategoryNote(
@@ -115,6 +123,23 @@ fun MascotOption() {
                 )
             },
             onClick = { settings.mascotExpression.update(it.name) }
+        )
+        ChipsWithTitle(
+            title = stringResource(R.string.mascot_finish_option),
+            chips = MascotFinish.entries.map {
+                ListItem(
+                    item = it,
+                    title = stringResource(
+                        when (it) {
+                            MascotFinish.FLAT -> R.string.mascot_finish_flat
+                            MascotFinish.CHROME -> R.string.mascot_finish_chrome
+                            MascotFinish.OUTLINE -> R.string.mascot_finish_outline
+                        }
+                    ),
+                    selected = it == storedFinish(settings.mascotFinish.value)
+                )
+            },
+            onClick = { settings.mascotFinish.update(it.name) }
         )
         ChipsWithTitle(
             title = stringResource(R.string.mascot_eye_style_option),

@@ -28,6 +28,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.skald.domain.tts.TtsEngine
+import com.skald.domain.tts.TtsEngineId
+import com.skald.data.tts.SystemTtsProducesNoAudio
 
 /** A single character discovered in the current book, for the cast screen. */
 data class CastMember(
@@ -121,8 +124,8 @@ class NarrationSession @Inject constructor(
             if (entry is ReaderText.Chapter) ChapterMark(index, entry.title) else null
         }
 
-        val engineId = preferences.engineId.first()
-        val engine = engines.loaded(engineId).getOrThrow()
+        val requestedEngine = preferences.engineId.first()
+        val (engineId, engine) = loadEngineWithFallback(requestedEngine)
         voices = engine.voices()
 
         val narratorVoiceId = preferences.voiceId.first()
@@ -245,6 +248,26 @@ class NarrationSession @Inject constructor(
         seekToReaderIndex(mark.readerIndex)
     }
 
+    /**
+     * Jumps to the sentence a reader tap landed on.
+     *
+     * [Utterance] already records the block it came from and its character
+     * range inside that block, so the tap position maps straight onto a
+     * sentence. Falls back to the start of the block when the offset lands in
+     * a gap between sentences (whitespace, a stripped quote mark).
+     */
+    fun seekToText(readerIndex: Int, charOffset: Int) {
+        val exact = utterances.indexOfFirst {
+            it.blockIndex == readerIndex && charOffset in it.startInBlock until it.endInBlock
+        }
+        val target = if (exact >= 0) {
+            exact
+        } else {
+            utterances.indexOfFirst { it.blockIndex == readerIndex }
+        }
+        if (target >= 0) player?.seekTo(target)
+    }
+
     private fun seekToReaderIndex(readerIndex: Int) {
         val target = utterances.indexOfFirst { it.blockIndex >= readerIndex }
         if (target >= 0) player?.seekTo(target)
@@ -284,8 +307,42 @@ class NarrationSession @Inject constructor(
         )
     }
 
+    /**
+     * Loads the chosen engine, falling back to an installed neural voice when
+     * the device's own engine turns out to synthesise silence.
+     *
+     * Some OEM engines report success for every utterance while producing no
+     * audio, so "it loaded" is not the same as "it works". Falling back beats
+     * narrating a whole book inaudibly, and the new choice is persisted so the
+     * next session does not repeat the discovery.
+     */
+    private suspend fun loadEngineWithFallback(
+        requested: TtsEngineId
+    ): Pair<TtsEngineId, TtsEngine> {
+        val loaded = engines.loaded(requested)
+        loaded.getOrNull()?.let { return requested to it }
+
+        val failure = loaded.exceptionOrNull()
+        if (failure !is SystemTtsProducesNoAudio) throw failure ?: IllegalStateException("TTS load failed")
+
+        val alternative = TtsEngineId.entries.firstOrNull {
+            it != requested && engines.isInstalled(it)
+        } ?: throw failure
+
+        android.util.Log.w(
+            "SkaldNar",
+            "Device voice (${failure.engineName}) is silent; falling back to $alternative"
+        )
+        val engine = engines.loaded(alternative).getOrElse { throw failure }
+        preferences.setEngine(alternative)
+        return alternative to engine
+    }
+
     fun setSpeed(speed: Float) {
         currentSpeed = speed
+        // Persisted, or the next session reads the old value straight back out
+        // of preferences and the change looks like it never happened.
+        sessionScope.launch { preferences.setSpeed(speed) }
         // Speed is a synthesis parameter, so it takes effect by re-rendering the
         // current sentence rather than resampling what is already buffered.
         player?.restartCurrent()
@@ -293,6 +350,7 @@ class NarrationSession @Inject constructor(
 
     fun setPitch(pitch: Float) {
         currentPitch = pitch
+        sessionScope.launch { preferences.setPitch(pitch) }
         // Same reasoning as setSpeed: pitch is baked in at synthesis, not
         // resampled after the fact.
         player?.restartCurrent()

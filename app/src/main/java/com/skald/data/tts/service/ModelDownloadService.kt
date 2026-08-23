@@ -92,23 +92,32 @@ class ModelDownloadService : Service() {
         return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // The Wi-Fi-only preference guards every download this service starts,
-        // checked once here rather than in each branch below. Cancel is exempt:
-        // stopping an in-flight download should never itself be blocked by a
-        // network check.
-        if (intent?.action != ACTION_CANCEL &&
-            runCatching { kotlinx.coroutines.runBlocking { preferences.wifiOnlyDownloads.first() } }
-                .getOrDefault(false) &&
-            !isOnUnmeteredNetwork()
-        ) {
+    /**
+     * The Wi-Fi-only preference guards every download this service starts.
+     * Checked inside the download coroutine rather than onStartCommand: the
+     * DataStore read is disk I/O and used to runBlocking the main thread on
+     * every start delivery. Returns true when the download must be refused,
+     * so callers can bail before doing any work.
+     */
+    private suspend fun refusedOnMeteredNetwork(): Boolean {
+        val wifiOnly = runCatching { preferences.wifiOnlyDownloads.first() }.getOrDefault(false)
+        val refused = wifiOnly && !isOnUnmeteredNetwork()
+        if (refused) {
             android.util.Log.i("SkaldDownload", "Refusing download: Wi-Fi-only is on and no unmetered network is active.")
-            return START_NOT_STICKY
         }
+        return refused
+    }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL -> {
                 job?.cancel()
+                // The dying collector never reaches its terminal update, so any
+                // progress snapshot would sit frozen at "Downloading" forever;
+                // dropping them here unfreezes the observing screens instantly.
+                _state.value = null
+                _deepScanState.value = null
+                _searchModelState.value = null
                 mascotToken?.let { mascotStatus.cancel(it); mascotToken = null }
                 finish()
                 return START_NOT_STICKY
@@ -141,6 +150,11 @@ class ModelDownloadService : Service() {
             startForegroundWith(deepScanNotification(displayName, indeterminate = true, percent = 0))
             mascotToken = mascotStatus.begin(MascotOperation.MODEL_DOWNLOAD)
             job = scope.launch {
+                if (refusedOnMeteredNetwork()) {
+                    mascotToken?.let { mascotStatus.cancel(it); mascotToken = null }
+                    finish()
+                    return@launch
+                }
                 // Any exception that escapes a download coroutine crashes the whole
                 // process, so every install is collected inside a guard that turns
                 // an unexpected failure into the same visible Failed state.
@@ -190,6 +204,11 @@ class ModelDownloadService : Service() {
             )
             mascotToken = mascotStatus.begin(MascotOperation.MODEL_DOWNLOAD)
             job = scope.launch {
+                if (refusedOnMeteredNetwork()) {
+                    mascotToken?.let { mascotStatus.cancel(it); mascotToken = null }
+                    finish()
+                    return@launch
+                }
                 try {
 installer.installFile(
                     // The selected embedder, not a hardcoded one — the picker
@@ -249,6 +268,11 @@ installer.installFile(
 
         mascotToken = mascotStatus.begin(MascotOperation.MODEL_DOWNLOAD)
         job = scope.launch {
+            if (refusedOnMeteredNetwork()) {
+                mascotToken?.let { mascotStatus.cancel(it); mascotToken = null }
+                finish()
+                return@launch
+            }
             installer.install(model).collect { install ->
                 _state.value = TtsDownloadState(engineId, install)
                 when (install) {

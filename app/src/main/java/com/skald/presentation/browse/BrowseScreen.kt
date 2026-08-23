@@ -28,6 +28,8 @@ import com.skald.presentation.navigator.Screen
 import com.skald.ui.browse.BrowseContent
 import com.skald.ui.browse.BrowseEffects
 import com.skald.ui.common.helpers.LocalSettings
+import com.skald.presentation.mascot.SetMascotAction
+import com.skald.R
 
 @Parcelize
 object BrowseScreen : Screen, Parcelable {
@@ -74,11 +76,24 @@ object BrowseScreen : Screen, Parcelable {
                 screenModel.onEvent(
                     BrowseEvent.OnRefreshList(
                         loading = false,
-                        hideSearch = true
+                        hideSearch = true,
+                        showRefreshIndicator = true
                     )
                 )
             }
         )
+
+        // Tapping the companion rescans the folders — the one thing this
+        // screen is always for.
+        SetMascotAction(R.string.mascot_action_rescan) {
+            screenModel.onEvent(
+                BrowseEvent.OnRefreshList(
+                    loading = false,
+                    hideSearch = true,
+                    showRefreshIndicator = true
+                )
+            )
+        }
 
         LaunchedEffect(
             settings.browseIncludedFilterItems.value,
@@ -87,7 +102,7 @@ object BrowseScreen : Screen, Parcelable {
         ) {
             screenModel.onEvent(
                 BrowseEvent.OnRefreshList(
-                    loading = false,
+                    loading = state.value.isLoading,
                     hideSearch = false
                 )
             )

@@ -8,6 +8,10 @@
 
     <style name="BookStory" parent="Theme.AppCompat.NoActionBar">
         <item name="android:forceDarkAllowed" tools:ignore="NewApi">false</item>
+        <!-- Must equal windowSplashScreenBackground below. Without it the
+             window falls back to AppCompat's default grey, so launching went
+             splash colour -> grey flash -> the real Compose surface. -->
+        <item name="android:windowBackground">@color/window_background</item>
         <item name="android:windowContentTransitions">false</item>
 
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -19,8 +23,12 @@
         <item name="android:forceDarkAllowed" tools:ignore="NewApi">false</item>
         <item name="postSplashScreenTheme">@style/BookStory</item>
 
-        <!-- Ink field so the winking bot's white eyes carry the splash -->
-        <item name="windowSplashScreenBackground">#0A0A0C</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
+        <!-- No static icon here. Android 12+ always draws a system splash, so
+             it cannot be removed outright — but stripped to a bare ink field
+             matching the app background it becomes an invisible hand-off, and
+             the animated BotSplashOverlay is the only splash the user sees.
+             Showing a still bot first and an animated one second read as two
+             splash screens in a row. -->
+        <item name="windowSplashScreenBackground">@color/window_background</item>
     </style>
 </resources>

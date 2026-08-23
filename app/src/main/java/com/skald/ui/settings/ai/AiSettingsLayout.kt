@@ -49,6 +49,7 @@ import com.skald.data.tts.service.ModelDownloadService
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.components.settings.SegmentedButtonWithTitle
+import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.common.model.ListItem
 import com.skald.ui.settings.components.SettingsSectionHeader
 

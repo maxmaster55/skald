@@ -28,6 +28,8 @@ import com.skald.presentation.settings.SettingsModel
 import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.library.LibraryContent
 import com.skald.ui.library.LibraryEffects
+import com.skald.presentation.mascot.SetMascotAction
+import com.skald.R
 
 @Parcelize
 object LibraryScreen : Screen, Parcelable {
@@ -104,6 +106,14 @@ object LibraryScreen : Screen, Parcelable {
             effects = screenModel.effects,
             focusRequester = focusRequester
         )
+
+        // The bot picks your book back up. Only offered when there is one to
+        // resume, so the button never sits there doing nothing.
+        state.value.resume?.let { resume ->
+            SetMascotAction(R.string.mascot_action_continue) {
+                screenModel.onEvent(LibraryEvent.OnNavigateToReader(resume.book.id))
+            }
+        }
 
         LibraryContent(
             books = state.value.books,

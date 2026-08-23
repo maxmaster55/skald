@@ -7,6 +7,7 @@
 package com.skald.ui.library
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,8 +41,8 @@ fun ResumeCompanionCard(
     modifier: Modifier = Modifier
 ) {
     DisposableEffect(Unit) {
-        BotStage.enter()
-        onDispose { BotStage.exit() }
+        val stageClaim = BotStage.enter()
+        onDispose { BotStage.exit(stageClaim) }
     }
 
     val book = history.book
@@ -55,37 +56,49 @@ fun ResumeCompanionCard(
         tonalElevation = 2.dp,
         shadowElevation = 2.dp
     ) {
-        Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CompanionBot(
-                size = 48.dp,
-                state = BotState.Sleepy
-            )
-            Spacer(Modifier.width(10.dp))
-            Column {
-                StyledText(
-                    text = stringResource(R.string.resume_companion_title),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
+        // Lives inside the library's scrolling container now (leading grid
+        // item), so swipes already propagate through the list's own scroll
+        // connection — a nested verticalScroll here would crash under the
+        // infinite max-height constraints lazy containers measure with.
+        Box {
+            Row(
+                // Generous vertical padding: the live bot's head bobs past its
+                // layout box, and tighter insets clipped it flat against the
+                // card edge — it read as "trapped".
+                Modifier.padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Scanning lines, because this card is "carry on with your
+                // book" — the bot was dozing through the one prompt on screen
+                // that is about reading.
+                CompanionBot(
+                    size = 34.dp,
+                    state = BotState.Reading
                 )
-                Spacer(Modifier.height(2.dp))
-                StyledText(
-                    text = book.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    ),
-                    maxLines = 1
-                )
-                if (book.progress > 0f) {
+                Spacer(Modifier.width(12.dp))
+                Column {
                     StyledText(
-                        text = "${(book.progress * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                        text = stringResource(R.string.resume_companion_title),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     )
+                    Spacer(Modifier.height(2.dp))
+                    StyledText(
+                        text = book.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        maxLines = 1
+                    )
+                    if (book.progress > 0f) {
+                        StyledText(
+                            text = "${(book.progress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                            )
+                        )
+                    }
                 }
             }
         }

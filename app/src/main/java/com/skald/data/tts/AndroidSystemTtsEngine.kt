@@ -84,6 +84,17 @@ class AndroidSystemTtsEngine @Inject constructor(
     @Volatile
     private var voiceOverrideActive: Boolean = false
 
+    /**
+     * Sentences in a row that produced no audio. OEM engines (HiAI in
+     * particular) can report success for every utterance while writing empty
+     * or unparsable files, which surfaced as a whole book "read" in silence.
+     */
+    private val silentRun = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Engine package, so the error names the thing the user has to change. */
+    private val engineLabel: String
+        get() = runCatching { tts?.defaultEngine }.getOrNull() ?: "system TTS"
+
     private val cacheDir: File
         get() = File(application.cacheDir, "tts-system").apply { mkdirs() }
 
@@ -157,6 +168,9 @@ class AndroidSystemTtsEngine @Inject constructor(
             }
 
             probedSampleRate = probeSampleRate(engine)
+                ?: throw SystemTtsProducesNoAudio(
+                    runCatching { engine.defaultEngine }.getOrNull() ?: "system TTS"
+                )
         }
     }.onFailure {
         // A failed load must not leave the connection open: TtsEngine.release()
@@ -187,9 +201,19 @@ class AndroidSystemTtsEngine @Inject constructor(
                         }
                     }
                 }
-            } else if (voiceOverrideActive) {
+            } else {
+                // Narrator line: never trust stickiness. Voice previews,
+                // alternate-API retries or a mid-override teardown can leave
+                // any voice applied; re-pin the captured default whenever it
+                // differs so narration stays ONE voice even with character
+                // voices disabled (the diff-check keeps HiAI hangs away).
                 voiceOverrideActive = false
-                runCatching { defaultVoice?.let { engine.voice = it } }
+                runCatching {
+                    val want = defaultVoice ?: return@runCatching
+                    if (runCatching { engine.voice }.getOrNull() != want) {
+                        engine.voice = want
+                    }
+                }
             }
             // Android's rate is a multiplier where 1.0 is normal, matching ours.
             engine.setSpeechRate(request.speed)
@@ -202,8 +226,82 @@ class AndroidSystemTtsEngine @Inject constructor(
                 // A system engine that never reports completion must not hang
                 // the whole book; bound each sentence generously.
                 withTimeout(SYNTH_TIMEOUT_MS) { renderToFile(engine, request.text, wav) }
-                val (samples, _) = readWavMono16(wav)
+                var (samples, fileRate) = try {
+                    readWavMono16(wav)
+                } catch (badHeader: Exception) {
+                    // Some OEM engines (HiAI among them) write the payload but
+                    // botch or omit the RIFF header. Retry once through the
+                    // OTHER synthesis API before salvaging raw PCM — engines
+                    // that mangle one path often produce a clean WAV via the
+                    // other. If both fail, salvage treats the file as bare
+                    // mono 16-bit PCM at the probed rate rather than dropping
+                    // the sentence.
+                    Log.e(TAG, "WAV parse failed (${badHeader.message}); retrying other synthesis API", badHeader)
+                    wav.delete()
+                    withTimeout(SYNTH_TIMEOUT_MS) {
+                        renderToFile(engine, request.text, wav, forceFileApi = true)
+                    }
+                    try {
+                        readWavMono16(wav)
+                    } catch (stillBad: Exception) {
+                        Log.e(TAG, "Retry also failed (${stillBad.message}); salvaging raw PCM")
+                        val bytes = wav.readBytes()
+                        logFileHead(wav)
+                        // An unsalvageable sentence yields NO audio rather than
+                        // an exception. The player deliberately never advances
+                        // past a *failed* sentence, so throwing here would end
+                        // the whole audiobook on one bad line — the opposite of
+                        // skipping it, which is what this salvage path is for.
+                        if (bytes.size < 2 || bytes.size % 2 != 0) {
+                            Log.e(TAG, "Unusable TTS output: ${bytes.size} bytes; skipping sentence")
+                            FloatArray(0) to probedSampleRate
+                        } else {
+                            val out = FloatArray(bytes.size / 2)
+                            var i = 0
+                            var p = 0
+                            while (i < out.size) {
+                                out[i] = ((bytes[p].toInt() and 0xFF) or
+                                    ((bytes[p + 1].toInt()) shl 8)).toShort() / 32768f
+                                i++
+                                p += 2
+                            }
+                            // All-zero payloads are HiAI's way of failing a
+                            // sentence while still writing bytes. Dead air is
+                            // not worth playing, so skip it.
+                            if (out.all { it == 0f }) {
+                                Log.e(TAG, "System TTS wrote silence; skipping sentence")
+                                FloatArray(0) to probedSampleRate
+                            } else {
+                                out to probedSampleRate
+                            }
+                        }
+                    }
+                }
+                // The playback track is built once at [probedSampleRate]; when a
+                // sentence's real rate differs (probe failed on this OEM engine,
+                // or per-utterance rates vary), resample here so pitch, speed and
+                // every position calculation stay honest.
+                if (fileRate != probedSampleRate && samples.isNotEmpty()) {
+                    Log.d(TAG, "resampling $fileRate -> $probedSampleRate")
+                    samples = resampleLinear(samples, fileRate, probedSampleRate)
+                }
                 Log.d(TAG, "synthesize ready bytes=${wav.length()} samples=${samples.size}")
+                if (samples.isEmpty()) {
+                    // One dud sentence is skipped in silence. A run of them
+                    // means this device's engine is not producing audio at
+                    // all, and silently reading nothing is worse than saying
+                    // so — otherwise the listener watches a progress bar
+                    // advance through a book they cannot hear.
+                    if (silentRun.incrementAndGet() >= MAX_SILENT_RUN) {
+                        throw IllegalStateException(
+                            "The system voice ($engineLabel) produced no audio for " +
+                                "$MAX_SILENT_RUN sentences in a row. Pick another " +
+                                "narration voice in AI & Voice settings."
+                        )
+                    }
+                } else {
+                    silentRun.set(0)
+                }
                 onAudio(samples)
                 Unit
             } finally {
@@ -275,15 +373,26 @@ class AndroidSystemTtsEngine @Inject constructor(
      * path fails mid-write with ClosedChannelException; owning the descriptor
      * sidesteps that entirely.
      */
-    private suspend fun renderToFile(engine: TextToSpeech, text: String, file: File) =
-        suspendCancellableCoroutine { cont ->
+    private suspend fun renderToFile(
+        engine: TextToSpeech,
+        text: String,
+        file: File,
+        forceFileApi: Boolean = false
+    ) = suspendCancellableCoroutine { cont ->
             val id = UUID.randomUUID().toString()
             Log.d(TAG, "synthesizeToFile start id=$id chars=${text.length}")
             var pfd: ParcelFileDescriptor? = null
 
+            // Completion must be delivered exactly once. The engine's
+            // callbacks arrive on its own thread while the File-API settle
+            // poll below runs on ours; both raced isActive and could resume
+            // the continuation twice ("Already resumed, but proposed with
+            // update kotlin.Unit"), killing the whole narration session.
+            val delivered = java.util.concurrent.atomic.AtomicBoolean(false)
+
             fun finish(block: () -> Unit) {
                 runCatching { pfd?.close() }
-                block()
+                if (delivered.compareAndSet(false, true)) block()
             }
 
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -294,13 +403,16 @@ class AndroidSystemTtsEngine @Inject constructor(
                     Log.d(TAG, "onDone expected=$id actual=$utteranceId bytes=${file.length()}")
                     if ((utteranceId == id || utteranceId == null) && cont.isActive) {
                         finish {
-                            if (waitForFileToSettle(file)) {
-                                cont.resume(Unit)
-                            } else {
-                                cont.resumeWithException(
-                                    IllegalStateException("System TTS completed without a WAV")
-                                )
+                            // An empty file is NOT a fatal error: resume
+                            // normally and let the salvage path downstream
+                            // turn it into a skipped sentence. Throwing here
+                            // ended the whole book — the "reading aloud
+                            // stopped unexpectedly" the user sees — on one
+                            // bad utterance from a flaky OEM engine.
+                            if (!waitForFileToSettle(file)) {
+                                Log.e(TAG, "onDone with no WAV; skipping sentence")
                             }
+                            cont.resume(Unit)
                         }
                     }
                 }
@@ -359,20 +471,25 @@ class AndroidSystemTtsEngine @Inject constructor(
                 file,
                 id,
                 onDescriptor = { pfd = it },
-                onFileApi = { usesFileApi = true }
+                onFileApi = { usesFileApi = true },
+                forceFileApi = forceFileApi
             )
             Log.d(TAG, "synthesizeToFile result=$result id=$id")
             if (result != TextToSpeech.SUCCESS && cont.isActive) {
                 finish { cont.resumeWithException(IllegalStateException("synthesizeToFile refused")) }
-            } else if (usesFileApi && cont.isActive) {
+            } else if (usesFileApi) {
                 // Huawei's File overload writes the WAV correctly but omits
                 // onDone entirely. The file itself is the completion signal.
-                if (waitForFileToSettle(file)) {
+                // MUST go through finish(): a late engine callback can arrive
+                // while we poll, and only the delivered-CAS keeps completion
+                // exactly-once (a raw resume here raced it and crashed).
+                finish {
+                    // Same reasoning as the onDone path: no WAV means skip
+                    // this sentence, not end the session.
+                    if (!waitForFileToSettle(file)) {
+                        Log.e(TAG, "file-API completion with no WAV; skipping sentence")
+                    }
                     cont.resume(Unit)
-                } else {
-                    cont.resumeWithException(
-                        IllegalStateException("System TTS completed without a WAV")
-                    )
                 }
             }
         }
@@ -384,7 +501,8 @@ class AndroidSystemTtsEngine @Inject constructor(
         file: File,
         id: String,
         onDescriptor: (ParcelFileDescriptor) -> Unit,
-        onFileApi: () -> Unit
+        onFileApi: () -> Unit,
+        forceFileApi: Boolean = false
     ): Int {
         val pfdSignature = arrayOf(
             CharSequence::class.java,
@@ -392,7 +510,7 @@ class AndroidSystemTtsEngine @Inject constructor(
             ParcelFileDescriptor::class.java,
             String::class.java
         )
-        val pfdMethod = TextToSpeech::class.java.methods.firstOrNull {
+        val pfdMethod = if (forceFileApi) null else TextToSpeech::class.java.methods.firstOrNull {
             it.name == "synthesizeToFile" && it.parameterTypes.contentEquals(pfdSignature)
         }
         if (pfdMethod != null) {
@@ -451,15 +569,64 @@ class AndroidSystemTtsEngine @Inject constructor(
         return file.length() > WAV_HEADER_BYTES
     }
 
-    private suspend fun probeSampleRate(engine: TextToSpeech): Int = runCatching {
+    /** Hex of the first bytes of an unparsable output, for diagnosing OEM formats. */
+    private fun logFileHead(file: File) {
+        runCatching {
+            val head = file.inputStream().use { input ->
+                val buf = ByteArray(24)
+                val n = input.read(buf)
+                buf.copyOf(n.coerceAtLeast(0))
+            }
+            Log.e(TAG, "TTS output head (${file.length()}B): " +
+                head.joinToString(" ") { "%02X".format(it) })
+        }
+    }
+
+    /**
+     * Linear-interpolation resampler for the OEM engines whose output rate
+     * differs from the rate the playback track was created with. Speech
+     * tolerates linear resampling fine; the alternative — playing 16 kHz
+     * content through a 24 kHz track — is slowed-down chipmunk-free mush.
+     */
+    private fun resampleLinear(input: FloatArray, from: Int, to: Int): FloatArray {
+        if (from <= 0 || to <= 0 || from == to || input.isEmpty()) return input
+        val ratio = from.toDouble() / to.toDouble()
+        val outLength = (input.size / ratio).toInt().coerceAtLeast(1)
+        val out = FloatArray(outLength)
+        var position = 0.0
+        for (i in out.indices) {
+            val index = position.toInt()
+            val frac = position - index
+            val a = input[index.coerceAtMost(input.lastIndex)]
+            val b = input[(index + 1).coerceAtMost(input.lastIndex)]
+            out[i] = (a + (b - a) * frac).toFloat()
+            position += ratio
+        }
+        return out
+    }
+
+    /**
+     * Probes the engine's output rate with one real synthesis — and doubles as
+     * the health check that catches an engine which reports success while
+     * producing nothing. Returns null when this engine cannot be used at all,
+     * so the caller can fall back before the listener hears a silent book.
+     */
+    private suspend fun probeSampleRate(engine: TextToSpeech): Int? = runCatching {
         val probe = File(cacheDir, "probe.wav")
         try {
-            renderToFile(engine, "a", probe)
-            readWavMono16(probe).second
+            renderToFile(engine, PROBE_TEXT, probe)
+            val (samples, rate) = readWavMono16(probe)
+            if (samples.none { it != 0f }) null else rate
         } finally {
             probe.delete()
         }
-    }.getOrDefault(DEFAULT_SAMPLE_RATE)
+    }.getOrElse { error ->
+        // An unreadable probe is not proof of a dead engine — several OEM
+        // engines botch the header yet synthesise fine, and synthesize() has a
+        // salvage path for exactly that. Only silence is disqualifying.
+        Log.w(TAG, "Sample-rate probe failed (${error.message}); assuming default")
+        DEFAULT_SAMPLE_RATE
+    }
 
     /**
      * Reads a mono 16-bit PCM WAV into floats in -1..1, returning the samples
@@ -568,6 +735,17 @@ class AndroidSystemTtsEngine @Inject constructor(
         const val WAV_HEADER_BYTES = 44L
         const val FILE_SETTLE_POLL_MS = 20L
         const val FILE_STABLE_READS = 2
+
+        /**
+         * Silent sentences tolerated before the engine itself is blamed.
+         * Long enough that a genuinely odd line (pure punctuation, an emoji)
+         * is skipped quietly; short enough that a broken engine is reported
+         * within a few seconds instead of a whole chapter.
+         */
+        const val MAX_SILENT_RUN = 3
+
+        /** Short, unambiguously voiceable probe text. */
+        const val PROBE_TEXT = "a"
         const val FILE_SETTLE_TIMEOUT_MS = 2_000L
         const val SYNTH_TIMEOUT_MS = 20_000L
 

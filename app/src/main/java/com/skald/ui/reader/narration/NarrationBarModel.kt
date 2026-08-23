@@ -33,6 +33,21 @@ class NarrationBarModel @Inject constructor(
     fun previous() = controller.previous()
     fun stop() = controller.stop()
     fun setSpeed(speed: Float) = controller.setSpeed(speed)
+
+    /**
+     * Begin reading aloud at a tapped sentence.
+     *
+     * When nothing is playing yet this starts a session at that paragraph;
+     * when narration is already running it just moves the voice, which keeps
+     * the tap cheap instead of rebuilding the whole playlist.
+     */
+    fun narrateFrom(book: Book, text: List<ReaderText>, readerIndex: Int, charOffset: Int) {
+        if (state.value.total > 0) {
+            controller.seekToText(readerIndex, charOffset)
+        } else {
+            controller.listen(book, text, readerIndex)
+        }
+    }
     fun setSleepTimer(minutes: Int) = controller.setSleepTimer(minutes)
     fun assignVoice(name: String, voiceId: Int) = controller.assignVoice(name, voiceId)
 }

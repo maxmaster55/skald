@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
 import com.skald.R
 import com.skald.presentation.browse.BrowseEvent
@@ -31,33 +32,40 @@ fun BoxScope.BrowseEmptyPlaceholder(
     isRefreshing: Boolean,
     navigateToBrowseSettings: (BrowseEvent.OnNavigateToBrowseSettings) -> Unit
 ) {
+    // Stay on stage while refreshing: the bot turns into its working
+    // animation instead of blinking out mid-refresh.
+    val busy = isLoading || isRefreshing
     AnimatedVisibility(
-        visible = !isLoading
-                && dialogHidden
-                && filesEmpty
-                && !isRefreshing,
+        visible = filesEmpty && (!busy || dialogHidden),
         modifier = Modifier.align(Alignment.Center),
         enter = Transitions.DefaultTransitionIn,
         exit = Transitions.NoExitAnimation
     ) {
+        // Pulls still work from here: EmptyPlaceholder below carries its own
+        // verticalScroll, which already joins the nested-scroll chain and
+        // forwards drags up to the Scaffold's pullRefresh connection.
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // The mascot is the empty-state visual here too; the floating
             // pill steps aside while it is on stage.
             DisposableEffect(Unit) {
-                BotStage.enter()
-                onDispose { BotStage.exit() }
+                val stageClaim = BotStage.enter()
+                onDispose { BotStage.exit(stageClaim) }
             }
+            // It went looking and found nothing — puzzled, not asleep.
             CompanionBot(
                 size = 120.dp,
+                state = if (busy) BotState.Comet else BotState.Confused,
                 modifier = Modifier.padding(bottom = 12.dp)
             )
-            EmptyPlaceholder(
-                message = stringResource(id = R.string.browse_empty),
-                actionTitle = stringResource(id = R.string.set_up_scanning),
-                action = {
-                    navigateToBrowseSettings(BrowseEvent.OnNavigateToBrowseSettings)
-                }
-            )
+            if (!busy) {
+                EmptyPlaceholder(
+                    message = stringResource(id = R.string.browse_empty),
+                    actionTitle = stringResource(id = R.string.set_up_scanning),
+                    action = {
+                        navigateToBrowseSettings(BrowseEvent.OnNavigateToBrowseSettings)
+                    }
+                )
+            }
         }
     }
 }

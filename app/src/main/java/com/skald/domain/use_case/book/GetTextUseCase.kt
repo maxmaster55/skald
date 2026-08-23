@@ -8,7 +8,6 @@ package com.skald.domain.use_case.book
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
 import com.skald.core.log.logE
 import com.skald.core.log.logI
 import com.skald.domain.model.reader.ReaderText
@@ -56,8 +55,6 @@ class GetTextUseCase @Inject constructor(
         logI(TAG, "Getting streamed text from: [$bookId].")
         if (bookId == -1) return emptyFlow()
 
-        return bookRepository.getTextStream(bookId).map { readerText ->
-            readerText
-        }
+        return bookRepository.getTextStream(bookId)
     }
 }

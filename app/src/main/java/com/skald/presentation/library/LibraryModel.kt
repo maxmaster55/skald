@@ -9,8 +9,10 @@ package com.skald.presentation.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -23,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.skald.core.log.logE
 import com.skald.domain.use_case.book.DeleteBookUseCase
 import com.skald.domain.use_case.book.SearchBooksUseCase
 import com.skald.domain.use_case.book.UpdateBookUseCase
@@ -33,6 +36,8 @@ import com.skald.presentation.library.model.SelectableBook
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
 
+private const val TAG = "LibraryModel"
+
 @HiltViewModel
 class LibraryModel @Inject constructor(
     private val updateBookUseCase: UpdateBookUseCase,
@@ -42,6 +47,7 @@ class LibraryModel @Inject constructor(
 ) : ViewModel() {
 
     private val mutex = Mutex()
+    private val refreshMutex = Mutex()
 
     private val _state = MutableStateFlow(LibraryState())
     val state = _state.asStateFlow()
@@ -79,42 +85,57 @@ class LibraryModel @Inject constructor(
         viewModelScope.launch {
             when (event) {
                 is LibraryEvent.OnRefreshList -> {
-                    refreshJob?.cancel()
-                    refreshJob = viewModelScope.launch(Dispatchers.Default) {
-                        _state.update {
-                            it.copy(
-                                isRefreshing = true,
-                                isLoading = event.loading,
-                                showSearch = if (event.hideSearch) false else it.showSearch
-                            )
-                        }
+                    refreshMutex.withLock {
+                        // Never let overlapping scans fight: wait for the
+                        // superseded search to stop before starting its
+                        // replacement, so its terminal state reset cannot
+                        // land after ours and stick the spinner on forever.
+                        refreshJob?.cancelAndJoin()
+                        refreshJob = viewModelScope.launch(Dispatchers.Default) {
+                            _state.update {
+                                it.copy(
+                                    isRefreshing = true,
+                                    isLoading = event.loading,
+                                    showSearch = if (event.hideSearch) false else it.showSearch
+                                )
+                            }
 
-                        ensureActive()
-                        val books = searchBooksUseCase(
-                            if (_state.value.showSearch) _state.value.searchQuery
-                            else ""
-                        ).map { book -> SelectableBook(book, false) }
+                            ensureActive()
+                            try {
+                                val books = searchBooksUseCase(
+                                    if (_state.value.showSearch) _state.value.searchQuery
+                                    else ""
+                                ).map { book -> SelectableBook(book, false) }
 
-                        // The companion greets you with where you stopped:
-                        // latest history entry across all books.
-                        val resume = runCatching {
-                            getHistoryUseCase("").firstOrNull()?.history?.firstOrNull()
-                        }.getOrNull()
+                                // The companion greets you with where you stopped:
+                                // latest history entry across all books.
+                                val resume = runCatching {
+                                    getHistoryUseCase("").firstOrNull()?.history?.firstOrNull()
+                                }.getOrNull()
 
-                        _state.update {
-                            it.copy(
-                                books = books,
-                                resume = resume,
-                                hasSelectedItems = false,
-                                isLoading = false
-                            )
-                        }
-
-                        delay(500) // Delay for UI smoothness
-                        _state.update {
-                            it.copy(
-                                isRefreshing = false
-                            )
+                                _state.update {
+                                    it.copy(
+                                        books = books,
+                                        resume = resume,
+                                        hasSelectedItems = false,
+                                        isLoading = false,
+                                        isRefreshing = false
+                                    )
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Throwable) {
+                                logE(TAG, "Could not refresh books: ${error.message}")
+                                // Keep the last successful list on transient
+                                // failures, but always release loading UI —
+                                // an empty result must never spin forever.
+                                _state.update {
+                                    it.copy(
+                                        isLoading = false,
+                                        isRefreshing = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }

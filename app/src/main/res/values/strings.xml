@@ -452,6 +452,8 @@
     <string name="report_bug_option">Report a bug</string>
     <string name="licenses_option">Open source licenses</string>
     <string name="credits_option">Credits</string>
+    <string name="bloub_credit_option">Companion bot</string>
+    <string name="bloub_credit_desc">Our living mascot is a Kotlin port of bloub by jeremy-prt — an MIT-licensed SVG recreation of the x.ai avatar, measured frame by frame. Thank you ♥</string>
     <string name="help_translate_option">Help translate</string>
     <string name="support_development_option">Support development</string>
     <string name="contributors_option">Contributors</string>
@@ -926,4 +928,63 @@
     <string name="mascot_status_success">Done!</string>
     <string name="mascot_status_error">Something went wrong</string>
     <string name="notify_analysis_complete_option_desc">Show notifications when analysis finishes</string>
+
+    <!-- Online catalogs -->
+    <string name="online_screen">Online catalogs</string>
+    <string name="online_popular">Popular right now</string>
+    <string name="online_download_option">Download</string>
+    <string name="online_download_percent">%1$d%%</string>
+    <string name="online_in_library">In library</string>
+    <string name="online_added_to_library">Added to your library</string>
+    <string name="online_download_failed">Could not download this book</string>
+    <string name="online_no_results">No books found here yet.</string>
+    <string name="online_error_desc">Could not reach the catalog. Check your connection and try again.</string>
+    <string name="online_retry_option">Try again</string>
+
+    <!-- Start screen: online catalogs option card -->
+    <string name="start_online_card_title">Browse online catalogs</string>
+    <string name="start_online_card_desc">Download free books from Project Gutenberg straight into your library</string>
+
+    <!-- Narration failure notification -->
+    <string name="tts_failed_title">Narration failed</string>
+    <string name="tts_failed_generic">The voice engine reported an error. Try another narration model in Settings → Voice.</string>
+
+    <!-- Online genre recommendations -->
+    <string name="online_recommended_because">Because you read %1$s</string>
+
+    <!-- Start screen: online catalog source selector -->
+    <string name="start_source_card_title">Default catalog</string>
+    <string name="start_source_card_desc">Which catalog the online screen opens with</string>
+
+    <!-- AI settings: online catalog source -->
+    <string name="online_sources_header">Online catalogs</string>
+    <string name="online_settings_desc">Search catalogs, manage sources, download books</string>
+    <!-- Online catalog picker -->
+    <string name="source_picker_title">Choose a catalog</string>
+    <string name="source_picker_search">Search catalogs</string>
+    <string name="source_picker_count">%1$d catalogs available</string>
+    <string name="source_picker_change">Change</string>
+    <string name="tts_playback_errors_channel">Narration errors</string>
+    <string name="source_picker_no_matches">No catalog matches that name.</string>
+    <!-- Mascot finish -->
+    <string name="mascot_finish_option">Style</string>
+    <string name="mascot_finish_flat">Flat</string>
+    <string name="mascot_finish_chrome">Chrome</string>
+    <string name="mascot_finish_outline">Outline</string>
+    <string name="source_picker_pin">Pin for multi-catalog search</string>
+    <string name="source_picker_unpin">Unpin</string>
+    <string name="source_picker_pinned_count">Searching %1$d pinned catalogs</string>
+    <!-- What tapping the companion does, per screen -->
+    <string name="mascot_action_continue">Continue reading</string>
+    <string name="mascot_action_rescan">Rescan folders</string>
+    <string name="mascot_action_pick_catalog">Choose a catalog</string>
+    <string name="library_no_matches">No matches for %1$s</string>
+    <string name="online_search_suggest_btn">Search %1$s online</string>
+    <string name="online_searching">Searching the catalogs\u2026</string>
+    <string name="online_no_results_desc">Try a different title or switch sources above.</string>
+    <string name="online_chapters_header">Chapters</string>
+    <string name="online_add_to_library">Add to library</string>
+    <string name="online_download_all">Download whole novel</string>
+    <string name="online_load_more">Load more chapters</string>
+    <string name="online_chapter_failed">Could not download chapter — check connection</string>
 </resources>

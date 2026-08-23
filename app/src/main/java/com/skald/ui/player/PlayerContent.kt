@@ -77,6 +77,8 @@ import com.skald.ui.settings.general.components.currentMascotConfig
 import com.skald.domain.tts.narration.Speaker
 import java.util.Locale
 import kotlin.math.roundToLong
+import kotlin.math.roundToInt
+import androidx.compose.runtime.mutableFloatStateOf
 
 /**
  * The full player.
@@ -250,8 +252,8 @@ private fun NowReading(state: NarrationState) {
         label = "speakerBody"
     )
     DisposableEffect(Unit) {
-        BotStage.enter()
-        onDispose { BotStage.exit() }
+        val stageClaim = BotStage.enter()
+        onDispose { BotStage.exit(stageClaim) }
     }
 
     val eye by animateColorAsState(
@@ -591,26 +593,51 @@ private fun Transport(
     }
 }
 
+/**
+ * Speed as a continuous slider rather than a handful of chips: the useful
+ * value is personal and sits between the presets as often as on them.
+ *
+ * Only the release commits, because every change re-synthesises the current
+ * sentence — dragging across the range would otherwise fire a dozen restarts.
+ */
 @Composable
 private fun SpeedRow(speed: Float, onSpeedChange: (Float) -> Unit) {
+    // Local while dragging so the thumb tracks the finger, then re-syncs to
+    // whatever the player reports once it settles.
+    var dragging by remember { mutableStateOf(false) }
+    var draft by remember(speed) { mutableFloatStateOf(speed) }
+    val shown = if (dragging) draft else speed
+
     Column(Modifier.fillMaxWidth()) {
-        StyledText(
-            text = stringResource(R.string.tts_speed),
-            style = MaterialTheme.typography.labelLarge
-        )
-        Spacer(Modifier.height(8.dp))
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            SPEEDS.forEach { option ->
-                FilterChip(
-                    selected = kotlin.math.abs(speed - option) < 0.01f,
-                    onClick = { onSpeedChange(option) },
-                    label = { StyledText(text = "${trimZero(option)}x") }
+            StyledText(
+                text = stringResource(R.string.tts_speed),
+                style = MaterialTheme.typography.labelLarge
+            )
+            StyledText(
+                text = "${trimZero(shown)}x",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    color = MaterialTheme.colorScheme.primary
                 )
-            }
+            )
         }
+        Slider(
+            value = shown.coerceIn(SPEED_MIN, SPEED_MAX),
+            onValueChange = {
+                dragging = true
+                // Quarter steps: finer than the old chips, still snappable.
+                draft = (it * 20f).roundToInt() / 20f
+            },
+            onValueChangeFinished = {
+                dragging = false
+                onSpeedChange(draft)
+            },
+            valueRange = SPEED_MIN..SPEED_MAX,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -659,5 +686,6 @@ private fun trimZero(value: Float): String =
     if (value == value.toInt().toFloat()) value.toInt().toString()
     else value.toString()
 
-private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+private const val SPEED_MIN = 0.5f
+private const val SPEED_MAX = 3f
 private const val CAST_PREVIEW = 6

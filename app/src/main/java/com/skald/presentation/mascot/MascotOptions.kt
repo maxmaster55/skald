@@ -4,6 +4,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.maxmaster.materialmascot.config.MascotFinish
 import com.maxmaster.materialmascot.engine.BotState
 import com.skald.domain.tts.narration.Speaker
 import kotlin.math.abs
@@ -75,6 +76,10 @@ enum class MascotEnergyOption(val energy: Float) {
     LIVELY(1.9f),
     WILD(2.4f)
 }
+
+/** Resolve a stored finish string, tolerating legacy or unknown values. */
+fun storedFinish(raw: String): MascotFinish =
+    MascotFinish.entries.firstOrNull { it.name == raw.uppercase() } ?: MascotFinish.CHROME
 
 /** Resolve a stored intensity string, tolerating legacy or unknown values. */
 fun storedEnergy(raw: String): MascotEnergyOption =

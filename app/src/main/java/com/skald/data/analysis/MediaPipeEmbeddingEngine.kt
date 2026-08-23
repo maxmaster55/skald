@@ -17,9 +17,29 @@ import com.skald.data.compute.ComputeJob
 import com.skald.data.compute.ComputeReports
 import com.skald.domain.analysis.EmbeddingEngine
 import com.skald.domain.analysis.Vectors
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal enum class MediaPipeBackend { CPU, GPU }
+
+internal enum class MediaPipeLoadAction { KEEP, LOAD_CPU, PROBE_CPU_AND_GPU }
+
+/** Pure policy kept separate from MediaPipe so screen/background cases are unit-testable. */
+internal fun mediaPipeLoadAction(
+    cached: MediaPipeBackend?,
+    allowGpu: Boolean,
+    isInteractive: Boolean
+): MediaPipeLoadAction = when {
+    cached == MediaPipeBackend.CPU -> MediaPipeLoadAction.KEEP
+    cached == MediaPipeBackend.GPU && allowGpu && isInteractive -> MediaPipeLoadAction.KEEP
+    cached == MediaPipeBackend.GPU -> MediaPipeLoadAction.LOAD_CPU
+    allowGpu && isInteractive -> MediaPipeLoadAction.PROBE_CPU_AND_GPU
+    else -> MediaPipeLoadAction.LOAD_CPU
+}
 
 /**
  * The real semantic engine: a sentence encoder running on-device through
@@ -36,7 +56,9 @@ class MediaPipeEmbeddingEngine(
     private val modelFile: File,
     override val id: String,
     override val dimension: Int,
-    private val reports: com.skald.data.compute.ComputeReports? = null
+    private val reports: com.skald.data.compute.ComputeReports? = null,
+    /** False for foreground-service indexing, which must stay headless-safe. */
+    private val allowGpu: Boolean = true
 ) : EmbeddingEngine {
 
     override val requiresModel: Boolean = true
@@ -48,6 +70,17 @@ class MediaPipeEmbeddingEngine(
     @Volatile
     var accelerator: Delegate? = null
         private set
+
+    /**
+     * MediaPipe delegates and TextEmbedder are used and destroyed on one thread.
+     * This both serializes the non-thread-safe task object and lets a cached GPU
+     * delegate be closed before its CPU replacement is invoked.
+     */
+    private val inferenceThread = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "skald-mediapipe-$id").apply { isDaemon = true }
+    }
+    private val inference = inferenceThread.asCoroutineDispatcher()
+    private val closing = AtomicBoolean(false)
 
     override suspend fun isReady(): Boolean = modelFile.exists()
 
@@ -61,40 +94,70 @@ class MediaPipeEmbeddingEngine(
      * both are built and timed, and CPU keeps the job unless the GPU actually
      * beat it.
      */
-    private suspend fun ensureLoaded(): TextEmbedder = withContext(Dispatchers.IO) {
-        embedder ?: run {
-            val cpu = build(Delegate.CPU)
-            val cpuNanos = timeProbe(cpu)
-
-            // Same rule as the TFLite engine: no GPU while the screen is off,
-            // because the delegate's context is display-linked and indexing runs
-            // headless for minutes at a time.
-            val gpu = if (!screenIsOn()) null else runCatching { build(Delegate.GPU) }.getOrElse { e ->
-                logE(TAG, "GPU delegate unavailable: ${e.message}")
-                null
-            }
-            val gpuNanos = gpu?.let { timeProbe(it) } ?: Long.MAX_VALUE
-
-            val gpuWins = gpuNanos < cpuNanos
-            android.util.Log.i(
-                TAG,
-                "$id probe: cpu %.1fms gpu %s -> %s".format(
-                    cpuNanos / 1e6,
-                    if (gpuNanos == Long.MAX_VALUE) "n/a" else "%.1fms".format(gpuNanos / 1e6),
-                    if (gpuWins) "GPU" else "CPU"
+    private fun ensureLoaded(): TextEmbedder {
+        val interactive = screenIsOn()
+        val cached = when (accelerator) {
+            Delegate.CPU -> MediaPipeBackend.CPU
+            Delegate.GPU -> MediaPipeBackend.GPU
+            else -> null
+        }
+        return when (mediaPipeLoadAction(cached, allowGpu, interactive)) {
+            MediaPipeLoadAction.KEEP -> checkNotNull(embedder)
+            MediaPipeLoadAction.LOAD_CPU -> {
+                // If this was a screen-on GPU, close it on the inference thread
+                // before creating or invoking the CPU replacement. Once on CPU,
+                // KEEP above deliberately avoids re-probing on every unlock.
+                closeLoaded()
+                loadCpu(
+                    if (!allowGpu) "Background analysis uses the headless CPU path"
+                    else "Screen off — switched from the display-linked GPU delegate"
                 )
-            )
-
-            publish(cpuNanos, gpuNanos, gpu == null)
-
-            val loser = if (gpuWins) cpu else gpu
-            runCatching { loser?.close() }
-            accelerator = if (gpuWins) Delegate.GPU else Delegate.CPU
-            (if (gpuWins) gpu!! else cpu).also { embedder = it }
+            }
+            MediaPipeLoadAction.PROBE_CPU_AND_GPU -> probeInteractive()
         }
     }
 
-    private fun publish(cpuNanos: Long, gpuNanos: Long, gpuMissing: Boolean) {
+    private fun loadCpu(gpuUnavailableReason: String): TextEmbedder {
+        val cpu = build(Delegate.CPU)
+        val cpuNanos = timeProbe(cpu)
+        publish(cpuNanos, Long.MAX_VALUE, gpuUnavailableReason)
+        accelerator = Delegate.CPU
+        embedder = cpu
+        return cpu
+    }
+
+    private fun probeInteractive(): TextEmbedder {
+        val cpu = build(Delegate.CPU)
+        val cpuNanos = timeProbe(cpu)
+        val gpu = runCatching { build(Delegate.GPU) }.getOrElse { e ->
+            logE(TAG, "GPU delegate unavailable: ${e.message}")
+            null
+        }
+        val gpuNanos = gpu?.let { timeProbe(it) } ?: Long.MAX_VALUE
+
+        val gpuWins = gpuNanos < cpuNanos
+        android.util.Log.i(
+            TAG,
+            "$id probe: cpu %.1fms gpu %s -> %s".format(
+                cpuNanos / 1e6,
+                if (gpuNanos == Long.MAX_VALUE) "n/a" else "%.1fms".format(gpuNanos / 1e6),
+                if (gpuWins) "GPU" else "CPU"
+            )
+        )
+
+        publish(
+            cpuNanos,
+            gpuNanos,
+            if (gpu == null) "The delegate refused this model" else null
+        )
+
+        val loser = if (gpuWins) cpu else gpu
+        runCatching { loser?.close() }
+        accelerator = if (gpuWins) Delegate.GPU else Delegate.CPU
+        return (if (gpuWins) gpu!! else cpu).also { embedder = it }
+    }
+
+    private fun publish(cpuNanos: Long, gpuNanos: Long, gpuUnavailableReason: String?) {
         val store = reports ?: return
         val timings = mutableMapOf<Backend, Result<Double>>(
             Backend.CPU to Result.success(cpuNanos / 1e6)
@@ -104,12 +167,8 @@ class MediaPipeEmbeddingEngine(
             // is honest where "unsupported" would blame the device.
             Backend.NNAPI to "MediaPipe exposes no NNAPI backend"
         )
-        if (gpuMissing || gpuNanos == Long.MAX_VALUE) {
-            unavailable[Backend.GPU] = if (screenIsOn()) {
-                "The delegate refused this model"
-            } else {
-                "Screen off — the GPU delegate needs a display context"
-            }
+        if (gpuUnavailableReason != null || gpuNanos == Long.MAX_VALUE) {
+            unavailable[Backend.GPU] = gpuUnavailableReason ?: "The delegate refused this model"
         } else {
             timings[Backend.GPU] = Result.success(gpuNanos / 1e6)
         }
@@ -156,19 +215,32 @@ class MediaPipeEmbeddingEngine(
         Long.MAX_VALUE
     }
 
-    override suspend fun embed(text: String): FloatArray = withContext(Dispatchers.Default) {
-        runCatching {
+    override suspend fun embed(text: String): FloatArray = runCatching {
+        withContext(inference) {
+            check(!closing.get()) { "MediaPipe engine is closing" }
             val result = ensureLoaded().embed(text)
             val floats = result.embeddingResult().embeddings().firstOrNull()?.floatEmbedding()
-                ?: return@runCatching FloatArray(dimension)
+                ?: return@withContext FloatArray(dimension)
             Vectors.normalise(floats.copyOf())
-        }.getOrElse {
-            logE(TAG, "Embedding failed, returning a zero vector: ${it.message}")
-            FloatArray(dimension)
         }
+    }.getOrElse { throwable ->
+        // A cancelled caller must stay cancelled: swallowing the exception here
+        // used to keep a cancelled stage grinding through its whole batch,
+        // writing zero vectors as it went, instead of stopping within one chunk.
+        if (throwable is CancellationException) throw throwable
+        logE(TAG, "Embedding failed, returning a zero vector: ${throwable.message}")
+        FloatArray(dimension)
     }
 
     override fun close() {
+        if (!closing.compareAndSet(false, true)) return
+        // In-flight inference completes before teardown; queued/later calls see
+        // closing and return a zero vector instead of touching a closed task.
+        runCatching { inferenceThread.submit { closeLoaded() }.get() }
+        inference.close()
+    }
+
+    private fun closeLoaded() {
         runCatching { embedder?.close() }
         embedder = null
         accelerator = null

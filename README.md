@@ -1,118 +1,83 @@
 <div align="center">
-  <h1>Skald</h1>
-  <h3>Turn any book into an audiobook, on your phone, offline</h3>
-  <p>Named for the Norse poets who recited the sagas aloud from memory.</p>
+
+# Skald
+
+**An audiobook-first eBook reader with on-device neural TTS — and a living companion bot that reads along with you.**
+
+[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE)
+[![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84.svg)](https://github.com/maxmaster55/skald)
+[![Language: Kotlin](https://img.shields.io/badge/language-Kotlin-7F52FF.svg)](https://github.com/maxmaster55/skald)
+
 </div>
 
 ---
 
-Skald reads your books to you using neural text-to-speech that runs entirely on
-your device. Nothing is uploaded, nothing is transcribed in the cloud, and no
-account is required. Point it at an EPUB, PDF, TXT, FB2, HTML or Markdown file
-and press play.
+<!--
+Maintainers: drop screenshots named exactly as below into `docs/screens/`
+(landscape-free, phone-shaped PNGs look best at ~1080×2280).
+Until then this table renders as broken-image placeholders on purpose.
+-->
 
-It is built around **streaming synthesis**: a book is never converted up front.
-Skald generates a sentence at a time and starts playing within a second, staying
-just far enough ahead of the playhead to keep going. You do not wait for a
-ten-hour book to render before you can hear the first line.
+| Library | Reader |
+| :---: | :---: |
+| ![](docs/screens/library.png) | ![](docs/screens/reader.png) |
+| **Player** | **Ask** |
+| ![](docs/screens/player.png) | ![](docs/screens/ask.png) |
 
-## Status
+## Features
 
-Early. The reader and the synthesis engines work and are tested on hardware; the
-audio playback service is still being built. See [Roadmap](#roadmap).
+### Reading
 
-## Narration models
+- **Import anything you already have** — EPUB, FB2, PDF, TXT, HTML and Markdown files via the Storage Access Framework, with chapter detection per format.
+- **Organized library** — custom categories, reading progress, search and sorting across your collection.
+- **A reader you can make yours** — Material You theming, fonts, padding, per-book customization and text selection with highlights and saved quotes.
 
-Skald ships three engines and lets you choose. They are downloaded on demand —
-none is bundled in the APK — and the numbers below were **measured on a Huawei
-P40 (Kirin 990)**, not taken from vendor claims.
+### Listening
 
-| Model | Real-time factor | Voices | First audio | Download | License |
-|---|---|---|---|---|---|
-| **Matcha LJSpeech** | **0.14x** | 1 | 1.0 s | 80 MB | Apache-2.0 |
-| **Piper LibriTTS-R** *(default)* | **0.32x** | 904 | 2.0 s | 23 MB | MIT / CC-BY-4.0 |
-| **Kitten Nano** | **0.43x** | 8 | 3.3 s | 31 MB | Apache-2.0 |
-| **Kokoro 82M** | 1.59–1.90x | 103 | 8.7 s | 147 MB | Apache-2.0 |
+- **On-device neural TTS narration** — streaming synthesis generates audio sentence by sentence, so playback starts within seconds instead of after a full-book conversion. Nothing leaves your phone.
+- **Pluggable engines** — Matcha, Piper, Kitten and Kokoro models downloaded on demand, with measured real-time trade-offs shown in plain language.
+- **Audiobook generation** — let analysis run ahead and keep chapters ready before you reach them.
 
-Kitten is the smallest and lightest on memory; Matcha the fastest; Piper the
-most versatile. All four but Kokoro keep ahead of playback on a 2019 phone.
+### Ask & Analysis
 
-Real-time factor is seconds of compute per second of audio. **Below 1.0 means
-generation outruns playback**, which is what makes listening while a book
-converts possible.
+- **Grounded Q&A about your book** — hybrid keyword + embedding search feeds retrieved passages only, and the model is told to admit when the answer is not there.
+- **Local embeddings & RAG** — semantic search runs fully offline; an optional small encoder model upgrades quality without breaking anything.
+- **Novel analysis service** — resumable staged pipeline (extraction, chapters, characters, relationships, indexing) on a foreground service.
 
-Kokoro sounds the best and is the slowest by an order of magnitude. On a Kirin
-990 it cannot keep up with playback at all, which is why Piper — not Kokoro — is
-the default. This is the single most useful thing measuring on real hardware
-told us, and it is the reason the model picker shows the trade-off in plain
-language instead of just a name.
+### Companion Bot
+
+- **A living mascot, not a spinner** — the companion mirrors what the app is doing: thinking dots while analyzing, a reading face during narration, dizzy when you shake it.
+- **Everywhere at once** — refreshes, empty states, the player and onboarding all share one bot through a stage system, so it never appears twice.
+- **Home-screen widget** — the bot loops seamlessly and morphs between expressions right on your launcher.
+
+## Architecture notes
+
+- **Two modules** — `:app` plus [`:material-mascot`](https://github.com/maxmaster55/skald), a reusable Compose mascot engine kept separate from app code.
+- **Pure time-function animation** — the bot's motion is a pure `sample(t)` function of time: deterministic, testable, and free of hidden state.
+- **Hilt DI** and **DataStore** preferences throughout; Room persists the library, progress and analysis results.
 
 ## Building
 
 ```bash
-./gradlew assembleDebug
+./gradlew :app:assembleDebug
 ```
 
-The sherpa-onnx runtime (47 MB of native libraries) is not committed. Gradle
-fetches it automatically on first build.
+Requires JDK 17+ and the Android SDK (compile/target SDK 36, minSdk 26). The
+sherpa-onnx runtime (~47 MB of native libraries) is not committed; the
+`downloadSherpaOnnx` Gradle task fetches it automatically on first build.
 
-Requires JDK 17+ and Android SDK 36. `minSdk` is 26.
+## Credits and thanks
 
-## Roadmap
+Skald stands on two projects worth starring:
 
-- [x] Fork, rebrand, EPUB/PDF/TXT/FB2/HTML/MD parsing with chapter detection
-- [x] Pluggable `TtsEngine` abstraction with four on-device backends
-- [x] On-demand model downloads with a foreground service and progress notification
-- [x] Model / voice / speed settings
-- [x] Background novel analysis — resumable staged pipeline on a foreground service
-- [x] Chapters screen with metadata, reading progress and semantic search
-- [x] Hybrid search (keyword + on-device embeddings) and grounded RAG answers
-- [x] Reader text selection — highlights, saved quotes, Ask AI, search
-- [ ] Media3 playback service — background playback, notification controls
-- [ ] Sleep timer (settings exist; not yet wired to playback)
-- [ ] Sentence-level highlight sync in the reader
-- [ ] Character detection — per-speaker voices for dialogue
-- [ ] Entity, event and location extraction (pipeline stages are stubbed in)
-- [ ] Image discovery (pipeline stage is stubbed in)
-- [ ] Chapter pre-conversion for the Kokoro tier
+- **[Book's Story](https://github.com/Acclorite/book-story)** by Acclorite — the fork base. The reader, parsers and Material You interface Skald is built on come from it.
+- **[bloub](https://github.com/jeremy-prt/bloub)** by jeremy-prt (MIT) — the mascot's measured reference implementation; Skald's `material-mascot` module is a Kotlin port of its ideas.
 
-## Novel analysis and search
+The companion bot takes inspiration from the x.ai Grok avatar; Skald is not affiliated with x.ai.
 
-Importing a book queues it for analysis on a foreground service. The pipeline
-runs in stages — text extraction, chapter detection, character extraction,
-relationships, search indexing — and each stage's outcome is persisted, so an
-interrupted run resumes from where it stopped rather than from the beginning.
+Speech synthesis runs on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0).
 
-Chapter detection is deliberately deterministic: EPUB and FB2 carry their own
-table of contents, and plain TXT is handled by pattern matching over the prose.
-No language model is involved in finding a chapter heading.
+## License
 
-Search is hybrid. Keyword matching and vector similarity run on every query and
-are fused by rank, because neither is sufficient alone — embeddings find "an
-argument between the main characters" in a passage sharing no words with the
-query, and keywords find the proper noun no model has ever seen. The embedding
-engine sits behind a one-method interface with two implementations: a hashed
-n-gram fallback that needs no download and works offline on any phone, and an
-optional 6 MB on-device sentence encoder. Swapping the model re-indexes in the
-background and never invalidates anything else.
-
-Question answering reuses the same small LLM the character deep scan downloads.
-It is given retrieved passages and nothing else, and is instructed to say when
-the answer is not in them.
-
-## Privacy
-
-Skald requests `INTERNET` for one purpose: downloading voice models you
-explicitly ask for. Parsing, synthesis and playback are entirely on-device.
-
-## Credits and licence
-
-Skald is a fork of **[Book's Story](https://github.com/Acclorite/book-story)** by
-Acclorite, whose reader, parsers and Material You interface Skald is built on.
-Please star the original project.
-
-Speech synthesis runs on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
-(Apache-2.0) by the Next-gen Kaldi team.
-
-Licensed under the **GNU General Public License v3.0**, inherited from Book's
-Story. See [LICENSE](LICENSE).
+Licensed under the **GNU General Public License v3.0-only**, inherited from
+Book's Story. See [LICENSE](LICENSE).

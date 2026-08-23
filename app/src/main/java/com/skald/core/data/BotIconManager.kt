@@ -30,7 +30,8 @@ import java.util.concurrent.TimeUnit
  *  - [LauncherWink] (default): right eye as a wink dash — the current icon.
  *  - [LauncherOpen]: both eyes as open capsules.
  *
- * A periodic WorkManager job flips between them hourly. Component enabled
+ * A periodic WorkManager job flips between them at Android's shortest
+ * supported periodic interval. Component enabled
  * settings persist across reboots, so no boot receiver is needed.
  */
 object BotIconManager {
@@ -56,26 +57,42 @@ object BotIconManager {
     /**
      * Swaps the visible face. Always leaves exactly one alias enabled —
      * both disabled would leave the app unlaunchable from the drawer.
+     *
+     * Synchronized because two callers can race (the periodic worker vs a
+     * settings-driven refresh): interleaved enable/disable pairs could
+     * otherwise disable BOTH aliases. The final verification re-applies the
+     * swap if PackageManager's stored state drifted mid-flight.
      */
+    @Synchronized
     fun setOpen(context: Context, open: Boolean) {
         val pm = context.packageManager
-        pm.setComponentEnabledSetting(
-            openComponent(context),
-            if (open) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP
-        )
-        pm.setComponentEnabledSetting(
-            winkComponent(context),
-            if (open) PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            PackageManager.DONT_KILL_APP
-        )
+        val target = if (open) openComponent(context) else winkComponent(context)
+        val inactive = if (open) winkComponent(context) else openComponent(context)
+        repeat(2) {
+            if (
+                pm.getComponentEnabledSetting(target) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED &&
+                pm.getComponentEnabledSetting(inactive) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            ) return
+
+            // Enable the destination first. There is never a moment where both
+            // launcher aliases are disabled, even if the process is interrupted.
+            pm.setComponentEnabledSetting(
+                target,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            pm.setComponentEnabledSetting(
+                inactive,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        }
     }
 
     /**
-     * Idempotently keeps the hourly flip alive. KEEP policy makes repeated
-     * calls (every cold start) never reset an already-running schedule.
+     * Idempotently keeps the icon flip alive. UPDATE also migrates installs
+     * that still have the older hourly request to the 15-minute platform
+     * minimum without creating a second worker.
      *
      * Swallows everything on purpose: some auxiliary processes of this app
      * (the isolated Vulkan runtime) share Application.onCreate but have no
@@ -86,12 +103,47 @@ object BotIconManager {
         runCatching {
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<BotIconWorker>(1, TimeUnit.HOURS)
+                ExistingPeriodicWorkPolicy.UPDATE,
+                PeriodicWorkRequestBuilder<BotIconWorker>(15, TimeUnit.MINUTES)
                     .build()
             )
         }
     }
+
+    /** Apply customization immediately after its DataStore write completes. */
+    suspend fun customizationChanged(
+        context: Context,
+        dataStore: com.skald.data.local.data_store.DataStore,
+        changedKey: String
+    ) {
+        val look = com.skald.presentation.widget.WidgetMascot.resolve(dataStore)
+        val desired = preferredOpen(look.state)
+        // NEVER swap launcher aliases while our own task is foregrounded:
+        // disabling the alias a live task was launched from makes skins like
+        // EMUI tear down that task instantly (app "exits", gone from
+        // recents, no crash). Defer to the periodic worker instead - it runs
+        // in the background where the flip is invisible.
+        if (desired != isOpen(context) && isAppForeground(context)) return
+        setOpen(context, desired)
+    }
+
+    private fun isAppForeground(context: Context): Boolean {
+        val am =
+            context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+                ?: return false
+        return am.runningAppProcesses?.any {
+            it.pid == android.os.Process.myPid() &&
+                it.importance <=
+                android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
+        } == true
+    }
+
+    private fun preferredOpen(state: com.maxmaster.materialmascot.engine.BotState): Boolean =
+        when (state) {
+            com.maxmaster.materialmascot.engine.BotState.Happy,
+            com.maxmaster.materialmascot.engine.BotState.Love -> false
+            else -> true
+        }
 }
 
 /**
@@ -106,29 +158,19 @@ class BotIconWorker(
 ) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val context = applicationContext
-        // The launcher icon follows the user's mascot expression where the
-        // two-face system can express it: wink-family faces keep the winking
-        // icon, everything else explicit keeps the open-eyed one. Only an
-        // unresolved/legacy value falls back to the hourly alternation.
         val entry = dagger.hilt.android.EntryPointAccessors.fromApplication(
             context.applicationContext,
             BotIconEntryPoint::class.java
         )
-        val expression = runCatching {
-            entry.dataStore().getNullableData(com.skald.presentation.widget.WidgetMascot.KEY_EXPRESSION)
-        }.getOrNull()
-        val resolved = expression?.let {
-            runCatching { com.skald.presentation.mascot.storedBotState(it) }.getOrNull()
-        }
-        when (resolved) {
-            com.maxmaster.materialmascot.engine.BotState.Happy,
-            com.maxmaster.materialmascot.engine.BotState.Love ->
-                BotIconManager.setOpen(context, open = false)
-
-            null, com.maxmaster.materialmascot.engine.BotState.Idle ->
-                BotIconManager.setOpen(context, !BotIconManager.isOpen(context))
-
-            else -> BotIconManager.setOpen(context, open = true)
+        val look = com.skald.presentation.widget.WidgetMascot.resolve(entry.dataStore())
+        if (look.enabled && look.motion) {
+            BotIconManager.setOpen(context, !BotIconManager.isOpen(context))
+        } else {
+            BotIconManager.customizationChanged(
+                context,
+                entry.dataStore(),
+                com.skald.presentation.widget.WidgetMascot.KEY_MOTION.name
+            )
         }
         // The widget's time-of-day mood (sleepy at night, awake by day) also
         // rides this hourly heartbeat.

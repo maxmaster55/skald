@@ -57,6 +57,9 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".release.debug"
             signingConfig = signingConfigs.getByName("debug")
+            // Library modules (:material-mascot) only publish debug/release,
+            // so resolve this custom type against those.
+            matchingFallbacks.addAll(listOf("release", "debug"))
         }
     }
 

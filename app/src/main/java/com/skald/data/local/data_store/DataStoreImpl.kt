@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.firstOrNull
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 
 private val Context.dataStore by preferencesDataStore("data_store")
 
@@ -22,6 +23,18 @@ class DataStoreImpl @Inject constructor(context: Application) : DataStore {
     override suspend fun <T> getNullableData(key: Preferences.Key<T>): T? {
         return try {
             dataStore.data.firstOrNull()?.get(key)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override suspend fun snapshot(): Preferences? {
+        return try {
+            dataStore.data.firstOrNull()
+        } catch (cancelled: CancellationException) {
+            // Widget pushes and BotIconWorker call this from cancellable jobs;
+            // swallowing cancellation here lets their side effects run on.
+            throw cancelled
         } catch (_: Exception) {
             null
         }

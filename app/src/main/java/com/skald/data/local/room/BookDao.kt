@@ -38,4 +38,8 @@ interface BookDao {
 
     @Update
     suspend fun updateBook(book: BookEntity): Int
+
+    /** Genres as a JSON string array, matching StringListConverter's format. */
+    @Query("UPDATE bookentity SET genres = :genres WHERE id = :bookId")
+    suspend fun updateGenres(bookId: Int, genres: String): Int
 }

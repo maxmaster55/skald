@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 @Composable
 fun StartDoneScaffold(
     navigateToBrowse: () -> Unit,
+    greet: () -> Unit
 ) {
     Scaffold(
         modifier = Modifier
@@ -27,7 +28,8 @@ fun StartDoneScaffold(
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         StartDoneLayout(
-            paddingValues = it
+            paddingValues = it,
+            greet = greet
         )
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ fun LibraryGridLayout(
     books: List<SelectableBook>,
     gridSize: Int,
     autoGridSize: Boolean,
+    header: (@Composable () -> Unit)? = null,
     itemContent: @Composable (book: SelectableBook) -> Unit
 ) {
     LazyVerticalGridWithScrollbar(
@@ -32,6 +34,14 @@ fun LibraryGridLayout(
         scrollbarSettings = ScrollbarData.primaryScrollbar,
         contentPadding = PaddingValues(8.dp)
     ) {
+        // Optional full-width leading item (the resume card): rendered inside
+        // the scrolling container so it scrolls away with the content instead
+        // of staying pinned above the grid.
+        if (header != null) {
+            item(key = "library-header", span = { GridItemSpan(maxLineSpan) }) {
+                header()
+            }
+        }
         items(
             books,
             key = { it.data.id }

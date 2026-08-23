@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Skald — audiobook-first eBook reader with on-device neural TTS.
+  ~ Copyright (C) 2026 Skald contributors
+  ~ SPDX-License-Identifier: GPL-3.0-only
+  -->
+
+<!-- Night variant of the pre-update fallback frames: light body so the bot
+  ~ keeps its contrast on the dark wallpapers common in night mode, matching
+  ~ what WidgetMascot.resolve renders for the default look at night.
+  -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFF1EFE9"
+        android:pathData="M54,24 a30,30 0 1 1 -0.01,0 Z" />
+
+    <group android:rotation="-8" android:pivotX="45.5" android:pivotY="48">
+        <path
+            android:fillColor="#FF0A0A0C"
+            android:pathData="M41.95,44.6 C41.95,41.05 49.05,41.05 49.05,44.6 L49.05,51.4 C49.05,54.95 41.95,54.95 41.95,51.4 Z" />
+    </group>
+
+    <group android:rotation="-4" android:pivotX="62.5" android:pivotY="48">
+        <path
+            android:fillColor="#FF0A0A0C"
+            android:pathData="M58.95,44.6 C58.95,41.05 66.05,41.05 66.05,44.6 L66.05,51.4 C66.05,54.95 58.95,54.95 58.95,51.4 Z" />
+    </group>
+</vector>

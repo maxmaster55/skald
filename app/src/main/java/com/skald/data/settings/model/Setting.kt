@@ -19,7 +19,15 @@ class Setting<T, P>(
     private val default: T,
     private val setSetting: (P) -> Unit,
     private val serialize: (T) -> P,
-    private val deserialize: (P) -> T
+    private val deserialize: (P) -> T,
+    /**
+     * Persistence used only when seeding the default on first launch
+     * ([init] with a missing value). Null falls back to [setSetting], which
+     * carries the user-facing side effects (widget/icon refresh); seeding
+     * defaults must stay silent so a fresh install doesn't flip launcher
+     * icons or push widgets before the user touches anything.
+     */
+    private val initSetting: ((P) -> Unit)? = null
 ) {
     private val _value = MutableStateFlow<T>(default)
     val value: T
@@ -34,7 +42,7 @@ class Setting<T, P>(
 
     fun init(value: P?) {
         if (value == null) {
-            setSetting(serialize(default))
+            (initSetting ?: setSetting)(serialize(default))
             return
         }
         _value.update { deserialize(value) }

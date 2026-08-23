@@ -43,6 +43,8 @@ class EmbeddingEngineProvider @Inject constructor(
     private val reports: com.skald.data.compute.ComputeReports
 ) {
 
+    enum class Use { INTERACTIVE, BACKGROUND_ANALYSIS }
+
     /**
      * The user's chosen embedder, cached because [engine] is called on the hot
      * path of every indexed chunk and a DataStore read there would be file I/O
@@ -98,6 +100,10 @@ class EmbeddingEngineProvider @Inject constructor(
     @Volatile
     private var mediaPipe: MediaPipeEmbeddingEngine? = null
 
+    /** Separate policy instance: background indexing never inherits a UI-selected GPU. */
+    @Volatile
+    private var backgroundMediaPipe: MediaPipeEmbeddingEngine? = null
+
     /**
      * The active engine. Re-checked each call rather than cached at startup, so
      * finishing the download switches the pipeline over without a restart.
@@ -107,7 +113,7 @@ class EmbeddingEngineProvider @Inject constructor(
      *   - NnApiEmbeddingEngine (TFLite via NNAPI) for MiniLM-L6
      *   - HashingEmbeddingEngine (no model) as fallback
      */
-    fun engine(): EmbeddingEngine {
+    fun engine(use: Use = Use.INTERACTIVE): EmbeddingEngine {
         val model = selectedModel
         // The built-in engine is a deliberate choice, not only a fallback — and
         // a chosen model whose file is missing falls back to it rather than
@@ -119,16 +125,31 @@ class EmbeddingEngineProvider @Inject constructor(
             nnApi = null
             mediaPipe?.close()
             mediaPipe = null
+            backgroundMediaPipe?.close()
+            backgroundMediaPipe = null
             return hashing
         }
         return when (model.runtime) {
-            EmbeddingRuntime.MEDIAPIPE -> mediaPipe ?: MediaPipeEmbeddingEngine(
-                context = application,
-                modelFile = modelFile,
-                id = model.id,
-                dimension = model.dimension,
-                reports = reports
-            ).also { mediaPipe = it }
+            EmbeddingRuntime.MEDIAPIPE -> when (use) {
+                Use.INTERACTIVE -> mediaPipe ?: MediaPipeEmbeddingEngine(
+                    context = application,
+                    modelFile = modelFile,
+                    id = model.id,
+                    dimension = model.dimension,
+                    reports = reports,
+                    allowGpu = true
+                ).also { mediaPipe = it }
+                Use.BACKGROUND_ANALYSIS -> backgroundMediaPipe ?: MediaPipeEmbeddingEngine(
+                    context = application,
+                    modelFile = modelFile,
+                    id = model.id,
+                    dimension = model.dimension,
+                    // A forced headless policy is not a hardware benchmark and
+                    // must not overwrite an interactive CPU-vs-GPU report.
+                    reports = null,
+                    allowGpu = false
+                ).also { backgroundMediaPipe = it }
+            }
             EmbeddingRuntime.TFLITE -> nnApi ?: NnApiEmbeddingEngine(
                 context = application,
                 modelFile = modelFile,
@@ -357,6 +378,8 @@ class EmbeddingEngineProvider @Inject constructor(
         nnApi = null
         mediaPipe?.close()
         mediaPipe = null
+        backgroundMediaPipe?.close()
+        backgroundMediaPipe = null
     }
 
     private companion object {

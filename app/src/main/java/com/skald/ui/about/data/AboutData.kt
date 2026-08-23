@@ -14,6 +14,8 @@ import com.skald.ui.about.model.Badge
 object AboutData {
     const val SOURCE_CODE_URL = "https://github.com/maxmaster55/skald"
 
+    const val BLOUB_URL = "https://github.com/jeremy-prt/bloub"
+
     val badges = persistentListOf(
         Badge(
             id = "github",
