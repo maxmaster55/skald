@@ -7,6 +7,8 @@
 package com.skald.data.repository
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import com.skald.core.CoverImage
 import com.skald.core.data.ExtensionsData
@@ -37,6 +39,7 @@ class FileSystemRepositoryImpl @Inject constructor(
                 val existingFiles = database.bookDao.searchBooks("").map { it.filePath }
 
                 storages.map { storage ->
+                    currentCoroutineContext().ensureActive()
                     storage.getFilesFromStorage(
                         query = query,
                         existingFiles = existingFiles
@@ -63,16 +66,22 @@ class FileSystemRepositoryImpl @Inject constructor(
         return true
     }
 
-    private fun CachedFile.getFilesFromStorage(
+    private suspend fun CachedFile.getFilesFromStorage(
         query: String,
         existingFiles: List<String>
     ): List<File> {
         val files = mutableListOf<File>()
+        val scanContext = currentCoroutineContext()
         walk { cachedFile ->
+            // CachedFile.walk is synchronous, so make its traversal cooperative.
+            // This prevents rapid refresh/search requests from stacking complete
+            // storage scans behind one another.
+            scanContext.ensureActive()
             if (cachedFile.isValid(query, existingFiles)) {
                 files.add(fileMapper.toFile(cachedFile))
             }
         }
+        scanContext.ensureActive()
         return files
     }
 

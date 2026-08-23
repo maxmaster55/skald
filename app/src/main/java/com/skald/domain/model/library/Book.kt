@@ -29,7 +29,8 @@ data class Book(
     val progress: Float,
 
     val lastOpened: Long?,
-    val categories: List<Int>
+    val categories: List<Int>,
+    val genres: List<String> = emptyList()
 ) : Parcelable {
     companion object {
         val default = Book(
@@ -43,7 +44,8 @@ data class Book(
             scrollOffset = 0,
             progress = 0f,
             lastOpened = null,
-            categories = emptyList()
+            categories = emptyList(),
+            genres = emptyList()
         )
     }
 }

@@ -45,6 +45,7 @@ import com.skald.presentation.reader.model.ReaderTextAlignment
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.helpers.noRippleClickable
 import com.skald.ui.reader.model.FontWithName
+import com.skald.ui.reader.narration.LocalNarrateFrom
 
 @Composable
 fun LazyItemScope.ReaderLayoutTextParagraph(
@@ -95,6 +96,7 @@ fun LazyItemScope.ReaderLayoutTextParagraph(
         }
     }
 
+    val narrateFrom = LocalNarrateFrom.current
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Column(
         modifier = Modifier
@@ -167,6 +169,21 @@ fun LazyItemScope.ReaderLayoutTextParagraph(
                                 )
                             }
                         }
+                    }
+                } else Modifier
+            ).then(
+                // Long-press starts reading aloud from the sentence under the
+                // finger. Single tap already toggles the menu and double tap
+                // opens the translator, so this is the one gesture left that
+                // does not have to be taken from something else.
+                if (narrateFrom != null) {
+                    Modifier.pointerInput(narrateFrom, layout) {
+                        detectTapGestures(
+                            onLongPress = { position ->
+                                val offset = layout?.getOffsetForPosition(position) ?: 0
+                                narrateFrom(readerIndex, offset)
+                            }
+                        )
                     }
                 } else Modifier
             ).then(

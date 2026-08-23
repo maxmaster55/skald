@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -134,6 +136,55 @@ fun ReaderScaffold(
         androidx.hilt.navigation.compose.hiltViewModel()
     val narrationState by narrationBarModel.state.collectAsStateWithLifecycle()
 
+    // Auto-follow: while narration runs, keep the paragraph being read aloud
+    // on screen with a smooth scroll. The user stays in charge — any manual
+    // drag pauses following, and it quietly resumes a few seconds after the
+    // last touch, so reading ahead never fights the voice for the viewport.
+    val narratedBlock = narrationState.readingBlockIndex
+    var followReading by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(true)
+    }
+    var lastUserDragAt by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableLongStateOf(0L)
+    }
+
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
+                followReading = false
+                lastUserDragAt = android.os.SystemClock.uptimeMillis()
+            }
+        }
+    }
+    // Resume following once the finger has been gone for a while.
+    LaunchedEffect(followReading, lastUserDragAt) {
+        if (!followReading) {
+            kotlinx.coroutines.delay(4_000)
+            if (android.os.SystemClock.uptimeMillis() - lastUserDragAt >= 4_000) {
+                followReading = true
+            }
+        }
+    }
+    LaunchedEffect(narratedBlock, followReading, isLoading, readingMode) {
+        if (!followReading || isLoading || narratedBlock < 0 ||
+            readingMode != ReaderReadingMode.CONTINUOUS
+        ) return@LaunchedEffect
+
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val onScreen = visible.any { it.index == narratedBlock }
+        // Already visible: leave the viewport alone, the highlight is enough.
+        if (onScreen) return@LaunchedEffect
+
+        val first = visible.firstOrNull()?.index ?: return@LaunchedEffect
+        val last = visible.lastOrNull()?.index ?: return@LaunchedEffect
+        // Scroll minimally toward the narrated block: a little context above,
+        // rather than snapping the paragraph hard against the top edge.
+        listState.animateScrollToItem(
+            index = narratedBlock,
+            scrollOffset = if (narratedBlock > last) -140 else 140
+        )
+    }
+
     Scaffold(
         Modifier
             .fillMaxSize()
@@ -189,6 +240,13 @@ fun ReaderScaffold(
             }
         }
     ) {
+        // Published here because this is where the narration model lives; the
+        // paragraph composable that consumes it is several layers down.
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.skald.ui.reader.narration.LocalNarrateFrom provides { readerIndex, charOffset ->
+                narrationBarModel.narrateFrom(book, text, readerIndex, charOffset)
+            }
+        ) {
         ReaderLayout(
             text = text,
             listState = listState,
@@ -266,6 +324,7 @@ fun ReaderScaffold(
 
         if (isLoading) {
             ReaderLoadingPlaceholder()
+        }
         }
     }
 }

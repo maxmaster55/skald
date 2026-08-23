@@ -62,6 +62,10 @@ class NarrationController @Inject constructor(
     fun nextChapter() = session.nextChapter()
     fun previousChapter() = session.previousChapter()
     fun seekToChapter(chapterIndex: Int) = session.seekToChapter(chapterIndex)
+
+    /** Start reading at the sentence the user tapped in the reader. */
+    fun seekToText(readerIndex: Int, charOffset: Int) =
+        session.seekToText(readerIndex, charOffset)
     fun setSpeed(speed: Float) = session.setSpeed(speed)
     fun assignVoice(name: String, voiceId: Int) = session.assignVoice(name, voiceId)
 

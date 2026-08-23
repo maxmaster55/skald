@@ -17,6 +17,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.skald.R
@@ -29,11 +30,13 @@ import com.skald.domain.model.analysis.AnalysisStatus
 import com.skald.presentation.mascot.MascotOperation
 import com.skald.presentation.mascot.MascotStatusController
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -55,6 +58,26 @@ import javax.inject.Inject
  * Books are queued and analysed one at a time. Two novels being embedded
  * simultaneously on a phone is slower than either alone and heats the device for
  * no benefit.
+ *
+ * Screen-off/background survival: a PARTIAL_WAKE_LOCK is held from the first
+ * queued book until the queue drains, and every stop path
+ * ([AnalysisServiceStopGuard]) requires an empty queue with nothing in flight,
+ * so analysis cannot be ended by our own bookkeeping mid-work. Residual kills
+ * on Huawei/EMUI devices are OEM freezing of apps under automatic launch
+ * management; the requested battery-optimization exemption is the app-side
+ * mitigation, and the user-level switch is Settings → Battery → App launch →
+ * manage manually.
+ *
+ * Verified against a mid-run stop captured on EMUI (repro log, 02:49:16):
+ * an "AppBgModeMgr … serviceType:1 stop" record alone is not evidence of an
+ * OEM kill. That one was this class's own path — a delivered ACTION_CANCEL
+ * cancelled the only book, the queue drained, and [stopIfIdle] tore the
+ * service down; PassThroughStats merely measured our startForeground→stop
+ * interval (fg_duration). Distinguishing signatures: an app-initiated stop
+ * carries NotificationService "reason = 8" (APP_CANCEL) plus a
+ * NotificationManager.cancel logged from our own pid, and any restart lands
+ * in the same process; an EMUI freeze/kill surfaces as AwareProcess/lmkd or
+ * "Force stopping" records and ends the process itself.
  */
 @AndroidEntryPoint
 class NovelAnalysisService : Service() {
@@ -92,6 +115,9 @@ class NovelAnalysisService : Service() {
      */
     private var wakeLock: android.os.PowerManager.WakeLock? = null
 
+    /** Limits NotificationManager Binder traffic without slowing live UI progress. */
+    private val notificationThrottle = AnalysisNotificationThrottle()
+
     /**
      * The book the worker is analysing right now. Read from the main thread
      * (onStartCommand) while the worker writes it, so it is volatile.
@@ -118,6 +144,7 @@ class NovelAnalysisService : Service() {
 
     /** Serializes queue claims with resume/cancel transitions. */
     private val queueLock = Any()
+    private val stopGuard = AnalysisServiceStopGuard()
 
     /**
      * Set the moment the service decides to go away. Progress can still arrive
@@ -165,9 +192,13 @@ class NovelAnalysisService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Every startForegroundService() delivery must enter the foreground
         // synchronously, including malformed and resume intents.
-        stopping = false
+        synchronized(queueLock) {
+            stopGuard.startCommandBegan(startId)
+            stopping = false
+        }
         startForegroundWith(idleNotification())
-        when (intent?.action) {
+        val result = try {
+            when (intent?.action) {
             ACTION_CANCEL -> {
                 val bookId = intent.getIntExtra(EXTRA_BOOK_ID, -1)
 
@@ -182,54 +213,64 @@ class NovelAnalysisService : Service() {
                         // A queued book: not running yet, so there is no job to
                         // cancel. Record it and the worker will skip it on dequeue.
                         cancelled.add(bookId)
-                        pending.remove(bookId)
                     }
                 }
-                stopIfIdle()
-                return START_NOT_STICKY
+                START_NOT_STICKY
             }
 
             ACTION_RESUME_ALL -> {
                 resumeUnfinishedFromDb()
-                return START_STICKY
+                START_STICKY
+            }
+
+            null -> {
+                // Only the system restarts us (START_STICKY) with a null intent.
+                // Pick up whatever was left unfinished rather than stop
+                // again — the whole point of the sticky restart is that a background
+                // kill does not silently halt the queue. Every in-app sender sets an
+                // explicit action, so action == null can only mean restart here;
+                // dispatching on intent?.action must never treat an actionless
+                // request as a restart (that stranded every fresh analysis).
+                resumeUnfinishedFromDb()
+                START_STICKY
+            }
+
+            ACTION_ANALYZE -> {
+                val bookId = intent.getIntExtra(EXTRA_BOOK_ID, -1)
+                if (bookId == -1) {
+                    START_NOT_STICKY
+                } else {
+                    val force = intent.getBooleanExtra(EXTRA_FORCE, false)
+                    // The current-book and pending checks share the worker/resume
+                    // lock, so a request cannot enqueue the same book in a handoff.
+                    synchronized(queueLock) {
+                        val alreadyCurrent = bookId == currentBookId
+                        if (!alreadyCurrent && force) forced.add(bookId)
+                        cancelled.remove(bookId)
+                        if (!alreadyCurrent && pending.add(bookId)) {
+                            queue.trySend(bookId)
+                        }
+                    }
+                    acquireWakeLock()
+                    START_STICKY
+                }
+            }
+
+            else -> START_NOT_STICKY
+            }
+        } finally {
+            synchronized(queueLock) {
+                stopGuard.startCommandFinished()
             }
         }
 
-        if (intent == null) {
-            // The system restarted us (START_STICKY) after reclaiming the
-            // process. Pick up whatever was left unfinished rather than stop
-            // again — the whole point of the sticky restart is that a background
-            // kill does not silently halt the queue.
-            resumeUnfinishedFromDb()
-            return START_STICKY
-        }
-
-        val bookId = intent.getIntExtra(EXTRA_BOOK_ID, -1) ?: -1
-        if (bookId == -1) {
-            stopIfIdle()
-            return START_NOT_STICKY
-        }
-
-        val force = intent.getBooleanExtra(EXTRA_FORCE, false)
-        // A cancelled service can be started again by a new request; clear the
-        // latch so the new run is allowed to report progress. The current-book
-        // and pending checks must share the worker/resume lock, or a request can
-        // enqueue the book in the gap between those two transitions.
-        stopping = false
-        synchronized(queueLock) {
-            val alreadyCurrent = bookId == currentBookId
-            if (!alreadyCurrent && force) forced.add(bookId)
-            cancelled.remove(bookId)
-            if (!alreadyCurrent && pending.add(bookId)) {
-                queue.trySend(bookId)
-            }
-        }
-        acquireWakeLock()
-        return START_STICKY
+        stopIfIdle()
+        return result
     }
 
     override fun onDestroy() {
         stopping = true
+        notificationThrottle.reset()
         mascotToken?.let {
             mascotStatus.cancel(it)
             mascotToken = null
@@ -264,8 +305,17 @@ class NovelAnalysisService : Service() {
                         // cancellation uses, so it cannot observe a current
                         // book with a not-yet-assigned job.
                         analysisJob = launch {
-                            runCatching {
+                            try {
                                 analyzer.analyze(bookId, force = forced.remove(bookId))
+                            } catch (cancellation: CancellationException) {
+                                // Never swallow cancellation: rethrow so this job
+                                // actually ends cancelled rather than masquerading
+                                // as a finished analysis.
+                                throw cancellation
+                            } catch (failure: Throwable) {
+                                // Failures are surfaced through the analyzer's own
+                                // progress flow; nothing to do here.
+                                logI(TAG, "Analysis of book [$bookId] crashed: $failure")
                             }
                         }
                         false
@@ -280,6 +330,7 @@ class NovelAnalysisService : Service() {
                 }
 
                 logI(TAG, "Analysing book [$bookId].")
+                announceClaimed(bookId)
                 // join rather than fire-and-forget keeps books strictly one at
                 // a time while ACTION_CANCEL can cancel this child job.
                 analysisJob?.join()
@@ -300,30 +351,83 @@ class NovelAnalysisService : Service() {
      */
     private fun resumeUnfinishedFromDb() {
         acquireWakeLock()
+        synchronized(queueLock) {
+            stopGuard.resumeBegan()
+        }
         scope.launch {
-            database.analysisDao.getUnfinishedAnalyses().forEach {
-                synchronized(queueLock) {
-                    if (it.bookId != currentBookId && pending.add(it.bookId)) {
-                        queue.trySend(it.bookId)
+            try {
+                database.analysisDao.getUnfinishedAnalyses().forEach {
+                    synchronized(queueLock) {
+                        if (it.bookId != currentBookId && pending.add(it.bookId)) {
+                            queue.trySend(it.bookId)
+                        }
                     }
                 }
+            } finally {
+                synchronized(queueLock) {
+                    stopGuard.resumeFinished()
+                }
+                stopIfIdle()
             }
-            stopIfIdle()
         }
     }
 
     private fun stopIfIdle() {
-        if (currentBookId != null) return
-        if (!queue.isEmpty) return
-        mascotToken?.let {
-            mascotStatus.cancel(it)
-            mascotToken = null
+        if (stopping) return
+        var tokenToCancel: Long? = null
+        val finalized = synchronized(queueLock) {
+            val candidateStartId = stopGuard.stopCandidate(
+                hasCurrentBook = currentBookId != null,
+                hasPendingBooks = pending.isNotEmpty()
+            ) ?: return@synchronized false
+
+            // Keep this framework side effect in the same critical section as
+            // the queue decision. onStartCommand takes queueLock before publishing
+            // a newer start, so work cannot appear after a successful stop request
+            // but before foreground/wake-lock teardown.
+            if (!stopSelfResult(candidateStartId) || !stopGuard.canFinalizeStop(
+                    candidateStartId = candidateStartId,
+                    hasCurrentBook = currentBookId != null,
+                    hasPendingBooks = pending.isNotEmpty()
+                )
+            ) {
+                false
+            } else {
+                tokenToCancel = mascotToken
+                mascotToken = null
+                stopping = true
+                notificationThrottle.reset()
+                _active.value = null
+                releaseWakeLock()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                true
+            }
         }
-        stopping = true
-        _active.value = null
-        releaseWakeLock()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (finalized) tokenToCancel?.let { mascotStatus.cancel(it) }
+    }
+
+    /**
+     * Posts a book-specific RUNNING notification the moment the worker claims
+     * a book, before the analyzer's first event. Whole-file pipeline stages
+     * (text extraction, metadata lookup) can stay silent for minutes, and the
+     * generic "Preparing analysis" card sitting there the whole time reads as
+     * a hang. Runs on the worker dispatcher; a missing title (deleted book)
+     * falls back to a generic line.
+     */
+    private suspend fun announceClaimed(bookId: Int) {
+        if (stopping) return
+        val title = runCatching {
+            database.bookDao.findBookById(bookId)?.title
+        }.getOrNull().orEmpty()
+        val placeholder = AnalysisProgress(
+            bookId = bookId,
+            bookTitle = title,
+            stage = com.skald.domain.model.analysis.AnalysisStage.IMPORT,
+            status = AnalysisStatus.RUNNING,
+            updatedAt = System.currentTimeMillis()
+        )
+        _active.value = placeholder
+        notifyProgressImmediately(placeholder)
     }
 
     private fun startForegroundWith(notification: android.app.Notification) {
@@ -364,6 +468,27 @@ class NovelAnalysisService : Service() {
      * be findable, not intrusive. It goes away by itself when the queue empties.
      */
     private fun notifyProgress(progress: AnalysisProgress) {
+        if (progress.status == AnalysisStatus.CANCELLED) {
+            notificationThrottle.reset()
+            return
+        }
+
+        when (val decision = notificationThrottle.offer(progress, SystemClock.elapsedRealtime())) {
+            AnalysisNotificationThrottle.Decision.Immediate -> notifyProgressImmediately(progress)
+            is AnalysisNotificationThrottle.Decision.Schedule -> scope.launch {
+                delay(decision.delayMillis)
+                notificationThrottle.consumeScheduled(
+                    decision.token,
+                    SystemClock.elapsedRealtime()
+                )?.let {
+                    notifyProgressImmediately(it)
+                }
+            }
+            AnalysisNotificationThrottle.Decision.Ignore -> Unit
+        }
+    }
+
+    private fun notifyProgressImmediately(progress: AnalysisProgress) {
         when (progress.status) {
             // A failure is worth a dismissible notification; a cancellation is
             // the user having just asked for this to go away, so it gets none.
@@ -422,7 +547,12 @@ class NovelAnalysisService : Service() {
     private fun idleNotification(): android.app.Notification =
         baseNotification()
             .setContentTitle(getString(R.string.analysis_notification_starting))
-            .setProgress(0, 0, true)
+            // Determinate-at-zero, NOT indeterminate: the first real progress
+            // event can lag minutes behind on huge books (whole-file PDF text
+            // extraction emits nothing until done), and an indeterminate bar
+            // in that window reads as an infinite hang. A parked 0% bar with
+            // the tap-through intent reads as "working".
+            .setProgress(100, 0, false)
             .setOngoing(true)
             .build()
 
@@ -432,6 +562,21 @@ class NovelAnalysisService : Service() {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            // Tapping the shade entry must return to the app; without this the
+            // notification is inert decoration.
+            .setContentIntent(openAppPendingIntent())
+
+    private fun openAppPendingIntent(): PendingIntent {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            ?: Intent()
+        return PendingIntent.getActivity(
+            this,
+            /* requestCode = */ 0,
+            launch,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
 
     private fun cancelIntent(bookId: Int): PendingIntent = PendingIntent.getService(
         this,
@@ -463,6 +608,7 @@ class NovelAnalysisService : Service() {
         private const val NOTIFICATION_ID = 4023
         private const val EXTRA_BOOK_ID = "book_id"
         private const val EXTRA_FORCE = "force"
+        private const val ACTION_ANALYZE = "com.skald.action.ANALYZE_BOOK"
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_ANALYSIS"
         private const val ACTION_RESUME_ALL = "com.skald.action.RESUME_ANALYSIS"
 
@@ -475,7 +621,11 @@ class NovelAnalysisService : Service() {
 
         fun analyze(context: Context, bookId: Int, force: Boolean = false) {
             requestBatteryExemption(context)
+            // The action is load-bearing: onStartCommand dispatches on
+            // intent?.action, and an actionless intent would be mistaken for a
+            // START_STICKY restart and resume from an empty DB instead of queueing.
             val intent = Intent(context, NovelAnalysisService::class.java)
+                .setAction(ACTION_ANALYZE)
                 .putExtra(EXTRA_BOOK_ID, bookId)
                 .putExtra(EXTRA_FORCE, force)
             runCatching { context.startForegroundService(intent) }

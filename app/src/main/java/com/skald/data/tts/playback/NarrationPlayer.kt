@@ -174,6 +174,13 @@ class NarrationPlayer(
 
     /** Re-synthesize from the current audible sentence, e.g. after a speed change. */
     fun restartCurrent() {
+        // Speed only ever reached the state on setPlaylist, so changing it
+        // mid-book re-rendered the audio but left the UI showing the old
+        // value — which read as "the speed control does nothing". Republish
+        // it here, along with the duration estimate that depends on it.
+        _state.update {
+            it.copy(speed = speed(), durationMs = estimateMsUpTo(utterances.size))
+        }
         // The synthesis index runs ahead of what is actually being heard (the
         // track buffer is a few seconds deep), so restarting from `index` would
         // skip the tail of the sentence the listener can still hear. Pick the
@@ -292,10 +299,12 @@ class NarrationPlayer(
                     // MediaSession back to "playing" while no audio moves —
                     // system UIs then advance their scrubber on their own.
                     status = if (current.status == NarrationStatus.PAUSED) current.status
-                    else NarrationStatus.PLAYING,
-                    index = i,
-                    speaker = utterance.speaker,
-                    text = utterance.text
+                    else NarrationStatus.PLAYING
+                    // Deliberately NO index/text here: synthesis runs ahead of
+                    // the speaker (wildly so on engines with per-sentence retry
+                    // latency), and this field is what the player displays as
+                    // "now playing". The position loop below republishes it
+                    // from the playback head, which is what the listener hears.
                 )
             }
 
@@ -362,6 +371,11 @@ class NarrationPlayer(
                 // spinning for ever re-reading a dead track.
                 val status = _state.value.status
                 if (status == NarrationStatus.ENDED || status == NarrationStatus.ERROR) break
+                // Paused: publish nothing. The head should be frozen anyway,
+                // but some OEM AudioTrack implementations keep ticking it
+                // while writes are still draining into the buffer — which is
+                // exactly when the user is staring at a paused progress bar.
+                if (status == NarrationStatus.PAUSED) continue
                 val frames = runCatching { track.playbackHeadPosition.toLong() }.getOrNull()
                     ?: continue
                 // playbackHeadPosition is an unsigned 32-bit count in a signed
@@ -373,11 +387,27 @@ class NarrationPlayer(
                 // the overlay dark during that gap instead of racing the voice.
                 val audible = if (frames > 0) audibleIndexAt(frames) else -1
                 _state.update { current ->
-                    current.copy(
-                        positionMs = played,
-                        durationMs = maxOf(current.durationMs, played),
-                        audibleIndex = audible
-                    )
+                    // The visible sentence follows the playback head, not the
+                    // synthesis loop: this is the line the "now playing" UI
+                    // shows, and it must be what is actually being heard.
+                    val audibleChanged = audible != current.audibleIndex
+                    if (audible >= 0 && audibleChanged) {
+                        val utterance = utterances.getOrNull(audible)
+                        current.copy(
+                            positionMs = played,
+                            durationMs = maxOf(current.durationMs, played),
+                            audibleIndex = audible,
+                            index = audible,
+                            speaker = utterance?.speaker,
+                            text = utterance?.text.orEmpty()
+                        )
+                    } else {
+                        current.copy(
+                            positionMs = played,
+                            durationMs = maxOf(current.durationMs, played),
+                            audibleIndex = audible
+                        )
+                    }
                 }
             }
         }

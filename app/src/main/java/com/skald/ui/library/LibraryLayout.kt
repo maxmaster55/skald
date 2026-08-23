@@ -16,12 +16,14 @@ fun LibraryLayout(
     layout: LibraryLayout,
     gridSize: Int,
     autoGridSize: Boolean,
+    header: (@Composable () -> Unit)? = null,
     itemContent: @Composable (book: SelectableBook) -> Unit
 ) {
     when (layout) {
         LibraryLayout.LIST -> {
             LibraryListLayout(
                 books = books,
+                header = header,
                 itemContent = itemContent
             )
         }
@@ -31,6 +33,7 @@ fun LibraryLayout(
                 books = books,
                 gridSize = gridSize,
                 autoGridSize = autoGridSize,
+                header = header,
                 itemContent = itemContent
             )
         }

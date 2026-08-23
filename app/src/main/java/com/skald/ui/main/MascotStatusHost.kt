@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,12 +32,20 @@ import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.ui.MaterialBot
 import com.skald.presentation.mascot.MascotStatus
 import com.skald.presentation.mascot.MascotStatusController
+import com.skald.presentation.mascot.mascotExpression
+import com.skald.presentation.widget.NarrationPlaybackBridge
 import com.maxmaster.materialmascot.live.BotStage
 import com.maxmaster.materialmascot.live.DIZZY_FACE_THRESHOLD
 import com.maxmaster.materialmascot.live.LocalShakeDizzy
 import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.settings.general.components.currentMascotConfig
 import kotlinx.coroutines.delay
+import com.skald.presentation.mascot.LocalMascotActionSink
+import com.skald.presentation.mascot.mascotColor
+import com.skald.presentation.mascot.eyeColorFor
+import com.skald.presentation.mascot.MascotPaletteEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 
 /**
  * Keeps the companion visible throughout the app and turns real background
@@ -57,13 +66,11 @@ fun MascotStatusHost(
 
     val configured = currentMascotConfig()
     val reactsToStatus = settings.mascotReactToStatus.value
-    val botState = if (!reactsToStatus) configured.state else when (state.status) {
-        MascotStatus.SUCCESS -> BotState.Happy
-        MascotStatus.ERROR -> BotState.Alert
-        MascotStatus.SLOW -> BotState.Sleepy
-        MascotStatus.WORKING -> BotState.Working
-        MascotStatus.IDLE -> configured.state
-    }
+    // The shared action-to-expression table drives the face; without it the
+    // bot simply rests in its configured state.
+    val botState =
+        if (reactsToStatus) mascotExpression(state.status, state.operation) ?: configured.state
+        else configured.state
 
     // App awareness: greet a theme flip with a wink once the new coat lands.
     val surfaceLuminance = MaterialTheme.colorScheme.surface.luminance()
@@ -78,14 +85,35 @@ fun MascotStatusHost(
         delay(1600)
         celebrating = false
     }
-    val awareState = if (celebrating && state.status == MascotStatus.IDLE) {
-        BotState.Happy
-    } else {
-        botState
+    // Precedence: dizzy Silly > greeting Greet > theme-celebrate Happy >
+    // narration Narrating > the status expression above.
+    val awareState = when {
+        // Fresh app open or return: an actual hello — lean in, hop, wave.
+        // This used to borrow Love, which reads as adoration, not greeting.
+        state.greeting && state.status == MascotStatus.IDLE -> BotState.Greet
+        // App awareness: greet a theme flip with a wink once the new coat lands.
+        celebrating && state.status == MascotStatus.IDLE -> BotState.Happy
+        // Reads along while an audiobook is playing.
+        reactsToStatus && state.status == MascotStatus.IDLE &&
+            !state.greeting && NarrationPlaybackBridge.isPlaying -> BotState.Narrating
+        else -> botState
     }
     // Shaken too hard: the wobble takes over the face until it sobers up.
     // Reading the level here subscribes the host for the dizzy spell only —
     // the decay ticks a couple of seconds, then this stops recomposing.
+    // Tint follows whoever is speaking, easing between voices on the same
+    // curve the player uses so the two surfaces agree.
+    val speaker = NarrationPlaybackBridge.speaker
+    val speakingColor = if (speaker != null) {
+        animateColorAsState(
+            targetValue = speaker.mascotColor(),
+            animationSpec = tween(durationMillis = 550, easing = MascotPaletteEasing),
+            label = "pillSpeakerColor"
+        ).value
+    } else {
+        null
+    }
+
     val dizzy = LocalShakeDizzy.current
     val shownState =
         if (dizzy != null && dizzy.level.floatValue > DIZZY_FACE_THRESHOLD) BotState.Silly
@@ -97,6 +125,7 @@ fun MascotStatusHost(
         MascotStatus.SUCCESS -> R.string.mascot_status_success
         MascotStatus.ERROR -> R.string.mascot_status_error
     }
+    val action = LocalMascotActionSink.current?.value
     val active = reactsToStatus && state.status != MascotStatus.IDLE
 
     Surface(
@@ -110,22 +139,32 @@ fun MascotStatusHost(
     ) {
         Row(
             modifier = Modifier.padding(
-                horizontal = if (active) 10.dp else 3.dp,
-                vertical = 3.dp
+                // Symmetric padding in both states; active carries text so it
+                // needs room against the extraLarge corner radius.
+                horizontal = if (active) 12.dp else 3.dp,
+                vertical = if (active) 12.dp else 3.dp
             ),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // On a screen that published an action the bot IS that button, so
+            // it announces the verb rather than its own status.
             CompanionBot(
                 size = 42.dp,
                 state = shownState,
-                contentDescription = stringResource(description)
+                // Every bot in the app wears the voice that is speaking, not
+                // just the one inside the player.
+                color = speakingColor,
+                eyeColor = speakingColor?.let { eyeColorFor(it) },
+                contentDescription = stringResource(action?.label ?: description),
+                onClick = action?.onClick
             )
             if (active) {
                 Text(
                     text = stringResource(description),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.widthIn(max = 260.dp)
                 )
             }
         }

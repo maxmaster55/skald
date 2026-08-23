@@ -7,7 +7,9 @@
 package com.skald.ui.library
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
@@ -25,6 +27,7 @@ import com.skald.presentation.library.model.LibrarySortOrder
 import com.skald.presentation.library.model.LibraryTitlePosition
 import com.skald.presentation.library.model.SelectableBook
 import com.skald.ui.theme.DefaultTransition
+import com.skald.presentation.online.OnlineSearchBus
 
 @Composable
 fun LibraryPager(
@@ -45,6 +48,7 @@ fun LibraryPager(
     showProgress: Boolean,
     isLoading: Boolean,
     isRefreshing: Boolean,
+    searchQuery: String,
     selectBook: (LibraryEvent.OnSelectBook) -> Unit,
     navigateToBrowse: (LibraryEvent.OnNavigateToBrowse) -> Unit,
     navigateToBookInfo: (LibraryEvent.OnNavigateToBookInfo) -> Unit,
@@ -127,24 +131,34 @@ fun LibraryPager(
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (!isLoading && !isRefreshing && !hasSelectedItems && resume != null && category.value.isNotEmpty()) {
-                ResumeCompanionCard(
-                    history = resume,
-                    navigateToReader = { id ->
-                        navigateToReader(LibraryEvent.OnNavigateToReader(id))
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 4.dp)
-                )
-            }
-            DefaultTransition(visible = !isLoading) {
-                LibraryLayout(
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                DefaultTransition(visible = !isLoading) {
+                    LibraryLayout(
                     books = category.value,
                     gridSize = gridSize,
                     autoGridSize = autoGridSize,
-                    layout = layout
+                    layout = layout,
+                    // The resume companion scrolls WITH the grid: it is the
+                    // leading item inside the scrolling container rather than a
+                    // pinned header above it.
+                    header = if (!isLoading && !isRefreshing && !hasSelectedItems &&
+                        resume != null && category.value.isNotEmpty()
+                    ) {
+                        {
+                            ResumeCompanionCard(
+                                history = resume,
+                                navigateToReader = { id ->
+                                    navigateToReader(LibraryEvent.OnNavigateToReader(id))
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                            )
+                        }
+                    } else {
+                        null
+                    }
                 ) { book ->
                     LibraryItem(
                         book = book,
@@ -183,8 +197,10 @@ fun LibraryPager(
                 isLoading = isLoading,
                 isRefreshing = isRefreshing,
                 isBooksEmpty = category.value.isEmpty(),
+                searchQuery = searchQuery,
                 navigateToBrowse = navigateToBrowse
             )
+            }
         }
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -29,11 +30,13 @@ import com.skald.R
 import com.skald.presentation.browse.BrowseEvent
 import com.skald.presentation.browse.model.BrowseLayout
 import com.skald.presentation.browse.model.SelectableFile
+import com.skald.presentation.online.OnlineScreen
 import com.skald.ui.common.components.common.IconButton
 import com.skald.ui.common.components.common.SearchTextField
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.components.top_bar.TopAppBar
 import com.skald.ui.common.components.top_bar.TopAppBarData
+import com.skald.ui.navigator.LocalNavigator
 import com.skald.ui.navigator.NavigatorIconButton
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +69,8 @@ fun BrowseTopBar(
             }
         }
     }
+
+    val navigator = LocalNavigator.current
 
     val animatedFilterIconColor = animateColorAsState(
         if (includedFilterItems.isNotEmpty()) {
@@ -107,6 +112,13 @@ fun BrowseTopBar(
                         color = animatedFilterIconColor.value
                     ) {
                         showFilterBottomSheet(BrowseEvent.OnShowFilterBottomSheet)
+                    }
+                    IconButton(
+                        icon = Icons.Outlined.Public,
+                        contentDescription = R.string.online_screen,
+                        disableOnClick = false
+                    ) {
+                        navigator?.push(OnlineScreen)
                     }
                     NavigatorIconButton()
                 }

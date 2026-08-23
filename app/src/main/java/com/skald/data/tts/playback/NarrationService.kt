@@ -74,6 +74,7 @@ class NarrationService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        createErrorChannel()
         mediaSession = MediaSessionCompat(this, "SkaldNarration").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() { session.play() }
@@ -106,6 +107,10 @@ class NarrationService : Service() {
                 // The home-screen widget mirrors the app bot: happy while a
                 // book is actually being read aloud, idle otherwise.
                 val playing = state.status == NarrationStatus.PLAYING
+                // Published for every bot in the app, not just the widget: the
+                // pill and any other companion wear the speaking face and the
+                // current voice's color from here.
+                NarrationPlaybackBridge.speaker = state.speaker.takeIf { playing }
                 if (NarrationPlaybackBridge.isPlaying != playing) {
                     NarrationPlaybackBridge.isPlaying = playing
                     BotWidgetProvider.refresh(this@NarrationService)
@@ -120,7 +125,18 @@ class NarrationService : Service() {
                     // IDLE is also the state before the first sentence is ready,
                     // so it must not tear the service down — only a finished book
                     // (ENDED), a failed start (ERROR), or an explicit stop does that.
-                    NarrationStatus.ENDED, NarrationStatus.ERROR -> stopPlayback()
+                    NarrationStatus.ENDED -> stopPlayback()
+                    // A failure must stay visible: post a standalone dismissible
+                    // error card carrying the reason, THEN tear the media surface
+                    // down. Tearing down first (the old behaviour) removed every
+                    // trace of the failure within one frame — the session's ERROR
+                    // state survives here on purpose, so the in-app player banner
+                    // keeps showing it too.
+                    NarrationStatus.ERROR -> {
+                        postErrorNotification(state)
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                     NarrationStatus.IDLE -> Unit
                 }
             }
@@ -167,6 +183,51 @@ class NarrationService : Service() {
         sleepTimerJob?.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    /**
+     * A dismissible failure card, separate from the media notification id so
+     * tearing the media surface down cannot take it with it. It names the
+     * reason and opens the player when tapped.
+     */
+    private fun postErrorNotification(state: NarrationState) {
+        val contentIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java)
+                .setAction(ACTION_OPEN_PLAYER)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                ),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(this, ERROR_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.tts_failed_title))
+            .setContentText(state.errorMessage?.ifBlank { null } ?: getString(R.string.tts_failed_generic))
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText(state.errorMessage ?: getString(R.string.tts_failed_generic))
+            )
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .build()
+        NotificationManagerCompat.from(this).notify(ERROR_NOTIFICATION_ID, notification)
+    }
+
+    private fun createErrorChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        NotificationManagerCompat.from(this).createNotificationChannel(
+            NotificationChannel(
+                ERROR_CHANNEL_ID,
+                // Its own name: two channel rows both reading "Narration
+                // playback" cannot be told apart in system notification
+                // settings, which is the whole point of splitting them.
+                getString(R.string.tts_playback_errors_channel),
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+        )
     }
 
     /** Pause playback after [minutes]; 0 cancels a running timer. */
@@ -389,7 +450,9 @@ class NarrationService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "tts_playback"
+        private const val ERROR_CHANNEL_ID = "tts_playback_errors"
         private const val NOTIFICATION_ID = 4022
+        private const val ERROR_NOTIFICATION_ID = 4024
 
         const val ACTION_TOGGLE = "com.skald.action.TOGGLE"
         const val ACTION_NEXT = "com.skald.action.NEXT"

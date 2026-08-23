@@ -42,7 +42,10 @@ class EmbeddingStage(
     private val batchSize = 24
 
     override suspend fun run(context: AnalysisContext, report: suspend (StageProgress) -> Unit) {
-        val engine = embeddings.engine()
+        // This stage runs in a long-lived foreground service and must remain
+        // stable after HOME or screen-off. Interactive search keeps its own
+        // GPU-capable MediaPipe instance through the provider's default policy.
+        val engine = embeddings.engine(EmbeddingEngineProvider.Use.BACKGROUND_ANALYSIS)
         if (!engine.isReady()) {
             report(StageProgress(0, 0, "Embedding model unavailable"))
             return

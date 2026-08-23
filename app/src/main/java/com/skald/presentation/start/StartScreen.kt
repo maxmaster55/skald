@@ -43,6 +43,9 @@ object StartScreen : Screen, Parcelable {
     const val SCAN_SETTINGS = "scan_settings"
 
     @IgnoredOnParcel
+    const val AI_MODELS = "ai_models"
+
+    @IgnoredOnParcel
     const val DONE = "done"
 
     @SuppressLint("InlinedApi")
@@ -50,6 +53,7 @@ object StartScreen : Screen, Parcelable {
     override fun Content() {
         val navigator = LocalNavigator.current
         val settingsModel = hiltViewModel<SettingsModel>()
+        val startModel = hiltViewModel<StartModel>()
         val settings = LocalSettings.current
         val activity = LocalActivity.current
 
@@ -71,8 +75,9 @@ object StartScreen : Screen, Parcelable {
             stackEvent = stackEvent.value,
             languages = languages,
             updateLanguage = { settingsModel.onEvent(SettingsEvent.OnUpdateLanguage(it)) },
+            startModel = startModel,
             navigateForward = {
-                if (currentPage.intValue + 1 == 4) {
+                if (currentPage.intValue + 1 == 5) {
                     return@StartContent
                 }
 

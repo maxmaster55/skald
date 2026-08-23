@@ -11,8 +11,10 @@ import androidx.compose.runtime.Composable
 @Composable
 fun StartDone(
     navigateToBrowse: () -> Unit,
+    greet: () -> Unit
 ) {
     StartDoneScaffold(
         navigateToBrowse = navigateToBrowse,
+        greet = greet
     )
 }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Skald — audiobook-first eBook reader with on-device neural TTS.
+  ~ Copyright (C) 2026 Skald contributors
+  ~ SPDX-License-Identifier: GPL-3.0-only
+  -->
+
+<resources>
+    <!--
+      Widget frame inset. Launchers already apply grid-level widget margins,
+      so this stays small: at the 40dp minimum cell, 10dp per side used to
+      leave the bot only ~20dp of drawing space (half the cell wasted).
+    -->
+    <dimen name="widget_bot_padding">6dp</dimen>
+</resources>

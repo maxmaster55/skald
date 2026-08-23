@@ -9,12 +9,17 @@ package com.skald.data.tts
 
 import android.app.Application
 import com.skald.domain.tts.TtsModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.BufferedInputStream
@@ -156,11 +161,11 @@ class TtsModelInstaller @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    private suspend inline fun download(
+    private suspend fun download(
         url: String,
         destination: File,
         expectedBytes: Long,
-        onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+        onProgress: suspend (bytesRead: Long, totalBytes: Long) -> Unit
     ) {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -168,46 +173,64 @@ class TtsModelInstaller @Inject constructor(
             instanceFollowRedirects = true
         }
 
-        try {
-            // Reject error responses before reading any body: a gated (401/403)
-            // or missing (404) file must surface as a readable failure instead of
-            // a cryptic socket error, and never be written to disk as a .gguf.
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                val reason = when (code) {
-                    401, 403 -> "access denied — this model may be gated"
-                    else -> "server error"
+        // HttpURLConnection.read() blocks the IO thread, so the
+        // ensureActive() inside the loop cannot interrupt a read that is
+        // already in flight. A watcher child cancelled together with us
+        // closes the socket under that read — cancel aborts immediately
+        // instead of hanging until READ_TIMEOUT_MS. (Stable-API stand-in
+        // for Job.invokeOnCompletion(onCancelling = true), which is
+        // internal to kotlinx.coroutines.)
+        coroutineScope {
+            val cancelWatcher = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } catch (cancellation: CancellationException) {
+                    connection.disconnect()
+                    throw cancellation
                 }
-                throw IOException("$reason (HTTP $code) for $url")
             }
-            // Releases are served from a CDN and the length is not always
-            // advertised; fall back to the published estimate so the progress
-            // bar stays determinate.
-            val total = connection.contentLengthLong.takeIf { it > 0 } ?: expectedBytes
-            connection.inputStream.buffered().use { input ->
-                FileOutputStream(destination).use { output ->
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    var read = 0L
-                    var lastReported = 0L
+            try {
 
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        read += count
-
-                        // Emitting per 64 KB read would swamp the UI.
-                        if (read - lastReported >= PROGRESS_INTERVAL_BYTES) {
-                            lastReported = read
-                            onProgress(read, total)
-                        }
+                // Reject error responses before reading any body: a gated (401/403)
+                // or missing (404) file must surface as a readable failure instead of
+                // a cryptic socket error, and never be written to disk as a .gguf.
+                val code = connection.responseCode
+                if (code !in 200..299) {
+                    val reason = when (code) {
+                        401, 403 -> "access denied — this model may be gated"
+                        else -> "server error"
                     }
-                    onProgress(read, total)
+                    throw IOException("$reason (HTTP $code) for $url")
                 }
+                // Releases are served from a CDN and the length is not always
+                // advertised; fall back to the published estimate so the progress
+                // bar stays determinate.
+                val total = connection.contentLengthLong.takeIf { it > 0 } ?: expectedBytes
+                connection.inputStream.buffered().use { input ->
+                    FileOutputStream(destination).use { output ->
+                        val buffer = ByteArray(BUFFER_SIZE)
+                        var read = 0L
+                        var lastReported = 0L
+
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            read += count
+
+                            // Emitting per 64 KB read would swamp the UI.
+                            if (read - lastReported >= PROGRESS_INTERVAL_BYTES) {
+                                lastReported = read
+                                onProgress(read, total)
+                            }
+                        }
+                        onProgress(read, total)
+                    }
+                }
+            } finally {
+                cancelWatcher.cancel()
             }
-        } finally {
-            connection.disconnect()
         }
     }
 

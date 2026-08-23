@@ -36,14 +36,12 @@ private val SplashInk = Color(0xFF0A0A0C)
  * screen until settings finish initializing AND a short minimum beat passes,
  * then it fades into the app.
  *
- * The field stays ink for brand consistency in either theme; the ball swaps
- * to match: paper ball with ink eyes in light theme, a slightly raised ink
- * ball with paper eyes in dark theme.
+ * The field stays ink for brand consistency in either theme (the companion
+ * itself keeps its themed colors from the app palette).
  */
 @Composable
 fun BotSplashOverlay(
-    visible: Boolean,
-    darkTheme: Boolean
+    visible: Boolean
 ) {
     AnimatedVisibility(
         visible = visible,

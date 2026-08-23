@@ -9,12 +9,14 @@ package com.skald.data.analysis
 
 import com.skald.core.log.logE
 import com.skald.core.log.logI
+import com.skald.data.analysis.genre.GenreDetector
 import com.skald.data.analysis.stages.ChapterDetectionStage
 import com.skald.data.analysis.stages.CharacterExtractionStage
 import com.skald.data.analysis.stages.EmbeddingStage
 import com.skald.data.analysis.stages.MetadataStage
 import com.skald.data.analysis.stages.RelationshipExtractionStage
 import com.skald.data.analysis.stages.TextExtractionStage
+import com.skald.data.converter.StringListConverter
 import com.skald.data.local.dto.AnalysisStageEntity
 import com.skald.data.local.dto.BookAnalysisEntity
 import com.skald.data.local.room.BookDatabase
@@ -63,10 +65,14 @@ class NovelAnalyzer @Inject constructor(
     private val ttsPreferences: TtsPreferences,
     private val metadataSearch: com.skald.data.metadata.BookMetadataSearch,
     private val coverImageHandler: com.skald.domain.service.CoverImageHandler,
-    private val audiobookStorage: com.skald.data.audiobook.AudiobookStorage
+    private val audiobookStorage: com.skald.data.audiobook.AudiobookStorage,
+    private val genreDetector: GenreDetector
 ) {
 
     private val _progress = MutableStateFlow<AnalysisProgress?>(null)
+
+    /** Formats genres for storage exactly as the entity's converter does. */
+    private val stringListConverter = StringListConverter()
 
     /** The live view for the notification and any screen that happens to be open. */
     val progress = _progress.asStateFlow()
@@ -202,6 +208,13 @@ class NovelAnalyzer @Inject constructor(
                     null
                 )
                 logI(TAG, "Stage $stage complete for [$bookId].")
+
+                // Genres ride along right after the text exists, while the
+                // parse is still warm in the context. A side product, not a
+                // stage: it must never fail the run that produced it.
+                if (stage == AnalysisStage.TEXT_EXTRACTION) {
+                    detectAndPersistGenres(bookId, context)
+                }
             }
 
             publish(
@@ -270,6 +283,36 @@ class NovelAnalyzer @Inject constructor(
         if (_progress.value?.bookId == bookId) _progress.value = null
     }
 
+    /**
+     * Detects the book's genres from the opening slice of its extracted text
+     * and writes them straight to the book row.
+     *
+     * Wrapped tight on purpose: detection is a bonus feature, and any failure
+     * in it — no model, a Room hiccup, anything — must leave the analysis run
+     * untouched. Cancellation still propagates; stopping an analysis is not a
+     * genre failure to swallow.
+     */
+    private suspend fun detectAndPersistGenres(bookId: Int, context: AnalysisContext) {
+        try {
+            val sample = buildString {
+                for (paragraph in context.paragraphs()) {
+                    append(paragraph.text).append('\n')
+                    if (length >= GENRE_SAMPLE_CHARS) break
+                }
+            }.take(GENRE_SAMPLE_CHARS)
+
+            val genres = genreDetector.detect(sample)
+            if (genres.isEmpty()) return
+
+            database.bookDao.updateGenres(bookId, stringListConverter.fromStringList(genres))
+            logI("GenreDetect", "Genres for [$bookId]: $genres")
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            logE("GenreDetect", "Genre detection failed for [$bookId]; continuing: ${error.message}")
+        }
+    }
+
     private suspend fun markStage(
         bookId: Int,
         stage: AnalysisStage,
@@ -293,5 +336,8 @@ class NovelAnalyzer @Inject constructor(
 
     private companion object {
         const val PERSIST_INTERVAL_MS = 1_000L
+
+        /** Opening slice handed to genre detection, not the whole novel. */
+        const val GENRE_SAMPLE_CHARS = 40_000
     }
 }

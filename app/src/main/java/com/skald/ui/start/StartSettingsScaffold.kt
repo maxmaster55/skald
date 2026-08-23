@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.maxmaster.materialmascot.engine.BotState
@@ -60,8 +61,8 @@ fun StartSettingsScaffold(
             // Onboarding owns the stage: the floating pill stays away while
             // the companion greets you personally.
             DisposableEffect(Unit) {
-                BotStage.enter()
-                onDispose { BotStage.exit() }
+                val stageClaim = BotStage.enter()
+                onDispose { BotStage.exit(stageClaim) }
             }
             // The welcome is FROM the bot: it sits on a soft halo disc as the
             // hero of the header, lands waving (Happy), then settles into its
@@ -71,23 +72,29 @@ fun StartSettingsScaffold(
                 delay(1600)
                 greeting = false
             }
-            Spacer(modifier = Modifier.height(18.dp))
+            // The fixed hero budget (halo + welcome copy + spacers) would
+            // crowd out the settings list on compact screens, so scale the
+            // hero down below ~600dp of height and keep the rhythm tight.
+            val compactScreen = LocalConfiguration.current.screenHeightDp < 600
+            val haloSize = if (compactScreen) 120.dp else 172.dp
+            val botSize = if (compactScreen) 104.dp else 148.dp
+            Spacer(modifier = Modifier.height(if (compactScreen) 12.dp else 18.dp))
             Box(
                 modifier = Modifier.align(Alignment.CenterHorizontally),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(172.dp)
+                        .size(haloSize)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
                 )
                 CompanionBot(
-                    size = 148.dp,
-                    state = if (greeting) BotState.Happy else null
+                    size = botSize,
+                    state = if (greeting) BotState.Greet else null
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             StyledText(
                 text = stringResource(
                     id = R.string.start_welcome,
@@ -99,7 +106,7 @@ fun StartSettingsScaffold(
                 ),
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             StyledText(
                 text = stringResource(id = R.string.start_welcome_desc),
                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -108,7 +115,7 @@ fun StartSettingsScaffold(
                 ),
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Box(
                 modifier = Modifier

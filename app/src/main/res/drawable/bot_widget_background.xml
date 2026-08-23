@@ -5,9 +5,8 @@
   ~ SPDX-License-Identifier: GPL-3.0-only
   -->
 
-<!-- Ink pocket so the paper bot reads on any wallpaper -->
+<!-- Kept for compatibility with existing launchers/cached RemoteViews. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#E60A0A0C" />
-    <corners android:radius="22dp" />
+    <solid android:color="@android:color/transparent" />
 </shape>

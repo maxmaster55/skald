@@ -31,6 +31,10 @@ import com.skald.ui.common.helpers.LocalActivity
 import com.skald.presentation.mascot.MascotStatusController
 import com.skald.ui.main.MascotStatusHost
 import androidx.compose.ui.Alignment
+import com.skald.presentation.mascot.MascotAction
+import com.skald.presentation.mascot.LocalMascotActionSink
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
@@ -62,6 +66,9 @@ fun NavigatorTabs(
         ) {
             if (tabletUI) navigationRail()
 
+            // One holder shared by the tab content and the pill beside it:
+            // screens write their action in, the pill reads it out.
+            val mascotAction = remember { mutableStateOf<MascotAction?>(null) }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -73,23 +80,27 @@ fun NavigatorTabs(
                         else 0.dp
                     )
             ) {
-                AnimatedContent(
-                    targetState = currentTab,
-                    transitionSpec = transitionSpec,
-                    content = {
-                        content(it)
-                    }
-                )
+                CompositionLocalProvider(LocalMascotActionSink provides mascotAction) {
+                    AnimatedContent(
+                        targetState = currentTab,
+                        transitionSpec = transitionSpec,
+                        content = {
+                            content(it)
+                        }
+                    )
+                }
                 // Chat owns a larger, persistent companion inside its layout;
                 // other tabs use this compact app-wide status surface. The
                 // pill would overlap chat text there, so it stays hidden.
                 if (showMascot && currentTab !is ChatScreen) {
+                  CompositionLocalProvider(LocalMascotActionSink provides mascotAction) {
                     MascotStatusHost(
                         controller = mascotStatusController,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(12.dp)
                     )
+                  }
                 }
             }
         }

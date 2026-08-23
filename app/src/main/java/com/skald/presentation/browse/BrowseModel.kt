@@ -10,8 +10,10 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.skald.R
+import com.skald.core.log.logE
 import com.skald.core.ui.UIText
 import com.skald.domain.model.file.File
 import com.skald.domain.use_case.book.AddBookUseCase
@@ -34,17 +37,23 @@ import com.skald.presentation.browse.model.NullableBook
 import com.skald.presentation.browse.model.SelectableFile
 import com.skald.presentation.browse.model.SelectableNullableBook
 import com.skald.presentation.library.LibraryScreen
+import com.skald.presentation.mascot.MascotOperation
+import com.skald.presentation.mascot.MascotStatusController
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
+
+private const val TAG = "BrowseModel"
 
 @HiltViewModel
 class BrowseModel @Inject constructor(
     private val addBookUseCase: AddBookUseCase,
     private val getFilesUseCase: GetFilesUseCase,
-    private val getBookFromFileUseCase: GetBookFromFileUseCase
+    private val getBookFromFileUseCase: GetBookFromFileUseCase,
+    private val mascotStatus: MascotStatusController
 ) : ViewModel() {
 
     private val mutex = Mutex()
+    private val refreshMutex = Mutex()
 
     private val _state = MutableStateFlow(BrowseState())
     val state = _state.asStateFlow()
@@ -53,24 +62,24 @@ class BrowseModel @Inject constructor(
     val effects = _effects.asSharedFlow()
 
     init {
-        onEvent(
-            BrowseEvent.OnRefreshList(
-                loading = true,
-                hideSearch = true
-            )
-        )
-
         /* Observe channel - - - - - - - - - - - */
         viewModelScope.launch {
             BrowseScreen.refreshListChannel.receiveAsFlow().collectLatest {
                 onEvent(
                     BrowseEvent.OnRefreshList(
-                        loading = false,
+                        loading = _state.value.isLoading,
                         hideSearch = false
                     )
                 )
             }
         }
+        /* Initial load - - - - - - - - - - - - */
+        onEvent(
+            BrowseEvent.OnRefreshList(
+                loading = true,
+                hideSearch = false
+            )
+        )
         /* - - - - - - - - - - - - - - - - - - - */
     }
 
@@ -82,45 +91,64 @@ class BrowseModel @Inject constructor(
         viewModelScope.launch {
             when (event) {
                 is BrowseEvent.OnRefreshList -> {
-                    refreshJob?.cancel()
-                    refreshJob = viewModelScope.launch(Dispatchers.Default) {
-                        _state.update {
-                            it.copy(
-                                isRefreshing = true,
-                                isLoading = event.loading,
-                                showSearch = if (event.hideSearch) false else it.showSearch
-                            )
-                        }
+                    refreshMutex.withLock {
+                        // Never let expensive SAF directory walks overlap. Wait for
+                        // the superseded scan to stop before starting its replacement.
+                        refreshJob?.cancelAndJoin()
+                        // Inherit the swipe chip if a swipe-refresh is being
+                        // superseded, so its spinner is not silently dropped.
+                        val wasRefreshing = _state.value.isRefreshing
+                        refreshJob = viewModelScope.launch(Dispatchers.Default) {
+                            _state.update {
+                                it.copy(
+                                    isRefreshing = event.showRefreshIndicator || wasRefreshing,
+                                    isLoading = event.loading,
+                                    showSearch = if (event.hideSearch) false else it.showSearch
+                                )
+                            }
 
-                        ensureActive()
-                        val selectableFiles = getFilesUseCase(
-                            if (_state.value.showSearch) _state.value.searchQuery
-                            else ""
-                        ).map { file ->
-                            SelectableFile(
-                                name = file.name,
-                                uri = file.uri.toUri(),
-                                path = file.path,
-                                size = file.size,
-                                lastModified = file.lastModified,
-                                isDirectory = file.isDirectory,
-                                selected = false
-                            )
-                        }
-                        _state.update {
-                            it.copy(
-                                files = selectableFiles,
-                                hasSelectedItems = false,
-                                isLoading = false
-                            )
-                        }
+                            val query = _state.value.let { state ->
+                                if (state.showSearch) state.searchQuery else ""
+                            }
 
-
-                        delay(500) // Delay for UI smoothness
-                        _state.update {
-                            it.copy(
-                                isRefreshing = false
-                            )
+                            try {
+                                val selectableFiles = getFilesUseCase(query).map { file ->
+                                    ensureActive()
+                                    SelectableFile(
+                                        name = file.name,
+                                        uri = file.uri.toUri(),
+                                        path = file.path,
+                                        size = file.size,
+                                        lastModified = file.lastModified,
+                                        isDirectory = file.isDirectory,
+                                        selected = false
+                                    )
+                                }
+                                _state.update {
+                                    it.copy(
+                                        files = selectableFiles,
+                                        selectedItemsCount = 0,
+                                        hasSelectedItems = false,
+                                        isLoading = false,
+                                        isRefreshing = false
+                                    )
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Throwable) {
+                                logE(TAG, "Could not refresh files: ${error.message}")
+                                // Flash the bot so the user sees the refresh
+                                // failure instead of stale data with no hint.
+                                mascotStatus.begin(MascotOperation.SCAN).also(mascotStatus::error)
+                                // Keep the last successful list on transient provider
+                                // failures, but always release loading UI.
+                                _state.update {
+                                    it.copy(
+                                        isLoading = false,
+                                        isRefreshing = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }

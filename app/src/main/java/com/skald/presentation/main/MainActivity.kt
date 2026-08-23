@@ -31,7 +31,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -109,9 +108,6 @@ class MainActivity : AppCompatActivity() {
     private val pendingOpenPlayer = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // No keep-on-screen hold: the static system splash dismisses on the
-        // first frame and the animated companion splash takes over instantly.
-        installSplashScreen()
 
         super.onCreate(savedInstanceState)
 
@@ -271,7 +267,8 @@ class MainActivity : AppCompatActivity() {
                                         // mascot settings page already contains a
                                         // large live preview. Do not float another
                                         // companion over either screen's content.
-                                        if (screen !is ReaderScreen && screen !is MascotSettingsScreen) {
+                                        // Reader included now: narration failures were invisible there.
+                                        if (screen !is MascotSettingsScreen) {
                                             MascotStatusHost(
                                                 mascotStatusController,
                                                 Modifier.align(Alignment.BottomEnd).padding(12.dp)
@@ -294,8 +291,7 @@ class MainActivity : AppCompatActivity() {
                     splashBeatElapsed = true
                 }
                 BotSplashOverlay(
-                    visible = !appInitialized || !splashBeatElapsed,
-                    darkTheme = settings.darkTheme.value.isDark()
+                    visible = !appInitialized || !splashBeatElapsed
                 )
                 }
             }
@@ -327,6 +323,8 @@ class MainActivity : AppCompatActivity() {
         // Same deal for audiobooks a previous process died mid-render: only rows
         // still marked GENERATING are resumed; a run the user stopped stays paused.
         audiobookRepository.resumeUnfinished()
+        // Every open or return: the companion lights up to see you again.
+        mascotStatusController.greet()
     }
 
     override fun onDestroy() {

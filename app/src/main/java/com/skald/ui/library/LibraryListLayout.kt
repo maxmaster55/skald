@@ -20,6 +20,7 @@ import com.skald.ui.common.data.ScrollbarData
 @Composable
 fun LibraryListLayout(
     books: List<SelectableBook>,
+    header: (@Composable () -> Unit)? = null,
     itemContent: @Composable (book: SelectableBook) -> Unit
 ) {
     LazyColumnWithScrollbar(
@@ -27,6 +28,12 @@ fun LibraryListLayout(
         scrollbarSettings = ScrollbarData.primaryScrollbar,
         contentPadding = PaddingValues(8.dp)
     ) {
+        // Optional leading item (the resume card), scrolling with the list.
+        if (header != null) {
+            item(key = "library-header") {
+                header()
+            }
+        }
         items(
             books,
             key = { it.data.id }

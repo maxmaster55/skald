@@ -7,4 +7,8 @@
 <resources>
     <color name="splash_bg_light">#FAFAFA</color>
     <color name="splash_bg_dark">#101010</color>
+    <!-- The single launch background: system splash and window background
+         both use it, so there is no colour step between them. Night value
+         lives in values-night/colors.xml. -->
+    <color name="window_background">@color/splash_bg_light</color>
 </resources>

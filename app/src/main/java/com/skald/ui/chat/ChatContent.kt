@@ -7,12 +7,18 @@
 
 package com.skald.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,35 +43,52 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.ui.MaterialBot
@@ -79,6 +102,8 @@ import com.skald.ui.settings.general.components.currentMascotConfig
 import com.maxmaster.materialmascot.live.LocalShakeDizzy
 import com.maxmaster.materialmascot.live.dizzyWobble
 import com.skald.ui.common.components.common.ThinkingIndicator
+import com.skald.ui.common.helpers.LocalSettings
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Questions about one book, answered from its own text.
@@ -102,7 +127,7 @@ fun ChatContent(
     onReset: () -> Unit,
     onDeleteMessage: (ChatMessage) -> Unit
 ) {
-    val settings = com.skald.ui.common.helpers.LocalSettings.current
+    val settings = LocalSettings.current
     val mascotConfig = currentMascotConfig()
     val dizzy = LocalShakeDizzy.current
     // Keep the companion present in the chat chrome, while letting its face
@@ -113,7 +138,7 @@ fun ChatContent(
         state = when {
             dizzy != null && dizzy.level.floatValue > 0.25f -> BotState.Silly
             generating -> BotState.Thinking
-            messages.lastOrNull() is ChatMessage.Assistant -> BotState.Happy
+            messages.lastOrNull() is ChatMessage.Assistant -> BotState.Smile
             else -> mascotConfig.state
         }
     )
@@ -126,6 +151,11 @@ fun ChatContent(
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    // Long-pressing a bubble parks the message here while its action sheet
+    // is up; null takes the sheet back down.
+    var actionMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = settings.hapticFeedback.value
 
     // Entrance tracking, seeded once per book: the first look at a saved
     // conversation is restored history and never moves, while the messages
@@ -319,7 +349,7 @@ fun ChatContent(
                     }
                 }
 
-                itemsIndexed(messages) { index, message ->
+                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                     // A message that arrived while this screen was already
                     // showing the conversation — or the first message of a
                     // brand-new thread — is a live arrival: it fades and
@@ -341,27 +371,50 @@ fun ChatContent(
                     val messageModifier = Modifier
                         .animateItem()
                         .graphicsLayer { translationY = slideIn.value * 10.dp.toPx() }
+                    // Both gestures lead somewhere destructive: long-press
+                    // raises the action sheet, a leftward fling dismisses
+                    // straight into deletion. The tick before either fires
+                    // is what makes them feel deliberate.
+                    val openActions = {
+                        if (hapticsEnabled) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        actionMessage = message
+                    }
                     when (message) {
-                        is ChatMessage.User -> Bubble(
+                        is ChatMessage.User -> DeletableMessage(
                             modifier = messageModifier,
-                            text = message.text,
-                            alignment = Alignment.CenterEnd,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            textColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ) { MessageActions { onDeleteMessage(message) } }
-
-                        is ChatMessage.Assistant -> Column(modifier = messageModifier) {
+                            onDelete = { onDeleteMessage(message) },
+                            onLongPress = openActions
+                        ) {
                             Bubble(
                                 text = message.text,
-                                alignment = Alignment.CenterStart,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                textColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ) { MessageActions { onDeleteMessage(message) } }
-                            if (message.sources.isNotEmpty()) {
-                                Sources(
-                                    sources = message.sources,
-                                    onOpenSource = onOpenSource
+                                alignment = Alignment.CenterEnd,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                textColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                onLongPress = openActions
+                            )
+                        }
+
+                        is ChatMessage.Assistant -> DeletableMessage(
+                            modifier = messageModifier,
+                            onDelete = { onDeleteMessage(message) },
+                            onLongPress = openActions
+                        ) {
+                            Column {
+                                Bubble(
+                                    text = message.text,
+                                    alignment = Alignment.CenterStart,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    onLongPress = openActions
                                 )
+                                if (message.sources.isNotEmpty()) {
+                                    Sources(
+                                        sources = message.sources,
+                                        onOpenSource = onOpenSource
+                                    )
+                                }
                             }
                         }
                     }
@@ -495,21 +548,189 @@ fun ChatContent(
             }
         )
     }
+
+    actionMessage?.let { target ->
+        MessageActionSheet(
+            message = target,
+            onDismiss = { actionMessage = null },
+            onDelete = {
+                actionMessage = null
+                onDeleteMessage(target)
+            }
+        )
+    }
 }
 
+/**
+ * A message you can get rid of two ways: fling it sideways and it dismisses
+ * straight into deletion over a red reveal, or long-press it for the action
+ * sheet. Both paths answer with a haptic tick before anything disappears.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MessageActions(onDelete: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_message_actions))
+private fun DeletableMessage(
+    modifier: Modifier = Modifier,
+    onDelete: () -> Unit,
+    onLongPress: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    // Gesture state holders below capture these once, so route every read
+    // through remembered refs to stay honest if the setting flips mid-chat.
+    val hapticsEnabled by rememberUpdatedState(
+        LocalSettings.current.hapticFeedback.value
+    )
+    val currentOnDelete by rememberUpdatedState(onDelete)
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val deleteLabel = stringResource(R.string.chat_delete_message)
+    val actionsLabel = stringResource(R.string.chat_message_actions)
+
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) {
+                if (hapticsEnabled) {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                }
+                currentOnDelete()
+                true
+            } else {
+                false
+            }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { StyledText(stringResource(R.string.chat_delete_message)) },
-                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                onClick = { expanded = false; onDelete() }
+    )
+
+    // A light tick the moment a drag commits past the reveal threshold, so
+    // the point of no return is felt rather than guessed.
+    LaunchedEffect(dismissState) {
+        snapshotFlow { dismissState.targetValue }
+            .distinctUntilChanged()
+            .collect { target ->
+                if (target == SwipeToDismissBoxValue.EndToStart && hapticsEnabled) {
+                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                }
+            }
+    }
+
+    Box(
+        modifier = modifier
+            .semantics(mergeDescendants = true) {
+                onLongClick(actionsLabel) { currentOnLongPress(); true }
+                customActions = listOf(
+                    CustomAccessibilityAction(deleteLabel) { currentOnDelete(); true }
+                )
+            }
+    ) {
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = false,
+            enableDismissFromEndToStart = true,
+            backgroundContent = {
+                val revealed =
+                    dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+                val reveal by animateFloatAsState(
+                    targetValue = if (revealed) 1f else 0f,
+                    animationSpec = tween(200),
+                    label = "deleteReveal"
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.large)
+                        .background(
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = reveal)
+                        ),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = reveal),
+                        modifier = Modifier
+                            .padding(horizontal = 28.dp)
+                            .graphicsLayer {
+                                scaleX = 0.6f + 0.4f * reveal
+                                scaleY = 0.6f + 0.4f * reveal
+                            }
+                    )
+                }
+            }
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * What long-pressing a message raises: the message itself for context and one
+ * destructive action, sliding up over a scrim like every other sheet in the
+ * app. Deleting from here mirrors the swipe gesture exactly.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MessageActionSheet(
+    message: ChatMessage,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+        ) {
+            StyledText(
+                text = stringResource(R.string.chat_message_actions),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             )
+            Spacer(Modifier.height(8.dp))
+            StyledText(
+                text = when (message) {
+                    is ChatMessage.User -> message.text
+                    is ChatMessage.Assistant -> message.text
+                },
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontStyle = FontStyle.Italic,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                maxLines = 6
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.chat_delete_message)
+                    ) { onDelete() }
+                    .padding(horizontal = 4.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.width(16.dp))
+                StyledText(
+                    text = stringResource(R.string.chat_delete_message),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+            }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -521,8 +742,12 @@ private fun Bubble(
     alignment: Alignment,
     color: androidx.compose.ui.graphics.Color,
     textColor: androidx.compose.ui.graphics.Color,
+    onLongPress: (() -> Unit)? = null,
     content: @Composable () -> Unit = {}
 ) {
+    // The long-press lives on the bubble surface itself rather than the whole
+    // row, so resting a finger on a source chip never raises the sheet.
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -539,25 +764,24 @@ private fun Bubble(
                     shape = RoundedCornerShape(20.dp),
                     clip = false
                 )
+                .then(
+                    if (onLongPress != null) {
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { currentOnLongPress?.invoke() })
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             if (text.isNotBlank()) {
-                // The actions slot must survive real messages: it carries the
-                // per-message delete menu, which used to vanish whenever the
-                // bubble had text — i.e. always, for anything but the
-                // thinking placeholder. Overlaid at the top end instead.
-                Box {
-                    StyledText(
-                        text = text,
-                        modifier = Modifier.padding(
-                            start = 14.dp,
-                            top = 14.dp,
-                            end = 40.dp,
-                            bottom = 14.dp
-                        ),
-                        style = MaterialTheme.typography.bodyMedium.copy(color = textColor)
-                    )
-                    Box(Modifier.align(Alignment.TopEnd)) { content() }
-                }
+                // Deletion lives on gestures now — swipe or long-press the
+                // bubble — so text gets its full width back.
+                StyledText(
+                    text = text,
+                    modifier = Modifier.padding(14.dp),
+                    style = MaterialTheme.typography.bodyMedium.copy(color = textColor)
+                )
             } else {
                 // Empty text slot — used for the thinking indicator while generating.
                 // The content (ThinkingIndicator) has its own padding, so we only need
@@ -600,17 +824,23 @@ private fun Sources(sources: List<SearchResult>, onOpenSource: (SearchResult) ->
                 )
             )
         }
-        if (expanded) {
-            sources.forEach { source ->
-                TextButton(
-                    onClick = { onOpenSource(source) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    StyledText(
-                        text = source.title,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1
-                    )
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column {
+                sources.forEach { source ->
+                    TextButton(
+                        onClick = { onOpenSource(source) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        StyledText(
+                            text = source.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

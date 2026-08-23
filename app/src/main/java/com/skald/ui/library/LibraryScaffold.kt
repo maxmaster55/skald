@@ -109,6 +109,7 @@ fun LibraryScaffold(
             LibraryPager(
                 resume = resume,
                 books = books,
+                searchQuery = searchQuery,
                 pagerState = pagerState,
                 categories = categories,
                 showDefaultCategory = showDefaultCategory,
@@ -130,10 +131,15 @@ fun LibraryScaffold(
                 navigateToBookInfo = navigateToBookInfo
             )
 
-            BotRefreshIndicator(
-                isRefreshing = isRefreshing,
-                refreshState = refreshState
-            )
+            // The empty-state companion already turns into its working
+            // animation while refreshing. Do not stack a second mascot over
+            // it when the library has no books.
+            if (books.isNotEmpty()) {
+                BotRefreshIndicator(
+                    isRefreshing = isRefreshing,
+                    refreshState = refreshState
+                )
+            }
         }
     }
 }

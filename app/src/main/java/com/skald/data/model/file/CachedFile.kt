@@ -12,6 +12,7 @@ import android.provider.DocumentsContract
 import androidx.compose.runtime.Immutable
 import com.anggrayudi.storage.file.DocumentFileCompat
 import com.anggrayudi.storage.file.getAbsolutePath
+import kotlinx.coroutines.CancellationException
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -136,6 +137,10 @@ class CachedFile(
                     forEach?.invoke(queryFile)
                     cachedFiles.add(queryFile)
                 }
+            } catch (cancelled: CancellationException) {
+                // Callers may make a large recursive walk cooperative from the
+                // callback. Never turn cancellation into a partial file list.
+                throw cancelled
             } catch (e: Exception) {
                 e.printStackTrace()
             }

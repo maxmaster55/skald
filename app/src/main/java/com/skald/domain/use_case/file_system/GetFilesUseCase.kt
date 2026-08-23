@@ -14,6 +14,7 @@ import com.skald.domain.model.file.File
 import com.skald.domain.repository.FileSystemRepository
 import com.skald.presentation.browse.model.BrowseSortOrder
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 
 private const val TAG = "GetFiles"
 
@@ -55,20 +56,22 @@ class GetFilesUseCase @Inject constructor(
             )
         }
 
-        return runCatching {
+        return try {
             fileSystemRepository.searchFiles(query)
                 .getOrThrow()
                 .filterFiles()
                 .sortFiles()
-        }.fold(
-            onSuccess = {
-                logI(TAG, "Successfully found [${it.size}] files.")
-                it
-            },
-            onFailure = {
-                logE(TAG, "Could not find files with error: ${it.message}")
-                emptyList()
-            }
-        )
+                .also { files ->
+                    logI(TAG, "Successfully found [${files.size}] files.")
+                }
+        } catch (cancelled: CancellationException) {
+            // A newer search/refresh superseded this one. Cancellation is control
+            // flow, not a failed scan, and must reach BrowseModel so stale results
+            // never replace the current list.
+            throw cancelled
+        } catch (error: Throwable) {
+            logE(TAG, "Could not find files with error: ${error.message}")
+            throw error
+        }
     }
 }

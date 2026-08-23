@@ -146,10 +146,14 @@ fun BrowseScaffold(
                 navigateToBrowseSettings = navigateToBrowseSettings
             )
 
-            BotRefreshIndicator(
-                isRefreshing = isRefreshing,
-                refreshState = refreshState
-            )
+            // Empty-state companion already turns into its working animation
+            // while refreshing — do not stack a second mascot over it.
+            if (!filesEmpty) {
+                BotRefreshIndicator(
+                    isRefreshing = isRefreshing,
+                    refreshState = refreshState
+                )
+            }
         }
     }
 }

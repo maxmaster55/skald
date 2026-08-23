@@ -226,6 +226,20 @@ fun AboutLayout(
             }
         }
 
+        // Thank-you for the project the companion bot is ported from.
+        item {
+            AboutItem(
+                title = stringResource(id = R.string.bloub_credit_option),
+                description = stringResource(id = R.string.bloub_credit_desc)
+            ) {
+                navigateToBrowserPage(
+                    AboutEvent.OnNavigateToBrowserPage(
+                        page = AboutData.BLOUB_URL
+                    )
+                )
+            }
+        }
+
         item {
             AboutItem(
                 title = stringResource(id = R.string.help_translate_option),
