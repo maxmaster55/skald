@@ -15,6 +15,7 @@ import com.skald.presentation.library.LibraryScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,6 +104,15 @@ sealed interface OnlineEffect {
 /** Chapters fetched per page in the detail sheet. */
 const val CHAPTERS_PAGE = 20
 
+/** Hard ceiling for one chapter fetch; a stuck source must never spin forever. */
+/**
+ * One chapter page is a single HTTP fetch; a site that cannot answer in this
+ * long is down, not slow. The old 90s meant a dead source held the chapter
+ * list unresponsive -- every other tap is ignored while one is in flight --
+ * for a minute and a half before admitting failure.
+ */
+const val CHAPTER_FETCH_TIMEOUT_MS = 30_000L
+
 @HiltViewModel
 class OnlineModel @Inject constructor(
     private val repository: OnlineSourceRepository,
@@ -172,7 +182,27 @@ class OnlineModel @Inject constructor(
 
     /** Opens/closes the detail sheet for a catalog entry. */
     fun onDetailChange(key: String?) {
-        _state.update { it.copy(openDetailKey = key) }
+        // Everything below is per-book, and fetchChapters() APPENDS because it
+        // pages one book's chapter list. Without this reset, opening a second
+        // book kept the first book's chapters and paged the new one in after
+        // them -- so "chapter 1" fetched the previous book's URL, which stalls
+        // until the 90s timeout and reads as loading forever.
+        if (key != _state.value.openDetailKey) {
+            chapterJob?.cancel()
+            _state.update {
+                it.copy(
+                    openDetailKey = key,
+                    detailChapters = emptyList(),
+                    chaptersExhausted = false,
+                    chaptersLoading = false,
+                    chapterBusyIndex = null,
+                    downloadedChapters = 0,
+                    importedBookId = null
+                )
+            }
+        } else {
+            _state.update { it.copy(openDetailKey = key) }
+        }
         if (key != null) {
             fetchChapters()
         }
@@ -185,6 +215,7 @@ class OnlineModel @Inject constructor(
     /** Pages the chapter list of the open detail book, [CHAPTERS_PAGE] at a time. */
     private fun fetchChapters() {
         val entry = _state.value.findOpenBook() ?: return
+        val forKey = entry.key
         viewModelScope.launch {
             val remoteId = entry.book.remoteId
             _state.update {
@@ -198,6 +229,9 @@ class OnlineModel @Inject constructor(
                 _state.update { it.copy(chaptersLoading = false) }
                 return@launch
             }
+            // The user can open another book while this page is in flight;
+            // appending it then would corrupt the new book's list the same way.
+            if (_state.value.openDetailKey != forKey) return@launch
             val from = _state.value.detailChapters.size
             val page = all.drop(from).take(CHAPTERS_PAGE)
             _state.update {
@@ -220,34 +254,41 @@ class OnlineModel @Inject constructor(
         if (_state.value.chapterBusyIndex != null) return
         chapterJob?.cancel()
         chapterJob = viewModelScope.launch {
+            // Fast path first: the book lands on the shelf and the UI says so
+            // immediately — chapter content streams in afterwards, in the
+            // background, so a slow source never looks like a hang.
+            val bookId = importer.importMetadataOnly(entry.book, entry.book.coverUrl).getOrNull()
+            if (bookId == null) {
+                _effects.emit(OnlineEffect.ChapterFailed)
+                return@launch
+            }
+            _state.update {
+                it.copy(importedKeys = it.importedKeys + entry.key, importedBookId = bookId)
+            }
+            LibraryScreen.refreshListChannel.trySend(0)
+            _effects.emit(OnlineEffect.AddedToLibrary)
+
+            val chapters = _state.value.detailChapters.ifEmpty {
+                repository.chapters(entry.book).getOrDefault(emptyList()).take(1)
+            }
+            val first = chapters.firstOrNull() ?: return@launch
+            _state.update { it.copy(chapterBusyIndex = 0) }
             try {
-                val bookId = importer.importMetadataOnly(entry.book, entry.book.coverUrl).getOrNull()
-                    ?: run {
-                        _effects.emit(OnlineEffect.ChapterFailed)
-                        return@launch
-                    }
-                _state.update {
-                    it.copy(importedKeys = it.importedKeys + entry.key, importedBookId = bookId)
-                }
-
-                val chapters = _state.value.detailChapters.ifEmpty {
-                    repository.chapters(entry.book).getOrDefault(emptyList()).take(1)
-                }
-                chapters.firstOrNull()?.let { first ->
-                    _state.update { it.copy(chapterBusyIndex = 0) }
+                val text = withTimeout(CHAPTER_FETCH_TIMEOUT_MS) {
                     repository.chapterContent(entry.book, first)
-                        .onSuccess { text ->
-                            importer.appendChapter(entry.book, first.title, text)
-                            _state.update { it.copy(downloadedChapters = 1) }
-                        }
-                        .onFailure {
-                            _effects.emit(OnlineEffect.ChapterFailed)
-                            return@launch
-                        }
+                }.getOrElse {
+                    _effects.emit(OnlineEffect.ChapterFailed)
+                    return@launch
                 }
-
-                LibraryScreen.refreshListChannel.trySend(0)
-                _effects.emit(OnlineEffect.AddedToLibrary)
+                importer.appendChapter(entry.book, first.title, text)
+                    .onSuccess {
+                        _state.update { it.copy(downloadedChapters = 1) }
+                        // Re-shelf refresh so the book opens readable now.
+                        LibraryScreen.refreshListChannel.trySend(0)
+                    }
+                    .onFailure { _effects.emit(OnlineEffect.ChapterFailed) }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                _effects.emit(OnlineEffect.ChapterFailed)
             } finally {
                 _state.update { it.copy(chapterBusyIndex = null) }
             }
@@ -282,7 +323,14 @@ class OnlineModel @Inject constructor(
                 for (i in (meta?.downloaded ?: -1) + 1..index) {
                     val chapter = _state.value.detailChapters.getOrNull(i) ?: break
                     _state.update { it.copy(chapterBusyIndex = i) }
-                    val content = repository.chapterContent(entry.book, chapter).getOrElse {
+                    val content = try {
+                        withTimeout(CHAPTER_FETCH_TIMEOUT_MS) {
+                            repository.chapterContent(entry.book, chapter)
+                        }.getOrElse {
+                            _effects.emit(OnlineEffect.ChapterFailed)
+                            return@launch
+                        }
+                    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                         _effects.emit(OnlineEffect.ChapterFailed)
                         return@launch
                     }
