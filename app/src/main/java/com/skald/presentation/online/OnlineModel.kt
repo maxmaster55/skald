@@ -121,21 +121,13 @@ sealed interface OnlineEffect {
 /** Chapters fetched per page in the detail sheet. */
 const val CHAPTERS_PAGE = 20
 
-/** Hard ceiling for one chapter fetch; a stuck source must never spin forever. */
-/**
- * One chapter page is a single HTTP fetch; a site that cannot answer in this
- * long is down, not slow. The old 90s meant a dead source held the chapter
- * list unresponsive -- every other tap is ignored while one is in flight --
- * for a minute and a half before admitting failure.
- */
-const val CHAPTER_FETCH_TIMEOUT_MS = 30_000L
-
 @HiltViewModel
 class OnlineModel @Inject constructor(
     private val repository: OnlineSourceRepository,
     private val searchBooksUseCase: SearchBooksUseCase,
     private val settingsManager: com.skald.data.settings.SettingsManager,
     private val importer: com.skald.data.download.OnlineBookImporter,
+    private val downloader: com.skald.data.download.ChapterDownloader,
     private val database: com.skald.data.local.room.BookDatabase
 ) : ViewModel() {
 
@@ -276,17 +268,7 @@ class OnlineModel @Inject constructor(
             }
             if (_state.value.openDetailKey != forKey) return@launch
 
-            chapterDao.upsertKeepingDownloads(
-                remote.mapIndexedNotNull { position, chapter ->
-                    val url = chapter.url ?: return@mapIndexedNotNull null
-                    com.skald.data.local.dto.OnlineChapterEntity(
-                        bookKey = forKey,
-                        position = position,
-                        title = chapter.title,
-                        url = url
-                    )
-                }
-            )
+            downloader.store(entry.book, remote)
             adoptLegacyProgress(forKey, remoteId)
             if (_state.value.openDetailKey != forKey) return@launch
             showStored(forKey, chapterDao.forBook(forKey), want)
@@ -418,24 +400,14 @@ class OnlineModel @Inject constructor(
             _effects.emit(
                 OnlineEffect.OpenBook(
                     bookId = bookId,
-                    readerIndex = chapterDao.readerIndexOf(entry.key, index)
+                    readerIndex = downloader.readerIndexOf(entry.book, index)
                 )
             )
         }
     }
 
-    /**
-     * The library id of [entry], importing it if this is its first chapter.
-     *
-     * Deliberately keyed off the book's own metadata rather than
-     * [OnlineState.importedBookId]: a catalog row can be downloaded while a
-     * DIFFERENT book's detail sheet is open, and trusting the open sheet's id
-     * there would append one book's chapters to another book's file.
-     */
     private suspend fun ensureImported(entry: OnlineBookUi): Int? {
-        val known = importer.importedBookIdFor(entry.book.remoteId)
-        val bookId = known
-            ?: importer.importMetadataOnly(entry.book, entry.book.coverUrl).getOrNull()
+        val bookId = downloader.ensureImported(entry.book)
         if (bookId == null) {
             _effects.emit(OnlineEffect.ChapterFailed)
             return null
@@ -446,63 +418,24 @@ class OnlineModel @Inject constructor(
                 importedBookId = if (it.openDetailKey == entry.key) bookId else it.importedBookId
             )
         }
-        if (known == null) LibraryScreen.refreshListChannel.trySend(0)
+        LibraryScreen.refreshListChannel.trySend(0)
         return bookId
     }
 
-    /**
-     * Fetches [positions], writes each chapter's own file, records it, and
-     * rebuilds the library TXT.
-     *
-     * State is committed per chapter rather than per batch: a download that
-     * fails at chapter 30 of 100 leaves 29 chapters marked, readable and
-     * visibly ticked, instead of losing the lot.
-     */
+    /** Downloads [positions] of the open book, keeping the sheet in step. */
     private suspend fun downloadChapters(entry: OnlineBookUi, positions: List<Int>): Boolean {
-        val key = entry.key
-        val remoteId = entry.book.remoteId
         if (ensureImported(entry) == null) return false
         _state.update { it.copy(downloadingPositions = positions.toSet()) }
-        var wrote = false
-        var failed = false
-        try {
-            for (position in positions) {
-                val chapter = _state.value.detailChapters.firstOrNull { it.index == position }
-                    ?: chapterDao.forBook(key).firstOrNull { it.position == position }
-                        ?.let {
-                            com.skald.domain.model.source.OnlineChapter(it.position, it.title, it.url)
-                        }
-                    ?: continue
-                val url = chapter.url ?: continue
-                if (importer.hasChapter(remoteId, position)) {
-                    chapterDao.setDownloaded(key, url, true)
-                    continue
-                }
-                _state.update { it.copy(chapterBusyIndex = position) }
-                val content = try {
-                    withTimeout(CHAPTER_FETCH_TIMEOUT_MS) {
-                        repository.chapterContent(entry.book, chapter)
-                    }.getOrElse { failed = true; break }
-                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                    failed = true
-                    break
-                }
-                val lines = importer.saveChapter(remoteId, position, chapter.title, content)
-                    .getOrElse { failed = true; break }
-                chapterDao.markDownloaded(key, url, lines)
-                wrote = true
-                val downloaded = chapterDao.downloadedForBook(key).map { it.position }
-                importer.materialize(remoteId, downloaded, appendedOnly = position)
-                _state.update { it.copy(downloadedPositions = downloaded.toSet()) }
-            }
-        } finally {
-            _state.update {
-                it.copy(chapterBusyIndex = null, downloadingPositions = emptySet())
-            }
-        }
-        if (wrote) LibraryScreen.refreshListChannel.trySend(0)
-        if (failed) _effects.emit(OnlineEffect.ChapterFailed)
-        return !failed
+        val ok = downloader.download(
+            book = entry.book,
+            positions = positions,
+            onChapter = { position -> _state.update { it.copy(chapterBusyIndex = position) } },
+            onDownloaded = { done -> _state.update { it.copy(downloadedPositions = done) } }
+        )
+        _state.update { it.copy(chapterBusyIndex = null, downloadingPositions = emptySet()) }
+        LibraryScreen.refreshListChannel.trySend(0)
+        if (!ok) _effects.emit(OnlineEffect.ChapterFailed)
+        return ok
     }
 
     fun onQueryChange(raw: String) {
@@ -572,6 +505,10 @@ class OnlineModel @Inject constructor(
      * the file with an empty one. There is now a single download path, so
      * there is a single place for the state to be written.
      */
+    /**
+     * "Download all" from a catalog row: every chapter, through the same
+     * routine one chapter takes — one download path, so one place writes state.
+     */
     fun download(book: OnlineBook) {
         if (_state.value.downloadingKey != null) return
         val key = "${book.sourceId}:${book.remoteId}"
@@ -582,81 +519,44 @@ class OnlineModel @Inject constructor(
             _state.update { it.copy(downloadingKey = key, downloadProgress = 0f) }
             try {
                 val chapters = chapterDao.forBook(key).ifEmpty {
-                    val remote = repository.chapters(book).getOrElse {
-                        _state.update { st -> st.copy(downloadingKey = null) }
-                        _effects.emit(OnlineEffect.DownloadFailed)
-                        return@launch
-                    }
-                    chapterDao.upsertKeepingDownloads(
-                        remote.mapIndexedNotNull { position, chapter ->
-                            val url = chapter.url ?: return@mapIndexedNotNull null
-                            com.skald.data.local.dto.OnlineChapterEntity(
-                                bookKey = key,
-                                position = position,
-                                title = chapter.title,
-                                url = url
-                            )
-                        }
-                    )
-                    chapterDao.forBook(key)
+                    val remote = repository.chapters(book).getOrElse { emptyList() }
+                    if (remote.isEmpty()) emptyList() else downloader.store(book, remote)
                 }
                 if (chapters.isEmpty()) {
                     _state.update { it.copy(downloadingKey = null) }
                     _effects.emit(OnlineEffect.DownloadFailed)
                     return@launch
                 }
-                if (ensureImported(entry) == null) {
-                    _state.update { it.copy(downloadingKey = null) }
-                    return@launch
-                }
 
-                val remoteId = book.remoteId
-                var done = 0
-                var any = false
-                for (row in chapters) {
-                    if (!importer.hasChapter(remoteId, row.position)) {
-                        val content = try {
-                            withTimeout(CHAPTER_FETCH_TIMEOUT_MS) {
-                                repository.chapterContent(
-                                    book,
-                                    com.skald.domain.model.source.OnlineChapter(
-                                        row.position, row.title, row.url
-                                    )
-                                )
-                            }.getOrNull()
-                        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                            null
+                val total = chapters.size
+                var seen = 0
+                // A single dead chapter must not abandon the rest of the novel.
+                val ok = downloader.download(
+                    book = book,
+                    positions = chapters.map { it.position },
+                    skipFailures = true,
+                    onChapter = { position ->
+                        if (position != null) {
+                            seen++
+                            _state.update { it.copy(downloadProgress = seen.toFloat() / total) }
                         }
-                        // One dead chapter must not abandon the other 900:
-                        // skip it, leave it unticked, and carry on.
-                        if (content != null) {
-                            val lines = importer
-                                .saveChapter(remoteId, row.position, row.title, content)
-                                .getOrDefault(0)
-                            chapterDao.markDownloaded(key, row.url, lines)
-                            any = true
+                    },
+                    onDownloaded = { done ->
+                        _state.update {
+                            if (it.openDetailKey == key) it.copy(downloadedPositions = done) else it
                         }
-                    } else {
-                        chapterDao.setDownloaded(key, row.url, true)
-                        any = true
                     }
-                    done++
-                    _state.update { it.copy(downloadProgress = done.toFloat() / chapters.size) }
-                }
+                )
 
                 val downloaded = chapterDao.downloadedForBook(key).map { it.position }
-                importer.materialize(remoteId, downloaded)
+                importer.materialize(book.remoteId, downloaded)
                 _state.update {
-                    it.copy(
-                        downloadingKey = null,
-                        importedKeys = it.importedKeys + key,
-                        downloadedPositions =
-                            if (it.openDetailKey == key) downloaded.toSet() else it.downloadedPositions
-                    )
+                    it.copy(downloadingKey = null, importedKeys = it.importedKeys + key)
                 }
                 LibraryScreen.refreshListChannel.trySend(0)
-                if (any) _effects.emit(OnlineEffect.AddedToLibrary)
+                if (downloaded.isNotEmpty()) _effects.emit(OnlineEffect.AddedToLibrary)
                 else _effects.emit(OnlineEffect.DownloadFailed)
+                if (!ok && downloaded.size < total) _effects.emit(OnlineEffect.ChapterFailed)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

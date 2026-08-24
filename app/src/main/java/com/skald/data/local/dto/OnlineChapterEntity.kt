@@ -32,7 +32,8 @@ import androidx.room.PrimaryKey
         // the remote URL is what identifies a chapter across refreshes, since
         // position shifts whenever the site inserts a missing chapter.
         Index(value = ["bookKey", "url"], unique = true),
-        Index(value = ["bookKey", "position"])
+        Index(value = ["bookKey", "position"]),
+        Index(value = ["bookId"])
     ]
 )
 data class OnlineChapterEntity(
@@ -52,5 +53,12 @@ data class OnlineChapterEntity(
      * means scrolling to the line it starts on. Summing this column gets there
      * exactly, without reading 40 chapters off disk to count.
      */
-    val lines: Int = 0
+    val lines: Int = 0,
+    /**
+     * Library book these chapters belong to, once imported.
+     *
+     * The link the library side needs: given a book on the shelf, this is how
+     * its chapter list — including everything NOT downloaded yet — is found.
+     */
+    val bookId: Int? = null
 )

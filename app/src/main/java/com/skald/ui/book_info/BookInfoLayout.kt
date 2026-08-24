@@ -86,6 +86,11 @@ fun BookInfoLayout(
 
         item {
             Spacer(Modifier.height(18.dp))
+            BookInfoLayoutChapters(bookId = book.id)
+        }
+
+        item {
+            Spacer(Modifier.height(18.dp))
             BookInfoLayoutDescription(
                 book = book,
                 showDescriptionDialog = showDescriptionDialog

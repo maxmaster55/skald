@@ -998,4 +998,5 @@
     <string name="online_chapter_downloaded">On this device</string>
     <string name="online_chapter_online_only">Online only</string>
     <string name="online_chapter_queued">Queued</string>
+    <string name="online_chapters_refresh">Check for new chapters</string>
 </resources>

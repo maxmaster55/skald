@@ -45,6 +45,17 @@ interface OnlineChapterDao {
     )
     suspend fun readerIndexOf(bookKey: String, position: Int): Int
 
+    /** Chapters of a shelved book, downloaded or not. */
+    @Query("SELECT * FROM OnlineChapterEntity WHERE bookId = :bookId ORDER BY position ASC")
+    fun observeForBookId(bookId: Int): Flow<List<OnlineChapterEntity>>
+
+    @Query("SELECT * FROM OnlineChapterEntity WHERE bookId = :bookId ORDER BY position ASC LIMIT 1")
+    suspend fun anyForBookId(bookId: Int): OnlineChapterEntity?
+
+    /** Ties a freshly imported book to the chapters already stored for it. */
+    @Query("UPDATE OnlineChapterEntity SET bookId = :bookId WHERE bookKey = :bookKey")
+    suspend fun linkBook(bookKey: String, bookId: Int)
+
     @Query("DELETE FROM OnlineChapterEntity WHERE bookKey = :bookKey")
     suspend fun deleteForBook(bookKey: String)
 

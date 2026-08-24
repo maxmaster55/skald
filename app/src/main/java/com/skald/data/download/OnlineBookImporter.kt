@@ -130,8 +130,42 @@ class OnlineBookImporter @Inject constructor(
         )
     }
 
-    /** Library id of a previously metadata-imported book, if any. */
-    fun importedBookIdFor(remoteId: String): Int? = readMeta(remoteId)?.bookId
+    /**
+     * Library id of a previously imported book — but only if that book is still
+     * on the shelf.
+     *
+     * The sidecar outlives the library row: delete the book and the id it names
+     * is a number pointing at nothing. Trusting it meant every later download
+     * "succeeded" into a book that did not exist, which is what made chapters
+     * pile up on disk while the home screen stayed empty. A stale id is cleared
+     * so the next import re-shelves the book instead of inheriting the ghost.
+     */
+    suspend fun importedBookIdFor(remoteId: String): Int? {
+        val meta = readMeta(remoteId) ?: return null
+        val bookId = meta.bookId ?: return null
+        if (bookRepository.getBook(bookId).isSuccess) return bookId
+        logW(TAG, "Book [$bookId] for [$remoteId] is gone; re-importing on next download.")
+        writeMeta(meta.copy(bookId = null))
+        return null
+    }
+
+    /** Every online book this install has imported, by its sidecar. */
+    fun allMeta(): List<OnlineMeta> =
+        File(application.filesDir, BOOKS_DIR)
+            .listFiles { f -> f.name.endsWith(".meta.json") }
+            .orEmpty()
+            .mapNotNull { file ->
+                runCatching {
+                    val o = org.json.JSONObject(file.readText())
+                    OnlineMeta(
+                        sourceId = o.getString("sourceId"),
+                        remoteId = o.getString("remoteId"),
+                        url = o.getString("url"),
+                        downloaded = o.optInt("downloaded", -1),
+                        bookId = if (o.has("bookId") && !o.isNull("bookId")) o.getInt("bookId") else null
+                    )
+                }.getOrNull()
+            }
 
     /** Whether this chapter's text is already on disk. */
     fun hasChapter(remoteId: String, position: Int): Boolean =
@@ -149,7 +183,7 @@ class OnlineBookImporter @Inject constructor(
     suspend fun importMetadataOnly(book: OnlineBook, coverUrl: String?): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                readMeta(book.remoteId)?.bookId?.let { existing ->
+                importedBookIdFor(book.remoteId)?.let { existing ->
                     logI(TAG, "[${book.title}] is already imported as book [$existing].")
                     return@runCatching existing
                 }
@@ -159,7 +193,16 @@ class OnlineBookImporter @Inject constructor(
 
                 val target = textFileFor(book.remoteId)
                 if (!target.exists()) target.writeText("")
-                writeMeta(OnlineMeta(sourceId = book.sourceId, remoteId = book.remoteId, url = book.url))
+                // Keep whatever the sidecar already knows (a re-import after
+                // the book was deleted still owns its downloaded chapters).
+                writeMeta(
+                    readMeta(book.remoteId)?.copy(bookId = null)
+                        ?: OnlineMeta(
+                            sourceId = book.sourceId,
+                            remoteId = book.remoteId,
+                            url = book.url
+                        )
+                )
 
                 val coverUri = resolveCover(coverUrl ?: book.coverUrl)?.let { image ->
                     coverImageHandler.saveCover(image).getOrElse {
