@@ -123,7 +123,7 @@ object BotIconManager {
         // EMUI tear down that task instantly (app "exits", gone from
         // recents, no crash). Defer to the periodic worker instead - it runs
         // in the background where the flip is invisible.
-        if (desired != isOpen(context) && isAppForeground(context)) return
+        if (desired != isOpen(context) && !flipSafeNow(context)) return
         setOpen(context, desired)
     }
 
@@ -137,6 +137,15 @@ object BotIconManager {
                 android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
         } == true
     }
+
+    /**
+     * True when a launcher-alias swap is safe right now. EMUI (and similar
+     * skins) tear down a foregrounded task whose launching alias gets
+     * disabled — the user sees the app "exit without a trace". The periodic
+     * worker can fire mid-use, so every flip path must defer while
+     * foregrounded, not just the settings-driven one.
+     */
+    fun flipSafeNow(context: Context): Boolean = !isAppForeground(context)
 
     private fun preferredOpen(state: com.maxmaster.materialmascot.engine.BotState): Boolean =
         when (state) {
@@ -164,7 +173,13 @@ class BotIconWorker(
         )
         val look = com.skald.presentation.widget.WidgetMascot.resolve(entry.dataStore())
         if (look.enabled && look.motion) {
-            BotIconManager.setOpen(context, !BotIconManager.isOpen(context))
+            // The 15-minute beat lands whenever it likes, including mid-use.
+            // Flipping then kills the foreground task on EMUI (see
+            // [BotIconManager.flipSafeNow]) — skip this beat; the next one
+            // runs while backgrounded and applies the flip invisibly.
+            if (BotIconManager.flipSafeNow(context)) {
+                BotIconManager.setOpen(context, !BotIconManager.isOpen(context))
+            }
         } else {
             BotIconManager.customizationChanged(
                 context,

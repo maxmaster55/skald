@@ -31,6 +31,29 @@ import kotlinx.coroutines.withContext
 private const val TAG = "OnlineBookImporter"
 private const val BOOKS_DIR = "books"
 
+/**
+ * Cover requests must look like a browser visiting the site itself: most
+ * catalogs guard their art behind hotlink protection and answer 403 to
+ * anything else (LNReader wraps every image fetch in imageRequestInit for
+ * exactly this reason). Both cover paths — the importer's downloads below
+ * and Coil's rendering on the online screen — share these values.
+ */
+object CoverFetch {
+    /** Same browser agent the scraped sources send for their HTML. */
+    const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
+
+    /**
+     * [url]'s own origin — the Referer hotlink checks expect, since cover
+     * URLs are already resolved against their site root. Null when [url]
+     * is not a usable http(s) address.
+     */
+    fun referer(url: String): String? = runCatching {
+        val parsed = URL(url)
+        "${parsed.protocol}://${parsed.host}/"
+    }.getOrNull()
+}
+
 private val CHAPTER_HEADING = Regex(
     pattern = """^[ \t]*CHAPTER[ \t]+[-IVXLCivxlc0-9]+[ \t]*[-–—:.]?[^\n]{0,120}""",
     options = setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
@@ -43,7 +66,11 @@ data class OnlineMeta(
     val sourceId: String,
     val remoteId: String,
     val url: String,
-    /** Highest chapter index present in the file; -1 = header only. */
+    /**
+     * Legacy: highest chapter index present in the file, -1 = header only.
+     * Superseded by OnlineChapterEntity.downloaded, which can express a gap;
+     * still read once, to carry an existing install's progress into the table.
+     */
     val downloaded: Int = -1,
     /** Library id this online book was imported as; null until imported. */
     val bookId: Int? = null
@@ -55,76 +82,26 @@ class OnlineBookImporter @Inject constructor(
     private val coverImageHandler: CoverImageHandler
 ) {
 
-    suspend fun import(
-        book: OnlineBook,
-        plainText: String,
-        coverUrl: String?,
-        onProgress: (Float) -> Unit
-    ): Result<Int> = withContext(Dispatchers.IO) {
-        try {
-            onProgress(0.05f)
-
-            val chapters = splitIntoChapters(plainText, fallbackTitle = book.title)
-            if (chapters.isEmpty()) {
-                throw Exception("Downloaded text of [${book.title}] was empty.")
-            }
-            onProgress(0.15f)
-
-            val booksDir = File(application.filesDir, BOOKS_DIR)
-            if (!booksDir.exists() && !booksDir.mkdirs()) {
-                throw Exception("Could not create books directory.")
-            }
-
-            val target = File(booksDir, "${book.remoteId.asSafeFileName()}.txt")
-            writeBook(target, chapters)
-            onProgress(0.35f)
-
-            val cover = resolveCover(coverUrl ?: book.coverUrl)
-            onProgress(0.55f)
-
-            // Same pipeline AddBookUseCase uses: cover first (its URI rides on
-            // the book), then the insert — which triggers the analysis request.
-            val coverUri = cover?.let { image ->
-                coverImageHandler.saveCover(image).getOrElse { err ->
-                    logW(TAG, "Could not save cover image with error: ${err.message}")
-                    null
-                }?.toUri()
-            }
-
-            val domainBook = Book(
-                title = book.title,
-                author = UIText.StringValue(book.author),
-                description = null,
-                filePath = target.absolutePath,
-                coverImage = coverUri,
-                scrollIndex = 0,
-                scrollOffset = 0,
-                progress = 0f,
-                lastOpened = null,
-                categories = emptyList()
-            )
-
-            onProgress(0.9f)
-            val bookId = bookRepository.addBook(domainBook).getOrElse { error ->
-                logE(TAG, "Could not insert [${book.title}] with error: ${error.message}")
-                runCatching { if (target.exists()) target.delete() }
-                    .onFailure { logW(TAG, "Could not delete orphaned file: ${it.message}") }
-                return@withContext Result.failure<Int>(error)
-            }
-
-            onProgress(1f)
-            logI(TAG, "Successfully imported [${book.title}] as book [$bookId].")
-            Result.success(bookId)
-        } catch (e: Exception) {
-            logE(TAG, "Could not import [${book.title}] with error: ${e.message}")
-            Result.failure(e)
-        }
-    }
-
-    // ---- Incremental (LNReader-style) import: metadata now, chapters on demand ----
+    // ---- Import: metadata now, chapters as they are downloaded ----------------
 
     fun textFileFor(remoteId: String) =
         File(application.filesDir, "$BOOKS_DIR/${remoteId.asSafeFileName()}.txt")
+
+    /**
+     * Where one chapter's own text lives.
+     *
+     * Chapters are stored individually and the library's TXT is assembled from
+     * them, rather than the TXT being the only copy. That is what lets a
+     * download land out of order — tap chapter 40 and only chapter 40 is
+     * fetched — and what stops a later import from destroying earlier work,
+     * since nothing ever rewrites a chapter it did not just download. It is
+     * also how LNReader stores them: one file per chapter, the database
+     * carrying which exist.
+     */
+    private fun chapterFileFor(remoteId: String, position: Int) = File(
+        File(application.filesDir, "$BOOKS_DIR/${remoteId.asSafeFileName()}"),
+        "ch_%05d.txt".format(position)
+    )
 
     private fun metaFileFor(remoteId: String) =
         File(application.filesDir, "$BOOKS_DIR/${remoteId.asSafeFileName()}.meta.json")
@@ -135,12 +112,13 @@ class OnlineBookImporter @Inject constructor(
             sourceId = o.getString("sourceId"),
             remoteId = o.getString("remoteId"),
             url = o.getString("url"),
-            downloaded = o.getInt("downloaded"),
-            bookId = if (o.has("bookId")) o.getInt("bookId") else null
+            downloaded = o.optInt("downloaded", -1),
+            bookId = if (o.has("bookId") && !o.isNull("bookId")) o.getInt("bookId") else null
         )
     }.getOrNull()
 
     fun writeMeta(meta: OnlineMeta) {
+        metaFileFor(meta.remoteId).parentFile?.mkdirs()
         metaFileFor(meta.remoteId).writeText(
             org.json.JSONObject()
                 .put("sourceId", meta.sourceId)
@@ -155,18 +133,32 @@ class OnlineBookImporter @Inject constructor(
     /** Library id of a previously metadata-imported book, if any. */
     fun importedBookIdFor(remoteId: String): Int? = readMeta(remoteId)?.bookId
 
+    /** Whether this chapter's text is already on disk. */
+    fun hasChapter(remoteId: String, position: Int): Boolean =
+        chapterFileFor(remoteId, position).let { it.exists() && it.length() > 0 }
+
     /**
-     * Imports the book WITHOUT its content: a header-only TXT plus a meta
-     * sidecar. Chapters are appended one by one as the user reads them.
+     * Imports the book WITHOUT its content: an empty TXT plus a meta sidecar.
+     * Chapters are appended as they are downloaded.
+     *
+     * Re-entrant on purpose. This used to overwrite the TXT with a bare title
+     * every time it ran, so opening the chapter list of a fully downloaded book
+     * erased it and shelved a duplicate; now an existing import is recognised
+     * and returned as-is.
      */
     suspend fun importMetadataOnly(book: OnlineBook, coverUrl: String?): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
+                readMeta(book.remoteId)?.bookId?.let { existing ->
+                    logI(TAG, "[${book.title}] is already imported as book [$existing].")
+                    return@runCatching existing
+                }
+
                 val booksDir = File(application.filesDir, BOOKS_DIR)
                 if (!booksDir.exists() && !booksDir.mkdirs()) error("Could not create books directory.")
 
                 val target = textFileFor(book.remoteId)
-                target.writeText("${book.title}\n\n")
+                if (!target.exists()) target.writeText("")
                 writeMeta(OnlineMeta(sourceId = book.sourceId, remoteId = book.remoteId, url = book.url))
 
                 val coverUri = resolveCover(coverUrl ?: book.coverUrl)?.let { image ->
@@ -191,36 +183,107 @@ class OnlineBookImporter @Inject constructor(
                     )
                 ).getOrElse { error -> throw error }
 
-                writeMeta(
-                    readMeta(book.remoteId)!!.copy(bookId = bookId)
-                )
+                writeMeta(readMeta(book.remoteId)!!.copy(bookId = bookId))
                 logI(TAG, "Metadata-only import of [${book.title}] as book [$bookId].")
                 bookId
             }.onFailure { logE(TAG, "Metadata import failed: ${it.message}") }
         }
 
     /**
-     * Appends [content] as the next sequential chapter of an incrementally
-     * imported book; returns the chapter's 0-based index.
+     * Writes one chapter's text to its own file. Position is the chapter's
+     * place in the source's ordering, so a gap is simply a missing file.
      */
-    suspend fun appendChapter(book: OnlineBook, title: String, content: String): Result<Int> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val meta = readMeta(book.remoteId)
-                    ?: error("[$book.title] was not imported incrementally; refusing to append.")
-                val index = meta.downloaded + 1
-                BufferedWriter(
-                    OutputStreamWriter(FileOutputStream(textFileFor(book.remoteId), true), Charsets.UTF_8)
-                ).use { writer ->
-                    if (index > 0) writer.write("\n\n")
-                    writer.write(title)
-                    writer.write("\n\n")
-                    writer.write(content.trim())
-                }
-                writeMeta(meta.copy(downloaded = index))
-                index
+    suspend fun saveChapter(
+        remoteId: String,
+        position: Int,
+        title: String,
+        content: String
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = chapterFileFor(remoteId, position)
+            file.parentFile?.mkdirs()
+            val body = buildString {
+                append(title.trim())
+                append("\n\n")
+                append(content.trim())
             }
+            BufferedWriter(OutputStreamWriter(FileOutputStream(file), Charsets.UTF_8)).use { writer ->
+                writer.write(body)
+            }
+            // What the TXT parser will make of it: one reader item per
+            // non-blank line, which is the unit the reader scrolls in.
+            body.lineSequence().count { it.isNotBlank() }
         }
+    }
+
+    /**
+     * Rebuilds the library TXT from the chapters on disk, in reading order.
+     *
+     * [positions] is what the database says exists. The common case — the new
+     * chapter follows everything already written — appends instead, because
+     * rewriting the whole novel on every chapter of a thousand-chapter book is
+     * quadratic and the user feels it.
+     */
+    suspend fun materialize(
+        remoteId: String,
+        positions: List<Int>,
+        appendedOnly: Int? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val target = textFileFor(remoteId)
+            target.parentFile?.mkdirs()
+            val ordered = positions.sorted()
+            val canAppend = appendedOnly != null &&
+                target.exists() &&
+                ordered.isNotEmpty() &&
+                ordered.last() == appendedOnly &&
+                ordered.dropLast(1).all { chapterFileFor(remoteId, it).exists() }
+
+            if (canAppend) {
+                val body = chapterFileFor(remoteId, appendedOnly).readText()
+                BufferedWriter(
+                    OutputStreamWriter(FileOutputStream(target, true), Charsets.UTF_8)
+                ).use { writer ->
+                    if (target.length() > 0) writer.write("\n\n")
+                    writer.write(body)
+                }
+                return@runCatching
+            }
+
+            BufferedWriter(OutputStreamWriter(FileOutputStream(target), Charsets.UTF_8)).use { writer ->
+                var first = true
+                ordered.forEach { position ->
+                    val file = chapterFileFor(remoteId, position)
+                    if (!file.exists()) return@forEach
+                    if (!first) writer.write("\n\n")
+                    writer.write(file.readText())
+                    first = false
+                }
+            }
+        }.onFailure { logE(TAG, "Could not assemble [$remoteId]: ${it.message}") }
+    }
+
+    /**
+     * Splits a legacy whole-book TXT into per-chapter files, so a book
+     * downloaded before chapters were tracked keeps its content and gains the
+     * per-chapter state the UI now reads.
+     *
+     * Not optional: [materialize] assembles the book from chapter files, so
+     * without this a legacy book would be rebuilt from the one chapter that
+     * happened to be downloaded next, throwing the rest away. Returns each
+     * recovered position and its line count.
+     */
+    suspend fun adoptLegacyDownload(remoteId: String): Map<Int, Int> = withContext(Dispatchers.IO) {
+        val target = textFileFor(remoteId)
+        if (!target.exists() || target.length() == 0L) return@withContext emptyMap()
+        if (chapterFileFor(remoteId, 0).exists()) return@withContext emptyMap()
+        val chapters = splitIntoChapters(target.readText(), fallbackTitle = remoteId)
+        val lines = chapters.mapIndexed { index, (title, body) ->
+            index to saveChapter(remoteId, index, title, body).getOrDefault(0)
+        }.toMap()
+        logI(TAG, "Adopted ${chapters.size} legacy chapters of [$remoteId].")
+        lines
+    }
 
     private fun splitIntoChapters(
         text: String,
@@ -247,17 +310,6 @@ class OnlineBookImporter @Inject constructor(
         return chapters
     }
 
-    private fun writeBook(target: File, chapters: List<Pair<String, String>>) {
-        BufferedWriter(OutputStreamWriter(FileOutputStream(target), Charsets.UTF_8)).use { writer ->
-            chapters.forEachIndexed { index, (title, body) ->
-                if (index > 0) writer.write("\n\n")
-                writer.write(title)
-                writer.write("\n\n")
-                writer.write(body)
-            }
-        }
-    }
-
     private suspend fun resolveCover(url: String?): CoverImage? {
         if (url.isNullOrBlank()) return null
 
@@ -275,6 +327,10 @@ class OnlineBookImporter @Inject constructor(
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
             connection.instanceFollowRedirects = true
+            // Hotlink protection: a bare client request reads as leeching,
+            // so identify as the browser and name the cover's own site.
+            connection.setRequestProperty("User-Agent", CoverFetch.USER_AGENT)
+            CoverFetch.referer(url)?.let { connection.setRequestProperty("Referer", it) }
             connection.inputStream.use { input ->
                 val bytes = input.readBytes()
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)

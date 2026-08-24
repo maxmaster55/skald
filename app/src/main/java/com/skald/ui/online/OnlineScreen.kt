@@ -68,9 +68,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.ImageLoader
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.skald.R
+import com.skald.data.download.CoverFetch
 import com.skald.data.source.SourceCatalog
 import com.skald.domain.model.source.OnlineBook
 import com.skald.presentation.online.OnlineBookUi
@@ -125,19 +129,24 @@ fun OnlineScreenContent(
 
     LaunchedEffect(model, context) {
         model.effects.collect { effect ->
-            when (effect) {
-                is OnlineEffect.OpenBook -> {
-                    model.onDetailChange(null)
-                    navigator?.push(
-                        ReaderScreen(bookId = effect.bookId, startReaderIndex = effect.readerIndex)
-                    )
+            // Handle each effect in its own job: showSnackbar suspends for the
+            // snackbar's whole lifetime, and a blocking collector turns the
+            // effects channel into a bottleneck (the model drops when full).
+            launch {
+                when (effect) {
+                    is OnlineEffect.OpenBook -> {
+                        model.onDetailChange(null)
+                        navigator?.push(
+                            ReaderScreen(bookId = effect.bookId, startReaderIndex = effect.readerIndex)
+                        )
+                    }
+                    OnlineEffect.ChapterFailed ->
+                        snackbarState.showSnackbar(context.getString(R.string.online_chapter_failed))
+                    OnlineEffect.AddedToLibrary ->
+                        snackbarState.showSnackbar(context.getString(R.string.online_added_to_library))
+                    OnlineEffect.DownloadFailed ->
+                        snackbarState.showSnackbar(context.getString(R.string.online_download_failed))
                 }
-                OnlineEffect.ChapterFailed ->
-                    snackbarState.showSnackbar(context.getString(R.string.online_chapter_failed))
-                OnlineEffect.AddedToLibrary ->
-                    snackbarState.showSnackbar(context.getString(R.string.online_added_to_library))
-                OnlineEffect.DownloadFailed ->
-                    snackbarState.showSnackbar(context.getString(R.string.online_download_failed))
             }
         }
     }
@@ -224,8 +233,17 @@ fun OnlineScreenContent(
                                 state = BotState.Sad,
                                 modifier = Modifier.padding(bottom = 12.dp)
                             )
+                            // A dead pinned sweep and a dead single catalog
+                            // want different next steps; retry stays one tap
+                            // away either way.
                             EmptyPlaceholder(
-                                message = stringResource(R.string.online_error_desc),
+                                message = stringResource(
+                                    if (state.value.errorFromPinnedSearch) {
+                                        R.string.online_error_pinned_desc
+                                    } else {
+                                        R.string.online_error_desc
+                                    }
+                                ),
                                 actionTitle = stringResource(R.string.online_retry_option),
                                 action = model::retry
                             )
@@ -353,6 +371,8 @@ fun OnlineScreenContent(
             onDownload = model::download,
             onImportMetadata = model::importMetadataOnly,
             onReadChapter = model::readChapter,
+            onDownloadChapter = model::downloadChapter,
+            onDownloadAllChapters = model::downloadAllChapters,
             onLoadMoreChapters = model::loadMoreChapters
         )
     }
@@ -423,6 +443,54 @@ private fun LoadingGrid() {
     }
 }
 
+/**
+ * One remote cover. Catalog sites guard their art behind hotlink protection:
+ * a request that does not carry a browser agent and the site's own Referer is
+ * refused, and the cover renders as an empty tile (LNReader wraps every image
+ * fetch in imageRequestInit for exactly this reason).
+ *
+ * These requests deliberately skip the shared application loader: that one
+ * rewrites the agent on every request to identify the app — precisely what
+ * hotlink checks refuse.
+ */
+@Composable
+private fun RemoteCover(
+    coverUrl: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val model = remember(coverUrl) {
+        ImageRequest.Builder(context)
+            .data(coverUrl)
+            .addHeader("User-Agent", CoverFetch.USER_AGENT)
+            .apply { CoverFetch.referer(coverUrl)?.let { addHeader("Referer", it) } }
+            .crossfade(true)
+            .build()
+    }
+    AsyncImage(
+        model = model,
+        imageLoader = remember { CoverLoader.get(context) },
+        contentDescription = contentDescription,
+        modifier = modifier,
+        contentScale = ContentScale.Crop
+    )
+}
+
+/** The single loader every [RemoteCover] uses; see there for why it exists. */
+private object CoverLoader {
+    @Volatile private var instance: ImageLoader? = null
+
+    /** Composition runs on one thread; the guard only closes lazy races. */
+    fun get(context: android.content.Context): ImageLoader =
+        instance ?: synchronized(this) {
+            instance ?: ImageLoader.Builder(context.applicationContext)
+                .crossfade(true)
+                .build()
+                .also { instance = it }
+        }
+}
+
 /** One cover in the discover grid; tap opens the detail sheet. */
 @Composable
 private fun CoverCard(
@@ -445,11 +513,10 @@ private fun CoverCard(
             contentAlignment = Alignment.Center
         ) {
             if (book.coverUrl != null) {
-                AsyncImage(
-                    model = book.coverUrl,
+                RemoteCover(
+                    coverUrl = book.coverUrl,
                     contentDescription = book.title,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    modifier = Modifier.fillMaxSize()
                 )
             } else {
                 StyledText(
@@ -555,11 +622,10 @@ private fun RecommendedRail(
                     contentAlignment = Alignment.Center
                 ) {
                     if (entry.book.coverUrl != null) {
-                        AsyncImage(
-                            model = entry.book.coverUrl,
+                        RemoteCover(
+                            coverUrl = entry.book.coverUrl,
                             contentDescription = entry.book.title,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                            modifier = Modifier.fillMaxSize()
                         )
                     } else {
                         StyledText(
@@ -610,6 +676,8 @@ private fun BookDetailSheet(
     onDownload: (OnlineBook) -> Unit,
     onImportMetadata: () -> Unit,
     onReadChapter: (Int) -> Unit,
+    onDownloadChapter: (Int) -> Unit,
+    onDownloadAllChapters: () -> Unit,
     onLoadMoreChapters: () -> Unit
 ) {
     val book = entry.book
@@ -631,11 +699,10 @@ private fun BookDetailSheet(
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
                 if (book.coverUrl != null) {
-                    AsyncImage(
-                        model = book.coverUrl,
+                    RemoteCover(
+                        coverUrl = book.coverUrl,
                         contentDescription = book.title,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
@@ -709,7 +776,8 @@ private fun BookDetailSheet(
                         Spacer(Modifier.height(6.dp))
                         TextButton(
                             onClick = { onDownload(book) },
-                            enabled = state.downloadingKey == null,
+                            enabled = state.downloadingKey == null &&
+                                state.chapterBusyIndex == null,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             StyledText(text = stringResource(R.string.online_download_all))
@@ -722,21 +790,31 @@ private fun BookDetailSheet(
         ChaptersSection(
             state = state,
             onReadChapter = onReadChapter,
+            onDownloadChapter = onDownloadChapter,
+            onDownloadAll = onDownloadAllChapters,
             onLoadMore = onLoadMoreChapters
         )
     }
 }
 
-/** Paged chapter list of the detail sheet; tapping a chapter streams it in and opens the reader. */
+/**
+ * Paged chapter list of the detail sheet.
+ *
+ * Every row says which of the two states it is in — on this device, or still
+ * only online — because that is the question the list exists to answer. Tapping
+ * the row reads it (downloading first if needed); tapping the icon downloads it
+ * and stays put.
+ */
 @Composable
 private fun ChaptersSection(
     state: OnlineState,
     onReadChapter: (Int) -> Unit,
+    onDownloadChapter: (Int) -> Unit,
+    onDownloadAll: () -> Unit,
     onLoadMore: () -> Unit
 ) {
-    if (state.detailChapters.isEmpty() && !state.chaptersLoading) return
-
     SectionHeader(stringResource(R.string.online_chapters_header))
+
     if (state.chaptersLoading && state.detailChapters.isEmpty()) {
         Row(
             modifier = Modifier
@@ -749,37 +827,106 @@ private fun ChaptersSection(
         return
     }
 
+    // An empty list is a real answer and has to say so. It used to render
+    // nothing at all, which is indistinguishable from the sheet being broken.
+    if (state.detailChapters.isEmpty()) {
+        StyledText(
+            text = stringResource(
+                if (state.chaptersError) R.string.online_chapters_failed
+                else R.string.online_chapters_empty
+            ),
+            style = MaterialTheme.typography.bodySmall.copy(
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+        )
+        return
+    }
+
+    val busy = state.chapterBusyIndex != null || state.downloadingKey != null
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StyledText(
+            text = stringResource(
+                R.string.online_chapters_downloaded_count,
+                state.downloadedCount,
+                state.detailChapters.size
+            ),
+            style = MaterialTheme.typography.labelMedium.copy(
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        if (state.downloadedCount < state.detailChapters.size) {
+            TextButton(onClick = onDownloadAll, enabled = !busy) {
+                StyledText(text = stringResource(R.string.online_download_listed))
+            }
+        }
+    }
+
     LazyColumn(Modifier.height(300.dp)) {
-        itemsIndexed(state.detailChapters) { index, chapter ->
-            val downloaded = index < state.downloadedChapters
-            val busy = index == state.chapterBusyIndex
+        itemsIndexed(state.detailChapters) { _, chapter ->
+            val downloaded = chapter.index in state.downloadedPositions
+            val fetching = chapter.index == state.chapterBusyIndex
+            val queued = !fetching && chapter.index in state.downloadingPositions
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = !busy) { onReadChapter(index) }
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .background(
+                        if (fetching) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
+                    )
+                    .clickable(enabled = !busy) { onReadChapter(chapter.index) }
+                    .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StyledText(
-                    text = chapter.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f)) {
+                    StyledText(
+                        text = chapter.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1
+                    )
+                    StyledText(
+                        text = stringResource(
+                            when {
+                                fetching -> R.string.online_chapter_fetching
+                                queued -> R.string.online_chapter_queued
+                                downloaded -> R.string.online_chapter_downloaded
+                                else -> R.string.online_chapter_online_only
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (downloaded) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        ),
+                        maxLines = 1
+                    )
+                }
                 when {
-                    busy -> CircularProgressIndicator(Modifier.size(16.dp))
+                    fetching -> CircularProgressIndicator(Modifier.size(18.dp))
                     downloaded -> Icon(
                         imageVector = Icons.Outlined.Check,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
-                    else -> Icon(
-                        imageVector = Icons.Outlined.Download,
-                        contentDescription = stringResource(R.string.online_download_option),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    else -> IconButton(
+                        onClick = { onDownloadChapter(chapter.index) },
+                        enabled = !busy
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = stringResource(R.string.online_download_option),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }

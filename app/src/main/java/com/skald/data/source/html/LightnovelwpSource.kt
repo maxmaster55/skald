@@ -26,7 +26,9 @@ class LightnovelwpSource(config: SiteConfig) : SpecSource(
         popularPath = "/" + (config.opt("seriesPath") ?: "series/").trim('/') + "?page={page}",
         searchPath = "/page/1/?s={query}",
         listItem = "article",
-        listTitle = "h3",
+        // The theme renamed the card heading from h3 to h2 (verified on knoxt,
+        // universalnovel and lazygirltranslations); keep both for safety.
+        listTitle = "h2, h3",
         listLink = "a[href]",
         listCover = "img",
         chapterItem = "[class*=eplister] li",

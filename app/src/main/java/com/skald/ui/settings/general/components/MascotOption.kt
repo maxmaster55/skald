@@ -69,6 +69,7 @@ fun currentMascotConfig(size: Dp = 64.dp): MascotConfig {
             EyeStyle.valueOf(settings.mascotEyeStyle.value)
         }.getOrDefault(EyeStyle.CLASSIC),
         finish = finish,
+        cat = settings.mascotCatEars.value,
         state = shapeState(settings) ?: storedBotState(settings.mascotExpression.value)
     )
 }
@@ -160,6 +161,11 @@ fun MascotOption() {
             },
             onClick = { settings.mascotEyeStyle.update(it.name) }
         )
+        SwitchWithTitle(
+            selected = settings.mascotCatEars.value,
+            title = stringResource(R.string.mascot_cat_option),
+            description = stringResource(R.string.mascot_cat_option_desc)
+        ) { settings.mascotCatEars.update(!settings.mascotCatEars.lastValue) }
         SwitchWithTitle(
             selected = settings.mascotShakeBuzz.value,
             title = stringResource(R.string.mascot_shake_buzz_option),

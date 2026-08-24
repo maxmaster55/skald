@@ -45,14 +45,4 @@ interface OnlineSourceRepository {
 
     /** Text of one chapter; see [OnlineSource.chapterContent]. */
     suspend fun chapterContent(book: OnlineBook, chapter: OnlineChapter): Result<String>
-
-    /**
-     * Downloads [book] into local storage and inserts it as a normal library
-     * book (so analysis, TTS and reading all work unchanged). Emits progress
-     * 0..1. The returned id is the new BookEntity id.
-     */
-    fun downloadToLibrary(
-        book: OnlineBook,
-        onProgress: (Float) -> Unit
-    ): Flow<Result<Int>>
 }

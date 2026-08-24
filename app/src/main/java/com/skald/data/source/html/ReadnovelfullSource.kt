@@ -87,10 +87,13 @@ class ReadnovelfullSource(config: SiteConfig) : HtmlSource(config) {
             SOURCE_ID.find(code)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }?.let { novelId = it }
         }
 
-        if (config.flag("noAjax")) {
-            val inline = page.selectFirst("ul#idData")?.let(::parseChapterLinks).orEmpty()
-            if (inline.isNotEmpty() && totalChapters == null) return inline
-        }
+        // Embedded lists are the last line of defence: the `noAjax` sites keep
+        // shrinking them to the first page of chapters, and the archive
+        // endpoints behind the others have started answering 4xx/empty.
+        val inline = if (config.flag("noAjax")) {
+            page.selectFirst("ul#idData")?.let(::parseChapterLinks).orEmpty()
+        } else emptyList()
+        if (inline.isNotEmpty() && totalChapters == null) return inline
         val id = novelId ?: return emptyList()
 
         val listing = config.opt("chapterListing") ?: "ajax/chapter-archive"
@@ -100,23 +103,29 @@ class ReadnovelfullSource(config: SiteConfig) : HtmlSource(config) {
             ?.takeIf { it.isNotBlank() }
             ?: book.url.trimEnd('/').substringAfterLast('/')
         val body = if (totalChapters != null && totalChapters > 0) {
-            fetchString(
-                endpoint,
-                referer = book.url,
-                postBody = listOf(
-                    paramKey to id,
-                    "acode" to acode,
-                    "cid" to (0 until totalChapters!!).random().toString()
-                ).joinToString("&") { "${encode(it.first)}=${encode(it.second)}" }
-            )
+            runCatching {
+                fetchString(
+                    endpoint,
+                    referer = book.url,
+                    postBody = listOf(
+                        paramKey to id,
+                        "acode" to acode,
+                        "cid" to (0 until totalChapters!!).random().toString()
+                    ).joinToString("&") { "${encode(it.first)}=${encode(it.second)}" }
+                )
+            }.getOrNull()
         } else {
-            fetchString("$endpoint?${encode(paramKey)}=${encode(id)}", referer = book.url)
-        }
+            runCatching {
+                fetchString("$endpoint?${encode(paramKey)}=${encode(id)}", referer = book.url)
+            }.getOrNull()
+        } ?: return inline
         // The archive answers either raw HTML or JSON wrapping it in an "html" field.
         val html = runCatching {
             Json.parseToJsonElement(body).jsonObject["html"]?.jsonPrimitive?.content
         }.getOrNull() ?: body
-        return parseChapterLinks(Jsoup.parse(html, endpoint))
+        // Sites like Lib Read keep the widget page but have emptied their
+        // archive endpoint; a partial embedded list still beats nothing.
+        return parseChapterLinks(Jsoup.parse(html, endpoint)).ifEmpty { inline }
     }
 
     override suspend fun fetchChapterText(url: String): String {

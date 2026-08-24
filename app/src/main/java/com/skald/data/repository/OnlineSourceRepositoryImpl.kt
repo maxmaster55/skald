@@ -132,23 +132,6 @@ class OnlineSourceRepositoryImpl @Inject constructor(
         logE(TAG, "Chapters of [${book.title}] failed: ${e.message}")
     }
 
-    override fun downloadToLibrary(
-        book: OnlineBook,
-        onProgress: (Float) -> Unit
-    ): Flow<Result<Int>> = flow {
-        val text = resolve(book.sourceId)
-            .textOf(book)
-            .getOrElse { e ->
-                logE(TAG, "Download of [${book.title}] failed: ${e.message}")
-                emit(Result.failure(e))
-                return@flow
-            }
-        emit(importer.import(book = book, plainText = text, coverUrl = book.coverUrl, onProgress = onProgress))
-    }.flowOn(Dispatchers.IO).catch { e ->
-        logE(TAG, "Import of [${book.title}] failed: ${e.message}")
-        emit(Result.failure(e))
-    }
-
     private fun resolve(sourceId: String): OnlineSource =
         sourcesById[sourceId]
             ?: throw IllegalArgumentException("Unknown online source [$sourceId].")

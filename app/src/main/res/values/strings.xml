@@ -915,6 +915,8 @@
     <string name="mascot_eye_style_round">Round</string>
     <string name="mascot_eye_style_dot">Dot</string>
     <string name="mascot_eye_style_vizor">Visor</string>
+    <string name="mascot_cat_option">Cat ears</string>
+    <string name="mascot_cat_option_desc">Pointed ears that perk and flatten with the mood</string>
     <string name="mascot_shake_buzz_option">Shake buzz</string>
     <string name="mascot_shake_buzz_option_desc">Vibrate back when a shake makes the companion dizzy</string>
     <string name="mascot_motion_intensity_option">Motion intensity</string>
@@ -938,7 +940,8 @@
     <string name="online_added_to_library">Added to your library</string>
     <string name="online_download_failed">Could not download this book</string>
     <string name="online_no_results">No books found here yet.</string>
-    <string name="online_error_desc">Could not reach the catalog. Check your connection and try again.</string>
+    <string name="online_error_desc">This catalog did not respond. Try another source, or pin more catalogs for search.</string>
+    <string name="online_error_pinned_desc">None of your pinned catalogs responded. Try again, or pick a single catalog above.</string>
     <string name="online_retry_option">Try again</string>
 
     <!-- Start screen: online catalogs option card -->
@@ -987,4 +990,12 @@
     <string name="online_download_all">Download whole novel</string>
     <string name="online_load_more">Load more chapters</string>
     <string name="online_chapter_failed">Could not download chapter — check connection</string>
+    <string name="online_chapter_fetching">Fetching…</string>
+    <string name="online_chapters_empty">No chapters found for this book.</string>
+    <string name="online_chapters_failed">Could not load the chapter list. Check your connection and try again.</string>
+    <string name="online_chapters_downloaded_count">%1$d of %2$d downloaded</string>
+    <string name="online_download_listed">Download all listed</string>
+    <string name="online_chapter_downloaded">On this device</string>
+    <string name="online_chapter_online_only">Online only</string>
+    <string name="online_chapter_queued">Queued</string>
 </resources>

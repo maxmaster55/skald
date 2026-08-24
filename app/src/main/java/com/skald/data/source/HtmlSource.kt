@@ -9,11 +9,13 @@ package com.skald.data.source
 import com.skald.core.log.logW
 import com.skald.domain.model.source.OnlineBook
 import com.skald.domain.model.source.OnlineChapter
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.nio.charset.Charset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -24,10 +26,29 @@ import org.jsoup.nodes.Element
 
 private const val TAG = "HtmlSource"
 
-private const val USER_AGENT =
+/** Device-style mobile UA; sites score it as a normal phone browser, not a bot. */
+private const val DEFAULT_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
-private const val CONNECT_TIMEOUT_MS = 15_000
-private const val READ_TIMEOUT_MS = 25_000
+// Tight enough that one bad request cannot eat the importer's 30s chapter budget.
+private const val CONNECT_TIMEOUT_MS = 10_000
+private const val READ_TIMEOUT_MS = 15_000
+/** Single soft retry for statuses that usually clear on their own (403/429/503). */
+private const val RETRY_DELAY_MS = 800L
+
+/**
+ * LNReader's proven default header set, sent on every request: minimal but
+ * browser-shaped, which combined with a device UA passes most WAF scoring.
+ * Deliberately no Accept-Encoding — HttpURLConnection then negotiates gzip
+ * itself and decompresses transparently, while a hand-set value would hand us
+ * compressed bytes nobody unwraps.
+ */
+private val DEFAULT_HEADERS: Map<String, String> = linkedMapOf(
+    "Connection" to "keep-alive",
+    "Accept" to "*/*",
+    "Accept-Language" to "*",
+    "Sec-Fetch-Mode" to "cors",
+    "Cache-Control" to "max-age=0",
+)
 private const val MAX_BYTES = 16L * 1024L * 1024L
 private const val BUFFER_SIZE = 8 * 1024
 
@@ -37,7 +58,7 @@ data class SiteConfig(
     val name: String,
     val baseUrl: String,
     val lang: String = "English",
-    /** Template-specific switches (`useNewChapterEndpoint`, `reverseChapters`, …). */
+    /** Template-specific switches (`useNewChapterEndpoint`, `reverseChapters`, `userAgent`, …). */
     val options: Map<String, String> = emptyMap()
 ) {
     val site: String get() = baseUrl.trimEnd('/')
@@ -60,6 +81,14 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
 
     /** Language the site publishes in, shown in the source picker. */
     val siteLanguage: String get() = config.lang
+
+    /**
+     * User-Agent on every request: the source's `userAgent` option, else the
+     * device-style default. Override per subclass when a site gates its markup
+     * on a desktop browser — Webnovel serves different HTML to phone UAs.
+     */
+    protected open val httpUserAgent: String
+        get() = config.opt("userAgent")?.takeIf { it.isNotBlank() } ?: DEFAULT_USER_AGENT
 
     /** Books on the catalog front page (or its "latest" listing). */
     protected abstract suspend fun fetchPopular(): List<OnlineBook>
@@ -87,6 +116,28 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
     }
 
     /**
+     * One chapter, one page — LNReader's parseChapter shape. Every scraped
+     * site publishes a chapter as its own URL, and [fetchChapterText] already
+     * knows how to read exactly that page; the [OnlineSource] default would
+     * instead assemble the whole novel (thousands of sequential requests) to
+     * show a single chapter, which reads to the user as "loads forever".
+     */
+    override suspend fun chapterContent(book: OnlineBook, chapter: OnlineChapter): Result<String> =
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val url = chapter.url
+                    ?: throw IOException("Chapter [${chapter.title}] has no page URL on [${config.name}].")
+                fetchChapterText(url).ifBlank {
+                    throw IOException("Chapter [${chapter.title}] on [${config.name}] had no readable text.")
+                }
+            }
+        }.onFailure { e ->
+            if (e !is kotlinx.coroutines.CancellationException) {
+                logW(TAG, "Chapter [${chapter.title}] of [${book.title}]: ${e.message}")
+            }
+        }
+
+    /**
      * Whole novel as one text: every chapter fetched in order and joined under
      * its own heading, which is what the importer turns into a library book.
      */
@@ -106,6 +157,10 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
                 val body = try {
                     fetchChapterText(url)
                 } catch (e: Exception) {
+                    // A cancelled download must surface as cancellation, not as
+                    // a failed book — runCatching below would otherwise turn it
+                    // into a Result and mask the real reason we stopped.
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     logW(TAG, "Chapter [${chapter.title}] of [${book.title}] failed: ${e.message}")
                     continue
                 }
@@ -130,18 +185,56 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
     protected fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     protected fun document(url: String, referer: String? = null): Document =
-        Jsoup.parse(fetchString(url, referer = referer), url)
+        parseHtml(url, referer, postBody = null)
 
     protected fun post(url: String, form: Map<String, String>, referer: String? = null): Document {
         val body = form.entries.joinToString("&") { "${encode(it.key)}=${encode(it.value)}" }
-        return Jsoup.parse(fetchString(url, referer = referer, postBody = body), url)
+        return parseHtml(url, referer, postBody = body)
     }
 
     protected fun fetchString(
         url: String,
         referer: String? = null,
         postBody: String? = null
-    ): String = String(fetchBytes(url, referer, postBody), Charsets.UTF_8)
+    ): String = decode(fetchResult(url, referer, postBody))
+
+    // --- network plumbing -------------------------------------------------------
+
+    /**
+     * Byte-stream parsing lets Jsoup apply the declared charset — the
+     * Content-Type value when present, else the document's own <meta>/<BOM>
+     * hints — instead of forcing UTF-8. Several CJK sources publish gbk or
+     * shift-jis and turn to mojibake under a naive UTF-8 decode.
+     */
+    private fun parseHtml(url: String, referer: String?, postBody: String?): Document {
+        val response = fetchResult(url, referer, postBody)
+        val document = Jsoup.parse(ByteArrayInputStream(response.body), response.headerCharset, url)
+        requireHumanPage(document.title())
+        return document
+    }
+
+    private fun decode(response: FetchResponse): String {
+        val charset = response.headerCharset?.let(Charset::forName) ?: Charsets.UTF_8
+        val text = String(response.body, charset)
+        // fetchString() callers skip Jsoup, so screen the raw head for a
+        // challenge <title>. The bounded scan keeps multi-megabyte bodies cheap.
+        CHALLENGE_TITLE_REGEX.find(text.take(TITLE_SCAN_CHARS))?.groupValues?.get(1)?.let { candidate ->
+            requireHumanPage(candidate)
+        }
+        return text
+    }
+
+    /**
+     * LNReader's core trick: challenge interstitials announce themselves in
+     * <title> ("Just a moment...", "Bot Verification", …). Screaming about it
+     * here beats debugging empty parses downstream.
+     */
+    private fun requireHumanPage(rawTitle: String) {
+        val title = rawTitle.trim().lowercase()
+        if (BOT_TITLE_MARKERS.any(title::contains)) {
+            throw IOException("${config.name} blocked the request with a bot check - pick another catalog or retry.")
+        }
+    }
 
     /** First non-blank of the lazy-loading image attributes sites actually use. */
     protected fun Element?.imageUrl(): String? {
@@ -183,53 +276,121 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
         )
     }
 
-    private fun fetchBytes(url: String, referer: String?, postBody: String?): ByteArray {
+    private fun fetchResult(url: String, referer: String?, postBody: String?): FetchResponse {
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
             throw IOException("Unsupported URL [$url].")
         }
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json,*/*")
-                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-                referer?.let { setRequestProperty("Referer", it) }
-                if (postBody != null) {
-                    requestMethod = "POST"
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                    setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                    outputStream.use { it.write(postBody.toByteArray(Charsets.UTF_8)) }
-                } else {
-                    requestMethod = "GET"
+        repeat(MAX_ATTEMPTS) { attempt ->
+            var connection: HttpURLConnection? = null
+            try {
+                connection = openConnection(url, referer, postBody)
+                val code = connection.responseCode
+                if (code in RETRIABLE_STATUSES && attempt < MAX_ATTEMPTS - 1) {
+                    // Bot walls (403/503) and rate limits (429) often clear
+                    // within a beat, so retry once; every other status fails
+                    // fast — hammering hard errors only burns the chapter budget.
+                    Thread.sleep(RETRY_DELAY_MS) // blocking IO thread by contract
+                    return@repeat
                 }
-            }
-            val code = connection.responseCode
-            if (code !in 200..299) throw IOException("Request to [$url] failed with HTTP $code.")
-            connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(BUFFER_SIZE)
-                var total = 0L
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    if (total > MAX_BYTES) throw IOException("Response from [$url] exceeds ${MAX_BYTES}B.")
-                    output.write(buffer, 0, read)
+                if (code !in 200..299) throw IOException("Request to [$url] failed with HTTP $code.")
+                val body = connection.inputStream.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(BUFFER_SIZE)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_BYTES) throw IOException("Response from [$url] exceeds ${MAX_BYTES}B.")
+                        output.write(buffer, 0, read)
+                    }
+                    output.toByteArray()
                 }
-                output.toByteArray()
+                assertSameSite(url, connection.url)
+                return FetchResponse(body, connection.contentType)
+            } finally {
+                connection?.disconnect()
             }
-        } finally {
-            connection?.disconnect()
+        }
+        // Unreachable: the last attempt always falls through to the HTTP error.
+        throw IOException("Request to [$url] failed after $MAX_ATTEMPTS attempts.")
+    }
+
+    private fun openConnection(url: String, referer: String?, postBody: String?): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            instanceFollowRedirects = true
+            DEFAULT_HEADERS.forEach { (name, value) -> setRequestProperty(name, value) }
+            setRequestProperty("User-Agent", httpUserAgent)
+            referer?.let { setRequestProperty("Referer", it) }
+            if (postBody == null) {
+                requestMethod = "GET"
+            } else {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                // admin-ajax style endpoints ignore posts without this.
+                setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                outputStream.use { it.write(postBody.toByteArray(Charsets.UTF_8)) }
+            }
+        }
+
+    /**
+     * A silent bounce to another host is how parked domains and bot walls
+     * introduce themselves; LNReader treats any host change as suspicious.
+     * "www." shuffling is cosmetic, so normalize it away first.
+     */
+    private fun assertSameSite(requestedUrl: String, finalUrl: URL) {
+        val wanted = hostKey(URL(requestedUrl))
+        val landed = hostKey(finalUrl)
+        if (wanted != landed) {
+            throw IOException(
+                "${config.name} redirected [$wanted] to [$landed] - likely a bot check or domain move; pick another catalog or retry."
+            )
         }
     }
+
+    private fun hostKey(url: URL): String = url.host.lowercase().removePrefix("www.")
 
     private companion object {
         /** Whole-novel downloads stop here; nothing legitimate on these sites is longer. */
         const val MAX_CHAPTERS = 2000
         val IMAGE_ATTRS = listOf("data-lazy-src", "data-src", "data-original", "src", "data-lazy-srcset", "srcset")
+
+        /** One retry, only for statuses that typically clear without intervention. */
+        const val MAX_ATTEMPTS = 2
+        val RETRIABLE_STATUSES = setOf(403, 429, 503)
+
+        /** Lowercased <title> fragments that mark challenge pages (Cloudflare et al). */
+        val BOT_TITLE_MARKERS = listOf(
+            "bot verification",
+            "you are being redirected",
+            "just a moment",
+            "un instant",
+            "redirecting...",
+            "attention required",
+        )
+        val CHALLENGE_TITLE_REGEX =
+            Regex(
+                "<title[^>]*>(.*?)</title>",
+                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+            )
+
+        /** Challenge titles live in the <head>; capping the scan bounds the cost. */
+        const val TITLE_SCAN_CHARS = 65_536
     }
+}
+
+/** Raw response body plus everything needed to decode it correctly. */
+private class FetchResponse(val body: ByteArray, contentType: String?) {
+    /**
+     * Charset from Content-Type, validated against the JVM. Null makes Jsoup
+     * sniff the document's own declarations and fall back to UTF-8.
+     */
+    val headerCharset: String? = contentType
+        ?.substringAfter("charset=", missingDelimiterValue = "")
+        ?.substringBefore(';')
+        ?.trim(' ', '"')
+        ?.takeIf { it.isNotEmpty() && runCatching { Charset.forName(it) }.isSuccess }
 }

@@ -51,6 +51,11 @@ class CachedFile(
     val isDirectory: Boolean get() = builder?.isDirectory ?: queryParams.isDirectory
 
     fun canAccess(): Boolean {
+        // A file:// URI has no ContentProvider to query, so the probe below
+        // always fails it. App-internal books (online imports) live there:
+        // ask the filesystem instead.
+        if (uri.scheme == "file") return uri.path?.let { File(it).canRead() } == true
+
         return try {
             context.contentResolver.query(uri, null, null, null, null)?.let {
                 it.close()

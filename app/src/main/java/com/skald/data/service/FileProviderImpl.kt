@@ -11,6 +11,8 @@ import com.skald.data.model.file.CachedFile
 import com.skald.data.model.file.CachedFileCompat
 import com.skald.domain.model.library.Book
 import com.skald.domain.service.FileProvider
+import androidx.core.net.toUri
+import java.io.File
 import javax.inject.Inject
 
 class FileProviderImpl @Inject constructor(
@@ -18,6 +20,24 @@ class FileProviderImpl @Inject constructor(
 ) : FileProvider {
 
     override fun getFileFromBook(book: Book): Result<CachedFile> = runCatching {
+        // Online imports live in the app's own filesDir, which is covered by no
+        // persisted SAF permission — the walk below would never find them, so
+        // every downloaded book opened as an empty reader. Resolve real files
+        // directly; ContentResolver reads file:// URIs fine.
+        File(book.filePath).takeIf { it.isFile }?.let { file ->
+            return@runCatching CachedFileCompat.fromUri(
+                application,
+                file.toUri(),
+                CachedFileCompat.build(
+                    name = file.name,
+                    path = file.absolutePath,
+                    size = file.length(),
+                    lastModified = file.lastModified(),
+                    isDirectory = false
+                )
+            )
+        }
+
         application.contentResolver.persistedUriPermissions.forEach { storage ->
             val storageFile = CachedFileCompat.fromUri(
                 application,

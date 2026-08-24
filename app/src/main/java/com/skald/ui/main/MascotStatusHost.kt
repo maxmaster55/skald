@@ -7,13 +7,14 @@
 package com.skald.ui.main
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -128,29 +130,38 @@ fun MascotStatusHost(
     val action = LocalMascotActionSink.current?.value
     val active = reactsToStatus && state.status != MascotStatus.IDLE
 
-    Surface(
+    Box(
         modifier = modifier
             .animateContentSize()
-            .then(if (active) Modifier else Modifier.size(48.dp)),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
-        tonalElevation = 3.dp,
-        shadowElevation = if (active) 5.dp else 2.dp
+            .then(
+                if (active) {
+                    // Only the states that carry text need a surface to read
+                    // against; clip = false so the bot may overflow the pill.
+                    Modifier
+                        .shadow(5.dp, MaterialTheme.shapes.extraLarge, clip = false)
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                            MaterialTheme.shapes.extraLarge
+                        )
+                } else {
+                    // Idle is the bot alone over whatever is behind it: no
+                    // pill, no clip. The box reserves the silhouette's real
+                    // footprint — the library draws the bot 1.27x `size`, ears
+                    // included — so nothing crops the ears.
+                    Modifier.size(BOT_FOOTPRINT)
+                }
+            ),
+        contentAlignment = Alignment.Center
     ) {
         Row(
-            modifier = Modifier.padding(
-                // Symmetric padding in both states; active carries text so it
-                // needs room against the extraLarge corner radius.
-                horizontal = if (active) 12.dp else 3.dp,
-                vertical = if (active) 12.dp else 3.dp
-            ),
+            modifier = Modifier.padding(if (active) 12.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // On a screen that published an action the bot IS that button, so
             // it announces the verb rather than its own status.
             CompanionBot(
-                size = 42.dp,
+                size = BOT_SIZE,
                 state = shownState,
                 // Every bot in the app wears the voice that is speaking, not
                 // just the one inside the player.
@@ -170,3 +181,8 @@ fun MascotStatusHost(
         }
     }
 }
+
+/** The bot's own size, and the box its drawing actually fills: the library
+ *  paints the ball — cat ears included — at `size * 100/158` radius. */
+private val BOT_SIZE = 42.dp
+private val BOT_FOOTPRINT = 54.dp

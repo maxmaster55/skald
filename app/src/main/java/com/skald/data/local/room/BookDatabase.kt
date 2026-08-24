@@ -6,7 +6,6 @@
 
 package com.skald.data.local.room
 
-import android.app.Application
 import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.DeleteColumn
@@ -16,6 +15,7 @@ import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.skald.data.local.dto.AnalysisStageEntity
+import com.skald.data.local.dto.OnlineChapterEntity
 import com.skald.data.local.dto.AudiobookChapterEntity
 import com.skald.data.local.dto.AudiobookEntity
 import com.skald.data.local.dto.BookAnalysisEntity
@@ -31,7 +31,6 @@ import com.skald.data.local.dto.EntityRelationshipEntity
 import com.skald.data.local.dto.HighlightEntity
 import com.skald.data.local.dto.HistoryEntity
 import com.skald.data.local.dto.NovelEntityEntity
-import java.io.File
 
 @Database(
     entities = [
@@ -58,12 +57,18 @@ import java.io.File
         AudiobookChapterEntity::class,
 
         // Ask-AI chat history, per book.
-        ChatMessageEntity::class
+        ChatMessageEntity::class,
+
+        // Online catalogs: the chapter list of a web novel, and which of its
+        // chapters are downloaded. Persisted so the list survives a dead
+        // network and so downloaded state has somewhere to live at all.
+        OnlineChapterEntity::class
     ],
-    version = 20,
+    version = 21,
     autoMigrations = [
         AutoMigration(18, 19),
         AutoMigration(19, 20),
+        AutoMigration(20, 21),
         AutoMigration(1, 2),
         AutoMigration(2, 3),
         AutoMigration(3, 4, spec = DatabaseHelper.AUTO_MIGRATION_3_4::class),
@@ -96,6 +101,7 @@ abstract class BookDatabase : RoomDatabase() {
     abstract val highlightDao: HighlightDao
     abstract val audiobookDao: AudiobookDao
     abstract val chatMessageDao: ChatMessageDao
+    abstract val onlineChapterDao: OnlineChapterDao
 }
 
 @Suppress("ClassName")
@@ -149,22 +155,9 @@ object DatabaseHelper {
 
     @DeleteColumn("BookEntity", "textPath")
     @DeleteColumn("BookEntity", "chapters")
-    class AUTO_MIGRATION_7_8 : AutoMigrationSpec {
-        companion object {
-            /**
-             * Along with textPath deletion,
-             * books directory with text does not
-             * serve any purpose.
-             */
-            fun removeBooksDir(application: Application) {
-                val booksDir = File(application.filesDir, "books")
-
-                if (booksDir.exists()) {
-                    booksDir.deleteRecursively()
-                }
-            }
-        }
-    }
+    // No removeBooksDir here any more: it ran on every app start, and
+    // filesDir/books now holds the online importer's downloaded books.
+    class AUTO_MIGRATION_7_8 : AutoMigrationSpec
 
     @DeleteTable("FavoriteDirectoryEntity")
     class AUTO_MIGRATION_8_9 : AutoMigrationSpec

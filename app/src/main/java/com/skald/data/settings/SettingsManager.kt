@@ -168,6 +168,9 @@ class SettingsManager @Inject constructor(
     val mascotShape = setting<String, String>(
         key = stringPreferencesKey("mascot_shape"), default = "BALL"
     )
+    val mascotCatEars = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("mascot_cat_ears"), default = false
+    )
     val mascotShakeBuzz = setting<Boolean, Boolean>(
         key = booleanPreferencesKey("mascot_shake_buzz"), default = true
     )
