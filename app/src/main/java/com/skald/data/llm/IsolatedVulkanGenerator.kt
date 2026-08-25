@@ -214,7 +214,7 @@ class IsolatedVulkanGenerator private constructor(
         modelPath: String,
         nCtx: Int = 2048,
         nGpuLayers: Int = 99,
-        nThreads: Int = 4,
+        nThreads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
         seed: Long = 0
     ): Long? {
         if (vulkanIsolateFailed()) return null

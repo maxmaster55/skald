@@ -36,6 +36,18 @@
         tools:node="remove"
         tools:ignore="ScopedStorage" />
 
+    <!-- Android 11+ hides other apps' components by default. Without these,
+         NovelAnalysisService.openOemAutostartSettings() cannot even see
+         whether an OEM autostart screen exists, let alone open it. -->
+    <queries>
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.letv.android.letvsafe" />
+    </queries>
+
     <application
         android:name=".Application"
         android:allowBackup="false"

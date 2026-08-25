@@ -143,7 +143,14 @@ class NnApiEmbeddingEngine(
             // — indistinguishable from a model nobody had got round to running.
             // A hard failure is a result, and a more urgent one than a slow
             // backend.
-            val cpu = runCatching { Interpreter(loadModelFile(modelFile)) }
+            val cpu = runCatching {
+                Interpreter(
+                    loadModelFile(modelFile),
+                    Interpreter.Options().setNumThreads(
+                        Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
+                    )
+                )
+            }
                 .getOrElse { failure ->
                     publish(
                         com.skald.data.compute.Backend.entries.associateWith {

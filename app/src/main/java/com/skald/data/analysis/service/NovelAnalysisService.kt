@@ -29,6 +29,7 @@ import com.skald.domain.model.analysis.AnalysisProgress
 import com.skald.domain.model.analysis.AnalysisStatus
 import com.skald.presentation.mascot.MascotOperation
 import com.skald.presentation.mascot.MascotStatusController
+import com.skald.presentation.main.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -520,7 +521,7 @@ class NovelAnalysisService : Service() {
             stageName
         }
 
-        return baseNotification()
+        return baseNotification(progress.bookId)
             .setContentTitle(
                 getString(R.string.analysis_notification_title, progress.bookTitle)
             )
@@ -537,7 +538,7 @@ class NovelAnalysisService : Service() {
     }
 
     private fun failureNotification(progress: AnalysisProgress): android.app.Notification =
-        baseNotification()
+        baseNotification(progress.bookId)
             .setContentTitle(getString(R.string.analysis_failed_title, progress.bookTitle))
             .setContentText(progress.error ?: getString(R.string.analysis_failed_title, ""))
             .setOngoing(false)
@@ -545,7 +546,7 @@ class NovelAnalysisService : Service() {
             .build()
 
     private fun idleNotification(): android.app.Notification =
-        baseNotification()
+        baseNotification(bookId = null)
             .setContentTitle(getString(R.string.analysis_notification_starting))
             // Determinate-at-zero, NOT indeterminate: the first real progress
             // event can lag minutes behind on huge books (whole-file PDF text
@@ -556,23 +557,31 @@ class NovelAnalysisService : Service() {
             .setOngoing(true)
             .build()
 
-    private fun baseNotification(): NotificationCompat.Builder =
+    private fun baseNotification(bookId: Int?): NotificationCompat.Builder =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            // Tapping the shade entry must return to the app; without this the
-            // notification is inert decoration.
-            .setContentIntent(openAppPendingIntent())
+            // Tapping the shade entry must land on the book it is about,
+            // not just the app's default tab — without this the notification
+            // is a "come find it yourself" decoration.
+            .setContentIntent(openAppPendingIntent(bookId))
 
-    private fun openAppPendingIntent(): PendingIntent {
-        val launch = packageManager.getLaunchIntentForPackage(packageName)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            ?: Intent()
+    private fun openAppPendingIntent(bookId: Int?): PendingIntent {
+        val launch = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .apply {
+                if (bookId != null) {
+                    action = ACTION_OPEN_ANALYSIS
+                    putExtra(EXTRA_BOOK_ID, bookId)
+                }
+            }
         return PendingIntent.getActivity(
             this,
-            /* requestCode = */ 0,
+            // Distinct per book so a tap on book A's notification cannot be
+            // satisfied by book B's stale PendingIntent extras.
+            /* requestCode = */ bookId ?: 0,
             launch,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -606,11 +615,15 @@ class NovelAnalysisService : Service() {
         // narration overwrite each other's notification — and whichever service
         // stops last takes the survivor down with it.
         private const val NOTIFICATION_ID = 4023
-        private const val EXTRA_BOOK_ID = "book_id"
+        // Not private: MainActivity reads this off the intent a notification
+        // tap delivers, to know which book's info screen to open.
+        const val EXTRA_BOOK_ID = "book_id"
         private const val EXTRA_FORCE = "force"
         private const val ACTION_ANALYZE = "com.skald.action.ANALYZE_BOOK"
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_ANALYSIS"
         private const val ACTION_RESUME_ALL = "com.skald.action.RESUME_ANALYSIS"
+        /** Set on the notification's tap intent; routes MainActivity to the book being analysed. */
+        const val ACTION_OPEN_ANALYSIS = "com.skald.action.OPEN_ANALYSIS"
 
         private val forced: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
@@ -653,6 +666,12 @@ class NovelAnalysisService : Service() {
             exemptionAsked = true
             val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
             if (power.isIgnoringBatteryOptimizations(context.packageName)) return
+            // The standard exemption is what stock Android and most OEMs
+            // honor. The vendor skins named in OEM_AUTOSTART_SCREENS ignore
+            // it outright and freeze the process on screen-off regardless —
+            // for those, the only real switch is their own autostart/"protected
+            // apps" list, which has no standard API and must be opened directly.
+            if (openOemAutostartSettings(context)) return
             runCatching {
                 context.startActivity(
                     Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
@@ -660,6 +679,37 @@ class NovelAnalysisService : Service() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }
+        }
+
+        /**
+         * Known component names of the "autostart"/"protected apps" screens
+         * that MIUI, EMUI/Magic UI, ColorOS, and FuntouchOS/OriginOS ship
+         * instead of respecting [PowerManager.isIgnoringBatteryOptimizations].
+         * Tried in order; only the one matching the device's actual skin
+         * resolves; a stock or unrecognised device resolves none and falls
+         * through to the standard exemption dialog.
+         */
+        private val OEM_AUTOSTART_SCREENS = listOf(
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.optimize.process.ProtectActivity",
+            "com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.startupapp.StartupAppListActivity",
+            "com.oppo.safe" to "com.oppo.safe.permission.startup.StartupAppListActivity",
+            "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+            "com.letv.android.letvsafe" to "com.letv.android.letvsafe.AutobootManageActivity"
+        )
+
+        private fun openOemAutostartSettings(context: Context): Boolean {
+            for ((pkg, cls) in OEM_AUTOSTART_SCREENS) {
+                val intent = Intent().apply {
+                    component = android.content.ComponentName(pkg, cls)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (context.packageManager.resolveActivity(intent, 0) == null) continue
+                if (runCatching { context.startActivity(intent) }.isSuccess) return true
+            }
+            return false
         }
 
         /** Picks up every book left unfinished by a previous process. */

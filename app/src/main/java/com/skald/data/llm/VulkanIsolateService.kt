@@ -115,7 +115,7 @@ class VulkanIsolateService : Service() {
                     modelPath = modelPath,
                     nCtx = 512,
                     nGpuLayers = 99,
-                    nThreads = 4,
+                    nThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
                     seed = 0
                 )
                 if (handle == 0L) {
@@ -182,7 +182,10 @@ class VulkanIsolateService : Service() {
         val modelPath = bundle.getString("modelPath") ?: return false
         val nCtx = bundle.getInt("nCtx", 2048)
         val nGpuLayers = bundle.getInt("nGpuLayers", 99)
-        val nThreads = bundle.getInt("nThreads", 4)
+        val nThreads = bundle.getInt(
+            "nThreads",
+            Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
+        )
         val seed = bundle.getLong("seed", 0)
 
         scope.launch {
