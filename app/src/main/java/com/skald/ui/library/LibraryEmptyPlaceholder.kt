@@ -62,12 +62,42 @@ fun BoxScope.LibraryEmptyPlaceholder(
         // verticalScroll, which already joins the nested-scroll chain and
         // forwards drags up to the Scaffold's pullRefresh connection.
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                // This big companion owns the stage: the floating status pill
-                // hides while the placeholder is visible (one bot per screen).
-                DisposableEffect(Unit) {
-                    val stageClaim = BotStage.enter()
-                    onDispose { BotStage.exit(stageClaim) }
+            // This companion owns the stage: the floating status pill hides
+            // while the placeholder is visible (one bot per screen).
+            DisposableEffect(Unit) {
+                val stageClaim = BotStage.enter()
+                onDispose { BotStage.exit(stageClaim) }
+            }
+            if (!busy && searchQuery.isNotBlank()) {
+                // Search matched nothing: the bot shrugs and offers the
+                // catalogs instead of a dead end. It replaces the dozing
+                // empty-shelf bot — one mascot per state, never two.
+                CompanionBot(
+                    size = 96.dp,
+                    state = BotState.Confused,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+                StyledText(
+                    text = stringResource(R.string.library_no_matches, "\"$searchQuery\""),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+                // Nothing on the shelf matched — the catalogs are exactly
+                // what the reader wants next, so answer with them here
+                // rather than only offering another screen to go and look.
+                LibraryOnlineResults(query = searchQuery)
+                FilledTonalButton(onClick = { onSearchOnline(searchQuery) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.TravelExplore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.online_search_suggest_btn, searchQuery))
                 }
+            } else {
                 // The mascot IS the empty-state visual; no stock icon above it.
                 // Dozing rather than blank-faced: an empty shelf is the bot
                 // with nothing to read, not the bot with nothing to say.
@@ -76,35 +106,7 @@ fun BoxScope.LibraryEmptyPlaceholder(
                     state = if (busy) BotState.Comet else BotState.Sleepy,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
-                if (!busy && searchQuery.isNotBlank()) {
-                    // Search matched nothing: the bot shrugs and offers the
-                    // catalogs instead of a dead end.
-                    CompanionBot(
-                        size = 96.dp,
-                        state = BotState.Confused,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-                    StyledText(
-                        text = stringResource(R.string.library_no_matches, "\"$searchQuery\""),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
-                    // Nothing on the shelf matched — the catalogs are exactly
-                    // what the reader wants next, so answer with them here
-                    // rather than only offering another screen to go and look.
-                    LibraryOnlineResults(query = searchQuery)
-                    FilledTonalButton(onClick = { onSearchOnline(searchQuery) }) {
-                        Icon(
-                            imageVector = Icons.Outlined.TravelExplore,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.online_search_suggest_btn, searchQuery))
-                    }
-                } else if (!busy) {
+                if (!busy) {
                     EmptyPlaceholder(
                         message = stringResource(id = R.string.library_empty),
                         actionTitle = stringResource(id = R.string.add_book)
@@ -112,6 +114,7 @@ fun BoxScope.LibraryEmptyPlaceholder(
                         navigateToBrowse(LibraryEvent.OnNavigateToBrowse)
                     }
                 }
+            }
         }
     }
 }
