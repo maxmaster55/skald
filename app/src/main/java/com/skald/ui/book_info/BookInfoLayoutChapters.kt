@@ -16,11 +16,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,15 +64,21 @@ fun BookInfoLayoutChapters(bookId: Int) {
     val model = hiltViewModel<OnlineChaptersModel>()
     val state by model.state.collectAsStateWithLifecycle()
     var shown by remember(bookId) { mutableIntStateOf(CHAPTERS_PAGE) }
+    // Display order only — chapter.position (used for downloads) never changes.
+    var descending by remember(bookId) { mutableStateOf(false) }
 
     LaunchedEffect(bookId) { model.init(bookId) }
     if (state.chapters.isEmpty()) return
+
+    val ordered = remember(state.chapters, descending) {
+        if (descending) state.chapters.asReversed() else state.chapters
+    }
 
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             StyledText(
@@ -75,6 +86,13 @@ fun BookInfoLayoutChapters(bookId: Int) {
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f)
             )
+            IconButton(onClick = { descending = !descending }) {
+                Icon(
+                    imageVector = if (descending) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                    contentDescription = stringResource(R.string.online_chapters_sort),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             if (state.refreshing) {
                 CircularProgressIndicator(Modifier.size(18.dp))
             } else {
@@ -91,7 +109,7 @@ fun BookInfoLayoutChapters(bookId: Int) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             StyledText(
@@ -118,7 +136,7 @@ fun BookInfoLayoutChapters(bookId: Int) {
         // A plain Column, not a LazyColumn: this sits inside the screen's own
         // scrolling list, and nesting a second scroller there is what makes a
         // list refuse to scroll at all.
-        state.chapters.take(shown).forEach { chapter ->
+        ordered.take(shown).forEachIndexed { rowIndex, chapter ->
             val fetching = chapter.position == state.busy
             Row(
                 modifier = Modifier
@@ -129,15 +147,18 @@ fun BookInfoLayoutChapters(bookId: Int) {
                     .clickable(enabled = state.busy == null && !chapter.downloaded) {
                         model.download(chapter.position)
                     }
-                    .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
+                    // The source's own title already carries the chapter
+                    // number (e.g. "Chapter 12 ..."), so no separate badge.
                     StyledText(
                         text = chapter.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2
                     )
+                    Spacer(Modifier.height(4.dp))
                     StyledText(
                         text = stringResource(
                             when {
@@ -146,7 +167,7 @@ fun BookInfoLayoutChapters(bookId: Int) {
                                 else -> R.string.online_chapter_online_only
                             }
                         ),
-                        style = MaterialTheme.typography.labelSmall.copy(
+                        style = MaterialTheme.typography.bodySmall.copy(
                             color = if (chapter.downloaded) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -156,6 +177,7 @@ fun BookInfoLayoutChapters(bookId: Int) {
                         maxLines = 1
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 when {
                     fetching -> CircularProgressIndicator(Modifier.size(18.dp))
                     chapter.downloaded -> Icon(
@@ -176,6 +198,11 @@ fun BookInfoLayoutChapters(bookId: Int) {
                         )
                     }
                 }
+            }
+            if (rowIndex < shown - 1 && rowIndex < ordered.lastIndex) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                )
             }
         }
 

@@ -329,15 +329,6 @@ fun ChatContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             )
-                            Spacer(Modifier.height(8.dp))
-                            MaterialBot(
-                                modifier = Modifier.dizzyWobble(
-                                    dizzy,
-                                    enabled = mascotConfig.motion
-                                ),
-                                config = mascotConfig.copy(size = 76.dp),
-                                contentDescription = null
-                            )
                             Spacer(Modifier.height(14.dp))
                             StyledText(
                                 text = stringResource(R.string.chat_hint),

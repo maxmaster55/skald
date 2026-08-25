@@ -38,9 +38,11 @@ import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.collections.immutable.persistentListOf
 import com.skald.R
+import com.skald.data.analysis.service.NovelAnalysisService
 import com.skald.data.settings.SettingsManager
 import com.skald.data.tts.playback.NarrationService
 import com.skald.domain.repository.AnalysisRepository
+import com.skald.presentation.book_info.BookInfoScreen
 import com.skald.presentation.browse.BrowseModel
 import com.skald.presentation.browse.BrowseScreen
 import com.skald.presentation.history.HistoryModel
@@ -52,6 +54,8 @@ import com.skald.presentation.navigator.NavigatorItem
 import com.maxmaster.materialmascot.live.LocalShakeDizzy
 import com.maxmaster.materialmascot.live.LocalMascotStatus
 import com.skald.presentation.mascot.MascotStatusController
+import com.skald.presentation.mascot.MascotAction
+import com.skald.presentation.mascot.LocalMascotActionSink
 import com.maxmaster.materialmascot.live.ShakeDizzyController
 import com.maxmaster.materialmascot.live.ShakeDizzyEffect
 import com.skald.presentation.navigator.StackEvent
@@ -107,6 +111,9 @@ class MainActivity : AppCompatActivity() {
     /** Set when this launch came from the media notification. */
     private val pendingOpenPlayer = mutableStateOf(false)
 
+    /** Set to a book id when this launch came from an analysis notification. */
+    private val pendingOpenAnalysisBookId = mutableStateOf<Int?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
 
         super.onCreate(savedInstanceState)
@@ -115,6 +122,13 @@ class MainActivity : AppCompatActivity() {
         // full player once the UI composes.
         if (intent?.action == NarrationService.ACTION_OPEN_PLAYER) {
             pendingOpenPlayer.value = true
+        }
+        // Same deal for the analysis notification: land on the book it is
+        // about, not wherever the app happens to open by default.
+        if (intent?.action == NovelAnalysisService.ACTION_OPEN_ANALYSIS) {
+            intent?.getIntExtra(NovelAnalysisService.EXTRA_BOOK_ID, -1)
+                ?.takeIf { it != -1 }
+                ?.let { pendingOpenAnalysisBookId.value = it }
         }
 
         // Bigger Cursor size for Room
@@ -232,6 +246,14 @@ class MainActivity : AppCompatActivity() {
                                     navigatorNow.push(PlayerScreen)
                                 }
                             }
+                            // Same for a cold start from the analysis notification.
+                            pendingOpenAnalysisBookId.value?.let { bookId ->
+                                val navigatorNow = LocalNavigator.current
+                                LaunchedEffect(bookId) {
+                                    pendingOpenAnalysisBookId.value = null
+                                    navigatorNow.push(BookInfoScreen(bookId))
+                                }
+                            }
 
                             when (screen) {
                                 is LibraryScreen, is HistoryScreen, is ChatScreen, is BrowseScreen -> {
@@ -262,17 +284,26 @@ class MainActivity : AppCompatActivity() {
 
                                 else -> {
                                     Box(Modifier.fillMaxSize()) {
-                                        screen.Content()
-                                        // Reading is an immersive surface and the
-                                        // mascot settings page already contains a
-                                        // large live preview. Do not float another
-                                        // companion over either screen's content.
-                                        // Reader included now: narration failures were invisible there.
-                                        if (screen !is MascotSettingsScreen) {
-                                            MascotStatusHost(
-                                                mascotStatusController,
-                                                Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                                            )
+                                        // Every pushed screen (Player, BookInfo, Reader,
+                                        // Chapters...) gets its own action holder here,
+                                        // the same way NavigatorTabs.kt does for the four
+                                        // tabs — without this, SetMascotAction on any
+                                        // non-tab screen was a silent no-op and the bot
+                                        // was decoration everywhere outside the tab bar.
+                                        val mascotAction = remember { mutableStateOf<MascotAction?>(null) }
+                                        CompositionLocalProvider(LocalMascotActionSink provides mascotAction) {
+                                            screen.Content()
+                                            // Reading is an immersive surface and the
+                                            // mascot settings page already contains a
+                                            // large live preview. Do not float another
+                                            // companion over either screen's content.
+                                            // Reader included now: narration failures were invisible there.
+                                            if (screen !is MascotSettingsScreen) {
+                                                MascotStatusHost(
+                                                    mascotStatusController,
+                                                    Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -308,6 +339,12 @@ class MainActivity : AppCompatActivity() {
         // stack rather than the cold-start path above.
         if (intent.action == NarrationService.ACTION_OPEN_PLAYER) {
             navigator.push(PlayerScreen)
+        }
+        // Same deal for an analysis-notification tap arriving while already open.
+        if (intent.action == NovelAnalysisService.ACTION_OPEN_ANALYSIS) {
+            intent.getIntExtra(NovelAnalysisService.EXTRA_BOOK_ID, -1)
+                .takeIf { it != -1 }
+                ?.let { navigator.push(BookInfoScreen(it)) }
         }
     }
 

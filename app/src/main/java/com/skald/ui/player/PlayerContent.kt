@@ -9,6 +9,7 @@ package com.skald.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -41,11 +43,13 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -70,6 +74,7 @@ import com.skald.data.tts.playback.CastMember
 import com.skald.data.tts.playback.NarrationState
 import com.skald.data.tts.playback.NarrationStatus
 import com.skald.presentation.mascot.MascotPaletteEasing
+import com.skald.presentation.mascot.SetMascotAction
 import com.skald.presentation.mascot.eyeColorFor
 import com.skald.presentation.mascot.mascotColor
 import com.skald.ui.common.components.common.StyledText
@@ -108,6 +113,12 @@ fun PlayerContent(
 ) {
     var showChapters by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var showActionMenu by remember { mutableStateOf(false) }
+
+    // The floating companion was decoration on this screen until now (the
+    // pushed-screen action sink was never wired up) — tapping it opens the
+    // same quick actions ExtraActions already exposes as small icon buttons.
+    SetMascotAction(R.string.mascot_action_player_menu) { showActionMenu = true }
 
     Scaffold(
         topBar = {
@@ -237,6 +248,62 @@ fun PlayerContent(
             },
             onDismiss = { showSleep = false }
         )
+    }
+
+    if (showActionMenu) {
+        PlayerActionMenuSheet(
+            chapterCount = state.chapterCount,
+            onDismiss = { showActionMenu = false },
+            onOpenChapters = { showChapters = true },
+            onOpenSleep = { showSleep = true }
+        )
+    }
+}
+
+/** What tapping the companion offers here: the same shortcuts as [ExtraActions], in one place. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerActionMenuSheet(
+    chapterCount: Int,
+    onDismiss: () -> Unit,
+    onOpenChapters: () -> Unit,
+    onOpenSleep: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        if (chapterCount > 0) {
+            PlayerActionMenuRow(
+                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                label = stringResource(R.string.tts_chapter_picker),
+                onClick = { onOpenChapters(); onDismiss() }
+            )
+        }
+        PlayerActionMenuRow(
+            icon = Icons.Outlined.Bedtime,
+            label = stringResource(R.string.tts_sleep_timer),
+            onClick = { onOpenSleep(); onDismiss() }
+        )
+    }
+}
+
+@Composable
+private fun PlayerActionMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.width(16.dp))
+        StyledText(text = label, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

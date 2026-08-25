@@ -56,6 +56,7 @@ fun BookInfoScaffold(
             book = book,
             listState = listState,
             paddingValues = paddingValues,
+            openChat = openChat,
             showTitleDialog = showTitleDialog,
             showAuthorDialog = showAuthorDialog,
             showDescriptionDialog = showDescriptionDialog,

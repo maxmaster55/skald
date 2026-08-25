@@ -981,6 +981,11 @@
     <string name="mascot_action_continue">Continue reading</string>
     <string name="mascot_action_rescan">Rescan folders</string>
     <string name="mascot_action_pick_catalog">Choose a catalog</string>
+    <string name="mascot_action_history_menu">Quick actions</string>
+    <string name="mascot_action_book_ask">Ask about this book</string>
+    <string name="mascot_action_player_menu">Quick actions</string>
+    <string name="history_action_search">Search history</string>
+    <string name="history_action_clear">Clear history</string>
     <string name="library_no_matches">No matches for %1$s</string>
     <string name="online_search_suggest_btn">Search %1$s online</string>
     <string name="online_searching">Searching the catalogs\u2026</string>
@@ -999,6 +1004,7 @@
     <string name="online_chapter_online_only">Online only</string>
     <string name="online_chapter_queued">Queued</string>
     <string name="online_chapters_refresh">Check for new chapters</string>
+    <string name="online_chapters_sort">Reverse chapter order</string>
     <string name="library_online_results">From online catalogs</string>
     <plurals name="library_online_scope">
         <item quantity="one">searched %1$d catalog</item>
