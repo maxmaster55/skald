@@ -23,9 +23,14 @@ interface OnlineChapterDao {
     @Query("SELECT * FROM OnlineChapterEntity WHERE bookKey = :bookKey ORDER BY position ASC")
     suspend fun forBook(bookKey: String): List<OnlineChapterEntity>
 
+    /**
+     * Grouped by position on purpose: a site that changes a chapter's URL leaves
+     * two rows at the same position, and counting it twice writes the chapter
+     * into the book twice and doubles every later reader offset.
+     */
     @Query(
         "SELECT * FROM OnlineChapterEntity " +
-            "WHERE bookKey = :bookKey AND downloaded = 1 ORDER BY position ASC"
+            "WHERE bookKey = :bookKey AND downloaded = 1 GROUP BY position ORDER BY position ASC"
     )
     suspend fun downloadedForBook(bookKey: String): List<OnlineChapterEntity>
 
@@ -40,8 +45,10 @@ interface OnlineChapterDao {
 
     /** Line the chapter at [position] starts on in the assembled book. */
     @Query(
-        "SELECT COALESCE(SUM(lines), 0) FROM OnlineChapterEntity " +
-            "WHERE bookKey = :bookKey AND downloaded = 1 AND position < :position"
+        "SELECT COALESCE(SUM(lines), 0) FROM " +
+            "(SELECT MAX(lines) AS lines FROM OnlineChapterEntity " +
+            "WHERE bookKey = :bookKey AND downloaded = 1 AND position < :position " +
+            "GROUP BY position)"
     )
     suspend fun readerIndexOf(bookKey: String, position: Int): Int
 

@@ -202,16 +202,16 @@ class CharacterAnalyzerProvider @Inject constructor(
         // Offloading to a device that registered but cannot allocate is what
         // segfaults the process, so the probe is the authority here — the
         // setting can only turn acceleration off, never force it on.
-        // ggml's OpenCL backend at ggml-opencl.cpp:24466 calls exit(1) for any
-        // GPU family that is neither Adreno nor Intel; the vendor kernels for
-        // Adreno/Qualcomm are opt-in and the Intel path uses sub-group attributes
-        // Mali's compiler rejects. Guard by checking the device name so nGpuLayers
-        // is never 99 on a family that would trigger process exit.
-        val hasSupportedDevice = accelerators.any { device ->
-            device.name.contains("Adreno", ignoreCase = true) ||
-                device.name.contains("Qualcomm", ignoreCase = true) ||
-                device.name.contains("Intel", ignoreCase = true)
-        }
+        //
+        // There used to be a vendor allowlist below this: ggml's OpenCL backend
+        // called exit(1) on any GPU family that was neither Adreno nor Intel, so
+        // every Mali device had to be kept away from it by name. The bundled
+        // backend drops an unsupported device with a warning instead (the
+        // shipped libskald_llama.so carries "ggml_opencl: drop unsupported
+        // device"), so the allowlist now only excludes hardware that works —
+        // which is most of the phones running the models on the browser page.
+        // workingAccelerators() actually allocates on the device, and that
+        // remains the sole authority.
         val hasVulkan = LlamaJni.hasWorkingVulkan()
         // Vulkan is now enabled for Vulkan 1.1 drivers (see ggml-vulkan.cpp).
         // The Vulkan branch is only reachable by isolate-aware callers (deep scan).
@@ -220,7 +220,7 @@ class CharacterAnalyzerProvider @Inject constructor(
             // Probe in background; the isolate caches the result
             scope.launch { isolatedVulkan.probeVulkan(modelFile.absolutePath) }
             99
-        } else if (wanted && accelerators.isNotEmpty() && hasSupportedDevice) {
+        } else if (wanted && accelerators.isNotEmpty()) {
             99
         } else 0
     }

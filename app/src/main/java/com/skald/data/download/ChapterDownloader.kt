@@ -16,6 +16,10 @@ import com.skald.domain.repository.OnlineSourceRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
@@ -40,6 +44,19 @@ class ChapterDownloader @Inject constructor(
     private val database: BookDatabase
 ) {
     private val dao get() = database.onlineChapterDao
+
+    /**
+     * Serialises every write to a book's files.
+     *
+     * Two screens can download the same book at once — the catalog sheet and
+     * the library's chapter list — and one appends to the assembled TXT while
+     * the other truncates it for a rebuild. Nothing below is safe to interleave.
+     *
+     * ponytail: one lock for all books, not one per book. Downloads are network
+     * bound and already serialised per screen; split it if parallel downloads
+     * across different novels ever become a feature.
+     */
+    private val writeLock = Mutex()
 
     fun keyOf(book: OnlineBook): String = "${book.sourceId}:${book.remoteId}"
 
@@ -100,10 +117,20 @@ class ChapterDownloader @Inject constructor(
         var failed = false
         var wrote = false
         try {
+            // Loaded once: re-reading the whole table per chapter turns a
+            // 1000-chapter download into a thousand full-table scans.
+            val rows = dao.forBook(key).associateBy { it.position }
             for (position in positions) {
-                val row = dao.forBook(key).firstOrNull { it.position == position } ?: continue
+                val row = rows[position] ?: continue
                 if (importer.hasChapter(remoteId, position)) {
-                    dao.setDownloaded(key, row.url, true)
+                    // Already on disk but not recorded: mark it WITH its real
+                    // line count and fold it into the book, or it stays ticked
+                    // and invisible, and the reader jump lands at line 0.
+                    writeLock.withLock {
+                        dao.markDownloaded(key, row.url, importer.lineCountOf(remoteId, position))
+                        importer.materialize(remoteId, dao.downloadedForBook(key).map { it.position })
+                    }
+                    wrote = true
                     continue
                 }
                 onChapter(position)
@@ -128,10 +155,18 @@ class ChapterDownloader @Inject constructor(
                         failed = true
                         if (skipFailures) continue else break
                     }
-                dao.markDownloaded(key, row.url, lines)
+                // Recording the chapter and folding it into the book is one
+                // step: cancelled in between, the row says downloaded while the
+                // book does not contain it, and no later pass repairs the hole.
+                val downloaded = withContext(NonCancellable) {
+                    writeLock.withLock {
+                        dao.markDownloaded(key, row.url, lines)
+                        val done = dao.downloadedForBook(key).map { it.position }
+                        importer.materialize(remoteId, done)
+                        done
+                    }
+                }
                 wrote = true
-                val downloaded = dao.downloadedForBook(key).map { it.position }
-                importer.materialize(remoteId, downloaded, appendedOnly = position)
                 onDownloaded(downloaded.toSet())
             }
         } catch (e: CancellationException) {

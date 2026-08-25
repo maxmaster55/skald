@@ -161,6 +161,26 @@ class SettingsManager @Inject constructor(
         key = stringPreferencesKey("pinned_sources"), default = ""
     )
 
+    /**
+     * Whether the library's own search also asks the online catalogs.
+     *
+     * Off by default: searching your shelf is instant and offline, and a
+     * reader who has never opened the catalogs should not start paying network
+     * latency for typing in their own library.
+     */
+    val librarySearchOnline = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("library_search_online"), default = false
+    )
+
+    /**
+     * Whether that online search sweeps EVERY catalog rather than the pinned
+     * set. 170-odd sources answer at wildly different speeds, so this is the
+     * user's call to make, not a default.
+     */
+    val librarySearchAllSources = setting<Boolean, Boolean>(
+        key = booleanPreferencesKey("library_search_all_sources"), default = false
+    )
+
     /** Flat (the measured 2D look) or chrome (lit body, glowing eyes). */
     val mascotFinish = setting<String, String>(
         key = stringPreferencesKey("mascot_finish"), default = "CHROME"

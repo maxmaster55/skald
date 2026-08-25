@@ -999,4 +999,14 @@
     <string name="online_chapter_online_only">Online only</string>
     <string name="online_chapter_queued">Queued</string>
     <string name="online_chapters_refresh">Check for new chapters</string>
+    <string name="library_online_results">From online catalogs</string>
+    <plurals name="library_online_scope">
+        <item quantity="one">searched %1$d catalog</item>
+        <item quantity="other">searched %1$d catalogs</item>
+    </plurals>
+    <string name="settings_library_search_online">Include online results</string>
+    <string name="settings_library_search_online_desc">Searching your library also asks the online catalogs</string>
+    <string name="settings_library_search_all">Search every catalog</string>
+    <string name="settings_library_search_all_desc">Sweep all sources instead of only the pinned ones. Slower.</string>
+    <string name="settings_online_search">Online search</string>
 </resources>

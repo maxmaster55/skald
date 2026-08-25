@@ -91,6 +91,10 @@ fun BoxScope.LibraryEmptyPlaceholder(
                         ),
                         modifier = Modifier.padding(bottom = 16.dp)
                     )
+                    // Nothing on the shelf matched — the catalogs are exactly
+                    // what the reader wants next, so answer with them here
+                    // rather than only offering another screen to go and look.
+                    LibraryOnlineResults(query = searchQuery)
                     FilledTonalButton(onClick = { onSearchOnline(searchQuery) }) {
                         Icon(
                             imageVector = Icons.Outlined.TravelExplore,

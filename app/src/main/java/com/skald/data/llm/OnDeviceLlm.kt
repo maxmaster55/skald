@@ -140,17 +140,17 @@ class OnDeviceLlm @Inject constructor(
         // Offloading to a device that registered but cannot allocate is what
         // segfaults the process, so the probe is the authority here — the
         // setting can only turn acceleration off, never force it on.
-        // ggml's OpenCL backend at ggml-opencl.cpp:24466 calls exit(1) for any
-        // GPU family that is neither Adreno nor Intel; the vendor kernels for
-        // Adreno/Qualcomm are opt-in and the Intel path uses sub-group attributes
-        // Mali's compiler rejects. Guard by checking the device name so nGpuLayers
-        // is never 99 on a family that would trigger process exit.
-        val hasSupportedDevice = accelerators.any { device ->
-            device.name.contains("Adreno", ignoreCase = true) ||
-                device.name.contains("Qualcomm", ignoreCase = true) ||
-                device.name.contains("Intel", ignoreCase = true)
-        }
-        return if (wanted && accelerators.isNotEmpty() && hasSupportedDevice) GPU_LAYERS else 0
+        //
+        // There used to be a vendor allowlist below this: ggml's OpenCL backend
+        // called exit(1) on any GPU family that was neither Adreno nor Intel, so
+        // every Mali device had to be kept away from it by name. The bundled
+        // backend drops an unsupported device with a warning instead (the
+        // shipped libskald_llama.so carries "ggml_opencl: drop unsupported
+        // device"), so the allowlist now only excludes hardware that works —
+        // which is most of the phones running the models on the browser page.
+        // workingAccelerators() actually allocates on the device, and that
+        // remains the sole authority.
+        return if (wanted && accelerators.isNotEmpty()) GPU_LAYERS else 0
     }
 
     /** Hands the model's native memory back. The next call reloads it. */

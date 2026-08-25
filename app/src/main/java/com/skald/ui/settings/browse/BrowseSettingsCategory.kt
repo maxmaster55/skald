@@ -10,10 +10,12 @@ package com.skald.ui.settings.browse
 
 import androidx.compose.foundation.lazy.LazyListScope
 import com.skald.ui.settings.browse.display.BrowseDisplaySubcategory
+import com.skald.ui.settings.browse.online.BrowseOnlineSubcategory
 import com.skald.ui.settings.browse.scan.BrowseScanSubcategory
 
 fun LazyListScope.BrowseSettingsCategory() {
     BrowseScanSubcategory()
+    BrowseOnlineSubcategory()
     BrowseDisplaySubcategory(
         showDivider = false
     )

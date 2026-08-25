@@ -323,7 +323,9 @@ class OnlineModel @Inject constructor(
             // still has its high-water mark, and those chapters are on disk.
             val legacy = importer.readMeta(remoteId)?.downloaded ?: -1
             if (legacy < 0) return
-            (0..legacy).associateWith { 0 }
+            // Real counts, not zeros: readerIndexOf sums this column, and a
+            // zero here sends every chapter jump to the top of the book.
+            (0..legacy).associateWith { importer.lineCountOf(remoteId, it) }
         }
         stored.filter { it.position in recovered.keys }.forEach { row ->
             chapterDao.markDownloaded(key, row.url, recovered[row.position] ?: 0)

@@ -78,6 +78,10 @@ class OnlineChaptersModel @Inject constructor(
 
     private fun download(positions: List<Int>) {
         if (positions.isEmpty() || _state.value.busy != null) return
+        // Claimed before launching: the callback that normally sets this runs
+        // inside the coroutine, so two quick taps would both pass the guard and
+        // start two downloads writing the same book.
+        _state.update { it.copy(busy = positions.first()) }
         viewModelScope.launch(Dispatchers.Default) {
             val online = downloader.onlineBookFor(bookId) ?: return@launch
             downloader.download(

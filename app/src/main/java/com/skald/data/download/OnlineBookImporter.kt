@@ -73,7 +73,16 @@ data class OnlineMeta(
      */
     val downloaded: Int = -1,
     /** Library id this online book was imported as; null until imported. */
-    val bookId: Int? = null
+    val bookId: Int? = null,
+    /**
+     * Positions actually present in the assembled TXT, in order.
+     *
+     * The file is the only thing that can answer "what does the reader see",
+     * and chapter files existing is not the same question: a download can be
+     * cancelled between writing a chapter and folding it into the book. Deciding
+     * append-vs-rebuild from anything else leaves holes that are never repaired.
+     */
+    val materialized: List<Int> = emptyList()
 )
 
 class OnlineBookImporter @Inject constructor(
@@ -113,7 +122,10 @@ class OnlineBookImporter @Inject constructor(
             remoteId = o.getString("remoteId"),
             url = o.getString("url"),
             downloaded = o.optInt("downloaded", -1),
-            bookId = if (o.has("bookId") && !o.isNull("bookId")) o.getInt("bookId") else null
+            bookId = if (o.has("bookId") && !o.isNull("bookId")) o.getInt("bookId") else null,
+            materialized = o.optJSONArray("materialized")?.let { arr ->
+                List(arr.length()) { arr.getInt(it) }
+            }.orEmpty()
         )
     }.getOrNull()
 
@@ -126,6 +138,7 @@ class OnlineBookImporter @Inject constructor(
                 .put("url", meta.url)
                 .put("downloaded", meta.downloaded)
                 .put("bookId", meta.bookId)
+                .put("materialized", org.json.JSONArray(meta.materialized))
                 .toString()
         )
     }
@@ -166,6 +179,11 @@ class OnlineBookImporter @Inject constructor(
                     )
                 }.getOrNull()
             }
+
+    /** Reader lines an already-downloaded chapter contributes. */
+    fun lineCountOf(remoteId: String, position: Int): Int = runCatching {
+        chapterFileFor(remoteId, position).readText().lineSequence().count { it.isNotBlank() }
+    }.getOrDefault(0)
 
     /** Whether this chapter's text is already on disk. */
     fun hasChapter(remoteId: String, position: Int): Boolean =
@@ -269,40 +287,46 @@ class OnlineBookImporter @Inject constructor(
      */
     suspend fun materialize(
         remoteId: String,
-        positions: List<Int>,
-        appendedOnly: Int? = null
+        positions: List<Int>
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val target = textFileFor(remoteId)
             target.parentFile?.mkdirs()
-            val ordered = positions.sorted()
-            val canAppend = appendedOnly != null &&
-                target.exists() &&
-                ordered.isNotEmpty() &&
-                ordered.last() == appendedOnly &&
-                ordered.dropLast(1).all { chapterFileFor(remoteId, it).exists() }
+            val meta = readMeta(remoteId)
+            // Duplicate rows can name the same position (a site that changes a
+            // chapter's URL inserts a second row); writing it twice would put
+            // the chapter in the book twice.
+            val wanted = positions.distinct().sorted().filter { chapterFileFor(remoteId, it).exists() }
+            val inFile = meta?.materialized.orEmpty()
 
-            if (canAppend) {
-                val body = chapterFileFor(remoteId, appendedOnly).readText()
+            // Append only when the file already holds exactly the earlier
+            // chapters — otherwise there is a hole in it and it must be rebuilt.
+            val appending = target.exists() &&
+                inFile.isNotEmpty() &&
+                wanted.size > inFile.size &&
+                wanted.take(inFile.size) == inFile
+
+            if (appending) {
                 BufferedWriter(
                     OutputStreamWriter(FileOutputStream(target, true), Charsets.UTF_8)
                 ).use { writer ->
-                    if (target.length() > 0) writer.write("\n\n")
-                    writer.write(body)
+                    wanted.drop(inFile.size).forEach { position ->
+                        if (target.length() > 0) writer.write("\n\n")
+                        writer.write(chapterFileFor(remoteId, position).readText())
+                        writer.flush()
+                    }
                 }
-                return@runCatching
-            }
-
-            BufferedWriter(OutputStreamWriter(FileOutputStream(target), Charsets.UTF_8)).use { writer ->
-                var first = true
-                ordered.forEach { position ->
-                    val file = chapterFileFor(remoteId, position)
-                    if (!file.exists()) return@forEach
-                    if (!first) writer.write("\n\n")
-                    writer.write(file.readText())
-                    first = false
+            } else {
+                BufferedWriter(OutputStreamWriter(FileOutputStream(target), Charsets.UTF_8)).use { writer ->
+                    wanted.forEachIndexed { i, position ->
+                        if (i > 0) writer.write("\n\n")
+                        writer.write(chapterFileFor(remoteId, position).readText())
+                    }
                 }
             }
+            // Recorded only after the write lands, so an interruption leaves the
+            // sidecar describing the smaller, still-correct file.
+            if (meta != null) writeMeta(meta.copy(materialized = wanted))
         }.onFailure { logE(TAG, "Could not assemble [$remoteId]: ${it.message}") }
     }
 
