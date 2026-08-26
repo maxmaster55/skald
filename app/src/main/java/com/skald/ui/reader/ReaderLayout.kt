@@ -13,6 +13,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,20 +23,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.skald.R
 import com.skald.domain.model.reader.ReaderText
 import com.skald.presentation.reader.ReaderEvent
@@ -53,10 +62,46 @@ import com.skald.ui.common.helpers.showToast
 import com.skald.ui.reader.model.FontWithName
 import com.skald.ui.theme.model.HorizontalAlignment
 
+/**
+ * Where each paginated page begins, as indices into [text].
+ *
+ * Hoisted out of the layout because the reading position in PAGINATED mode is
+ * derived from it, and the scaffold needs that position too (to start
+ * narration where the reader actually is). One definition, two readers.
+ */
+fun chapterPageStarts(text: List<ReaderText>): IntArray {
+    val starts = mutableListOf<Int>()
+    text.forEachIndexed { index, entry ->
+        if (entry is ReaderText.Chapter && index != 0 && starts.lastOrNull() != index) {
+            starts += index
+        }
+    }
+    return starts.toIntArray()
+}
+
+/**
+ * First [text] index shown on paginated [page].
+ *
+ * Deliberately NOT `pageStarts[page - 1] + 1`. Paired with the page's end of
+ * `pageStarts[page] - 1`, that `+1` left every chapter-heading block owned by
+ * no page at all — the headings were silently dropped from paginated reading,
+ * and narration starting from a page skipped its own chapter title. Starting
+ * the page ON its heading tiles the text with no gaps, and makes this the
+ * exact inverse of [pageOfIndex].
+ */
+fun pageStartIndex(page: Int, pageStarts: IntArray): Int =
+    pageStarts.getOrNull(page - 1) ?: 0
+
+/** Which paginated page holds [index]; inverse of [pageStartIndex]. */
+fun pageOfIndex(index: Int, pageStarts: IntArray): Int =
+    pageStarts.count { it <= index }
+
 @Composable
 fun ReaderLayout(
     text: List<ReaderText>,
     listState: LazyListState,
+    pagerState: PagerState,
+    pageStarts: IntArray,
     contentPadding: PaddingValues,
     verticalPadding: Dp,
     readingMode: ReaderReadingMode = ReaderReadingMode.CONTINUOUS,
@@ -197,14 +242,27 @@ fun ReaderLayout(
                 )
                 .padding(contentPadding)
                 .padding(vertical = verticalPadding)
-                .readerHorizontalGesture(
-                    listState = listState,
-                    horizontalGesture = horizontalGesture,
-                    horizontalGestureScroll = horizontalGestureScroll,
-                    horizontalGestureSensitivity = horizontalGestureSensitivity,
-                    horizontalGestureAlphaAnim = horizontalGestureAlphaAnim,
-                    horizontalGesturePullAnim = horizontalGesturePullAnim,
-                    isLoading = isLoading
+                .then(
+                    // This gesture reinterprets a horizontal swipe as a
+                    // vertical scroll-by-one-screen on the CONTINUOUS list
+                    // state. In PAGINATED mode there is no such list to
+                    // scroll — the HorizontalPager below owns horizontal
+                    // swipes for real page-turning — so attaching this too
+                    // fought the pager for the same drag gesture and, on
+                    // release, scrolled a list state nothing was showing.
+                    if (readingMode == ReaderReadingMode.CONTINUOUS) {
+                        Modifier.readerHorizontalGesture(
+                            listState = listState,
+                            horizontalGesture = horizontalGesture,
+                            horizontalGestureScroll = horizontalGestureScroll,
+                            horizontalGestureSensitivity = horizontalGestureSensitivity,
+                            horizontalGestureAlphaAnim = horizontalGestureAlphaAnim,
+                            horizontalGesturePullAnim = horizontalGesturePullAnim,
+                            isLoading = isLoading
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
         ) {
             val renderEntry: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int, ReaderText) -> Unit = { index, entry ->
@@ -294,30 +352,55 @@ fun ReaderLayout(
                     // per page without materializing anything, so a streaming
                     // emission that appends chapters never re-allocates the
                     // existing pages.
-                    val pageStarts = remember(text) {
-                        val starts = mutableListOf<Int>()
-                        text.forEachIndexed { index, entry ->
-                            if (entry is ReaderText.Chapter && index != 0 && starts.lastOrNull() != index) {
-                                starts += index
-                            }
-                        }
-                        starts.toIntArray()
-                    }
-                    val pageCount = pageStarts.size + 1
-                    val pagerState = rememberPagerState(pageCount = { pageCount })
+                    // pageStarts and pagerState are owned by the scaffold: the
+                    // reading position in this mode is derived from them, and
+                    // narration has to start from that same position.
+                    //
+                    // A slightly deeper tone than the page itself, so the
+                    // rounded, shadowed page below reads as a sheet of paper
+                    // resting on a surface rather than just a flat screen —
+                    // the cue "paginated" was missing entirely before this.
+                    val pageBackdrop = remember(backgroundColor) { pageBackdropColor(backgroundColor) }
 
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .background(pageBackdrop)
+                    ) {
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                         userScrollEnabled = !horizontalGestureDisableScrolling
                     ) { page ->
-                        val rangeStart = pageStarts.getOrNull(page - 1)?.plus(1) ?: 0
+                        val rangeStart = pageStartIndex(page, pageStarts)
                         val rangeEndInclusive = pageStarts.getOrNull(page)
                             ?.minus(1)
                             ?: text.lastIndex
                         val pageSize = (rangeEndInclusive - rangeStart + 1).coerceAtLeast(0)
-                        val pageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        val pageListState = rememberLazyListState()
+                        val pageShape = RoundedCornerShape(18.dp)
 
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp, vertical = 12.dp)
+                                // Lifts and settles as a page turns past this
+                                // one, instead of the flat 1:1 slide a bare
+                                // HorizontalPager gives every child.
+                                .graphicsLayer {
+                                    val pageOffset =
+                                        (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                                    val settle = 1f - pageOffset.let { if (it < 0f) -it else it }.coerceIn(0f, 1f)
+                                    alpha = lerp(0.55f, 1f, settle)
+                                    scaleY = lerp(0.94f, 1f, settle)
+                                    cameraDistance = 24f
+                                    rotationY = pageOffset.coerceIn(-1f, 1f) * -10f
+                                }
+                                .shadow(elevation = 5.dp, shape = pageShape, clip = false),
+                            shape = pageShape,
+                            color = backgroundColor
+                        ) {
                         LazyColumnWithScrollbar(
                             state = pageListState,
                             enableScrollbar = false,
@@ -355,6 +438,8 @@ fun ReaderLayout(
                                 }
                             }
                         }
+                        }
+                    }
                     }
                 }
             }
@@ -376,4 +461,16 @@ fun ReaderLayout(
             }
         }
     }
+}
+
+/**
+ * A backdrop for the paginated page to float on: nudged toward black behind
+ * a light reading background, toward white behind a dark one. Derived from
+ * the user's own background rather than the app's Material theme, because a
+ * sepia or pure-black reading background must not clash with whatever accent
+ * color the app chrome happens to be wearing.
+ */
+private fun pageBackdropColor(background: Color): Color {
+    val toward = if (background.luminance() > 0.5f) Color.Black else Color.White
+    return lerpColor(background, toward, 0.07f)
 }

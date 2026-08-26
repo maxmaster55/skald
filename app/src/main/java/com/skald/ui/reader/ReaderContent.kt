@@ -128,7 +128,8 @@ fun ReaderContent(
     showChaptersDrawer: (ReaderEvent.OnShowChaptersDrawer) -> Unit,
     dismissDrawer: (ReaderEvent.OnDismissDrawer) -> Unit,
     navigateToBookInfo: (ReaderEvent.OnNavigateToBookInfo) -> Unit,
-    navigateBack: (ReaderEvent.OnNavigateBack) -> Unit
+    navigateBack: (ReaderEvent.OnNavigateBack) -> Unit,
+    onProgressIndexChange: suspend (Int) -> Unit
 ) {
     ReaderBottomSheet(
         bottomSheet = bottomSheet,
@@ -224,7 +225,8 @@ fun ReaderContent(
             showChaptersDrawer = showChaptersDrawer,
             navigateBack = navigateBack,
             progressPill = progressPill,
-            navigateToBookInfo = navigateToBookInfo
+            navigateToBookInfo = navigateToBookInfo,
+            onProgressIndexChange = onProgressIndexChange
         )
     }
 

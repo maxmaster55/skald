@@ -12,7 +12,21 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import com.skald.ui.common.components.modal_bottom_sheet.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -21,6 +35,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -30,6 +48,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import com.skald.R
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.model.reader.ReaderText.Chapter
@@ -42,10 +65,12 @@ import com.skald.presentation.reader.model.ReaderReadingMode
 import com.skald.presentation.reader.model.ReaderTextAlignment
 import com.skald.presentation.settings.SettingsEvent
 import com.skald.ui.common.components.common.AnimatedVisibility
+import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.reader.model.FontWithName
 import com.skald.ui.theme.model.HorizontalAlignment
 
 @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
+@OptIn(FlowPreview::class)
 @Composable
 fun ReaderScaffold(
     book: Book,
@@ -127,7 +152,9 @@ fun ReaderScaffold(
     showSettingsBottomSheet: (ReaderEvent.OnShowSettingsBottomSheet) -> Unit,
     showChaptersDrawer: (ReaderEvent.OnShowChaptersDrawer) -> Unit,
     navigateToBookInfo: (ReaderEvent.OnNavigateToBookInfo) -> Unit,
-    navigateBack: (ReaderEvent.OnNavigateBack) -> Unit
+    navigateBack: (ReaderEvent.OnNavigateBack) -> Unit,
+    /** Persists the reading position in paginated mode; see the collector below. */
+    onProgressIndexChange: suspend (Int) -> Unit
 ) {
     // What paragraph is being read aloud right now, if any, so the layout can
     // draw a small overlay on it. Collected here — not in the narration bar —
@@ -135,6 +162,99 @@ fun ReaderScaffold(
     val narrationBarModel: com.skald.ui.reader.narration.NarrationBarModel =
         androidx.hilt.navigation.compose.hiltViewModel()
     val narrationState by narrationBarModel.state.collectAsStateWithLifecycle()
+
+    // Paginated mode's position lives in the pager, not the list state, so
+    // both are owned here — the layout draws from them and everything that
+    // needs "where is the reader right now" reads the same resolved answer.
+    val pageStarts = androidx.compose.runtime.remember(text) { chapterPageStarts(text) }
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+        pageCount = { pageStarts.size + 1 }
+    )
+    val paginated = readingMode == ReaderReadingMode.PAGINATED
+    // A lambda, not a value: reading firstVisibleItemIndex/currentPage here in
+    // the composition body would subscribe this whole scaffold — top bar,
+    // bottom bar and the ~60-argument ReaderLayout call — to scroll position,
+    // recomposing all of it every time an item boundary is crossed, on the
+    // app's hottest path. Every caller only needs the number at click time.
+    val currentBlockIndex: () -> Int = {
+        if (paginated) pageStartIndex(pagerState.currentPage, pageStarts)
+        else listState.firstVisibleItemIndex
+    }
+
+    // Not keyed on pageStarts: it is an IntArray, so Compose compares it by
+    // identity, and chapterPageStarts() returns a fresh array every time the
+    // text grows — which ReaderModel does one chapter at a time while parsing.
+    // Restarting re-ran snapshotFlow's initial emission, and since listState
+    // is never composed in paginated mode that emission is the frozen restore
+    // index, so opening a long book yanked the reader back to its starting
+    // page over and over for the whole load. Read the latest array instead.
+    val latestPageStarts by androidx.compose.runtime.rememberUpdatedState(pageStarts)
+    LaunchedEffect(paginated) {
+        if (!paginated) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect { index ->
+                val target = pageOfIndex(index, latestPageStarts)
+                if (target != pagerState.currentPage) pagerState.scrollToPage(target)
+            }
+    }
+
+    // Progress, checkpoints and chapter tracking all hang off the reader's
+    // position, and in paginated mode that position is the pager's — the
+    // list-state collector in ReaderModel is inert here (its list is never
+    // composed), so without this the book sat at 0% no matter how far you read.
+    // Keyed on `paginated` so switching modes cancels this rather than leaving
+    // it writing pages over a scrolling reader.
+    LaunchedEffect(paginated) {
+        if (!paginated) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .debounce(300)
+            .collectLatest { page ->
+                val index = pageStartIndex(page, latestPageStarts)
+                onProgressIndexChange(index)
+                // Keep the list in step with the pager. Paginated progress was
+                // committed to the book but never into listState, so switching
+                // to Continuous composed at the stale restore index, jumped
+                // back, and the first scroll overwrote the saved position —
+                // losing however far the reader had got. Safe against a
+                // feedback loop: the sync above only scrolls the pager when
+                // pageOfIndex lands on a different page, and this index is by
+                // construction the start of the page already showing.
+                listState.requestScrollToItem(index)
+            }
+    }
+
+    // Tapping the companion is the reliable way to reach these: the reader's
+    // own tap-to-reveal is swallowed by the text's SelectionContainer, so the
+    // toolbar could only be summoned by finding blank space to tap.
+    var showReaderOptions by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    com.skald.presentation.mascot.SetMascotAction(R.string.reader_options) {
+        showReaderOptions = true
+    }
+    if (showReaderOptions) {
+        ReaderOptionsSheet(
+            narrating = narrationState.status == com.skald.data.tts.playback.NarrationStatus.PLAYING ||
+                narrationState.status == com.skald.data.tts.playback.NarrationStatus.PAUSED,
+            onDismiss = { showReaderOptions = false },
+            onListen = {
+                narrationBarModel.listen(
+                    book,
+                    text,
+                    currentBlockIndex().coerceIn(0, (text.size - 1).coerceAtLeast(0))
+                )
+            },
+            onChapters = { showChaptersDrawer(ReaderEvent.OnShowChaptersDrawer) },
+            onSettings = { showSettingsBottomSheet(ReaderEvent.OnShowSettingsBottomSheet) },
+            onToggleToolbar = {
+                menuVisibility(
+                    ReaderEvent.OnMenuVisibility(show = !showMenu, saveCheckpoint = true)
+                )
+            }
+        )
+    }
 
     // Auto-follow: while narration runs, keep the paragraph being read aloud
     // on screen with a smooth scroll. The user stays in charge — any manual
@@ -223,7 +343,11 @@ fun ReaderScaffold(
             ) {
                 androidx.compose.foundation.layout.Column {
                     // Skald's mini player sits just above the reader's own bar.
-                    ReaderNarrationBar(book = book, text = text, listState = listState)
+                    ReaderNarrationBar(
+                        book = book,
+                        text = text,
+                        startBlockIndex = currentBlockIndex
+                    )
                     ReaderBottomBar(
                         book = book,
                         progress = progress,
@@ -250,6 +374,8 @@ fun ReaderScaffold(
         ReaderLayout(
             text = text,
             listState = listState,
+            pagerState = pagerState,
+            pageStarts = pageStarts,
             contentPadding = contentPadding,
             verticalPadding = verticalPadding,
             readingMode = readingMode,
@@ -326,5 +452,73 @@ fun ReaderScaffold(
             ReaderLoadingPlaceholder()
         }
         }
+    }
+}
+
+/**
+ * What tapping the companion offers while reading.
+ *
+ * The reader hides its toolbar behind a tap on the page, but the text sits in
+ * a SelectionContainer that swallows taps — so reaching chapters, narration or
+ * settings meant hunting for a blank patch of margin. The bot is always on
+ * screen and always hittable, which makes it the reliable door to all four.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReaderOptionsSheet(
+    narrating: Boolean,
+    onDismiss: () -> Unit,
+    onListen: () -> Unit,
+    onChapters: () -> Unit,
+    onSettings: () -> Unit,
+    onToggleToolbar: () -> Unit
+) {
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetGesturesEnabled = true) {
+        // Listen is omitted while narration already runs: the mini player is
+        // on screen then, and a second "start" would restart the book.
+        if (!narrating) {
+            ReaderOptionRow(
+                icon = Icons.Outlined.RecordVoiceOver,
+                label = stringResource(R.string.tts_listen),
+                onClick = { onListen(); onDismiss() }
+            )
+        }
+        ReaderOptionRow(
+            icon = Icons.AutoMirrored.Outlined.MenuBook,
+            label = stringResource(R.string.chapters),
+            onClick = { onChapters(); onDismiss() }
+        )
+        ReaderOptionRow(
+            icon = Icons.Outlined.Tune,
+            label = stringResource(R.string.reader_settings),
+            onClick = { onSettings(); onDismiss() }
+        )
+        ReaderOptionRow(
+            icon = Icons.Outlined.Visibility,
+            label = stringResource(R.string.reader_toggle_toolbar),
+            onClick = { onToggleToolbar(); onDismiss() }
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ReaderOptionRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.width(16.dp))
+        StyledText(text = label, style = MaterialTheme.typography.bodyLarge)
     }
 }

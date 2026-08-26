@@ -529,7 +529,8 @@ data class ReaderScreen(
             showChaptersDrawer = screenModel::onEvent,
             dismissDrawer = screenModel::onEvent,
             navigateBack = screenModel::onEvent,
-            navigateToBookInfo = screenModel::onEvent
+            navigateToBookInfo = screenModel::onEvent,
+            onProgressIndexChange = { index -> screenModel.commitProgress(index) }
         )
     }
 }

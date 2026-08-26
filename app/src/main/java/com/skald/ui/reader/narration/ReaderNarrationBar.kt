@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -63,7 +62,16 @@ import com.skald.ui.navigator.LocalNavigator
 fun ReaderNarrationBar(
     book: Book,
     text: List<ReaderText>,
-    listState: LazyListState,
+    /**
+     * Block the reader is currently showing, resolved by the scaffold for the
+     * active reading mode. Read from the outer LazyListState before, which is
+     * never scrolled in PAGINATED mode — so "Listen" always restarted the book
+     * from block 0 there instead of reading from the open page.
+     *
+     * A lambda so the position is sampled on tap: taking it as a value made
+     * every caller of this bar recompose on each scroll boundary.
+     */
+    startBlockIndex: () -> Int,
     modifier: Modifier = Modifier,
     model: NarrationBarModel = hiltViewModel()
 ) {
@@ -84,8 +92,7 @@ fun ReaderNarrationBar(
                 NarrationStatus.IDLE, NarrationStatus.ENDED -> {
                     TextButton(
                         onClick = {
-                            // Start from roughly the top visible block.
-                            val start = listState.firstVisibleItemIndex
+                            val start = startBlockIndex()
                                 .coerceIn(0, (text.size - 1).coerceAtLeast(0))
                             model.listen(book, text, start)
                         }
@@ -112,7 +119,10 @@ fun ReaderNarrationBar(
                             maxLines = 2
                         )
                         IconButton(onClick = { model.stop() }) {
-                            Icon(Icons.Outlined.Close, contentDescription = null)
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = stringResource(id = R.string.stop)
+                            )
                         }
                     }
                 }
@@ -182,7 +192,10 @@ fun ReaderNarrationBar(
                                 stringResource(id = R.string.tts_sleep_timer))
                         }
                         IconButton(onClick = { model.stop() }) {
-                            Icon(Icons.Outlined.Close, contentDescription = null)
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = stringResource(id = R.string.stop)
+                            )
                         }
                     }
                 }

@@ -62,6 +62,25 @@ class ReaderModel @Inject constructor(
 
     private val mutex = Mutex()
 
+    /**
+     * True while the reader is parked at a guessed position that the saved
+     * bookmark has not yet been able to correct.
+     *
+     * A long book streams in chunks, and `isLoading` is cleared as soon as the
+     * first chunk is painted so reading can begin immediately. That left a
+     * window where the reader sat at a percentage-derived guess — computed
+     * against only the prefix parsed so far — while progress saving was
+     * already live, so the guess was written straight over the real bookmark.
+     * On a book big enough for the window to be wide (an online novel with a
+     * thousand-plus chapters), the guess lands near the front, and every
+     * reopen dragged the saved position further back toward chapter one.
+     *
+     * Volatile: written by the parsing coroutine, read by whichever collector
+     * is committing progress.
+     */
+    @Volatile
+    private var restoreUnsettled = false
+
     private val _state = MutableStateFlow(ReaderState())
     val state = _state.asStateFlow()
 
@@ -91,6 +110,7 @@ class ReaderModel @Inject constructor(
                         // approximation of the saved position; holds that index so a
                         // later exact re-snap only happens if the user hasn't moved.
                         var provisionalIndex = -1
+                        restoreUnsettled = false
 
                         getTextUseCase.stream(_state.value.book.id).collect { chunk ->
                             ensureActive()
@@ -180,6 +200,11 @@ class ReaderModel @Inject constructor(
                                         provisionalIndex = (progress * chunk.lastIndex)
                                             .roundToInt()
                                             .coerceIn(0, chunk.lastIndex)
+                                        // This index is a guess against however
+                                        // little text has streamed so far, so the
+                                        // saved bookmark must not be overwritten
+                                        // with it — see [restoreUnsettled].
+                                        restoreUnsettled = true
                                         _state.value.listState.requestScrollToItem(
                                             index = provisionalIndex,
                                             scrollOffset = 0
@@ -223,9 +248,17 @@ class ReaderModel @Inject constructor(
                                 }
                                 if (stillThere || exact == provisionalIndex) {
                                     provisionalIndex = -1
+                                    restoreUnsettled = false
                                 }
                             }
                         }
+
+                        // Parsing is done, so no better index is coming: whatever
+                        // the reader is looking at now is a real position again.
+                        // Without this, a reader who scrolled away mid-load (which
+                        // cancels the exact re-snap) would never save progress at
+                        // all for the rest of the session.
+                        restoreUnsettled = false
 
                         ensureActive()
 
@@ -691,41 +724,61 @@ class ReaderModel @Inject constructor(
         _state.update { ReaderState() }
     }
 
+    /**
+     * Continuous mode's position source: the scrolling list itself.
+     *
+     * The `totalItemsCount == 0` guard is load-bearing beyond "not laid out
+     * yet". In PAGINATED mode this list is never composed at all, so it sits
+     * at index 0 forever — without the guard this collector would write a 0%
+     * position over whatever the pager is actually showing.
+     */
     @OptIn(FlowPreview::class)
     suspend fun updateProgress(listState: LazyListState) {
         snapshotFlow {
             listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
         }.distinctUntilChanged().debounce(300).collectLatest { (index, offset) ->
-            if (
-                _state.value.isLoading ||
-                listState.layoutInfo.totalItemsCount == 0 ||
-                _state.value.text.isEmpty() ||
-                _state.value.errorMessage != null
-            ) return@collectLatest
-
-            val progress = calculateProgress(index)
-            val (currentChapter, currentChapterProgress) = getChapterProgressUseCase(
-                index = index,
-                text = _state.value.text
-            )
-
-            _state.update {
-                it.copy(
-                    book = it.book.copy(
-                        progress = progress,
-                        scrollIndex = index,
-                        scrollOffset = offset
-                    ),
-                    currentChapter = currentChapter,
-                    currentChapterProgress = currentChapterProgress
-                )
-            }
-
-            updateBookUseCase(_state.value.book)
-
-            LibraryScreen.refreshListChannel.trySend(0)
-            HistoryScreen.refreshListChannel.trySend(0)
+            if (listState.layoutInfo.totalItemsCount == 0) return@collectLatest
+            commitProgress(index, offset)
         }
+    }
+
+    /**
+     * Persist "the reader is at [index]", whichever mode put it there.
+     *
+     * Split out from [updateProgress] because paginated reading has no list
+     * state to observe — its position lives in the pager, and progress,
+     * checkpoints and chapter tracking were all silently dead there.
+     */
+    suspend fun commitProgress(index: Int, offset: Int = 0) {
+        if (
+            _state.value.isLoading ||
+            restoreUnsettled ||
+            _state.value.text.isEmpty() ||
+            _state.value.errorMessage != null
+        ) return
+
+        val progress = calculateProgress(index)
+        val (currentChapter, currentChapterProgress) = getChapterProgressUseCase(
+            index = index,
+            text = _state.value.text
+        )
+
+        _state.update {
+            it.copy(
+                book = it.book.copy(
+                    progress = progress,
+                    scrollIndex = index,
+                    scrollOffset = offset
+                ),
+                currentChapter = currentChapter,
+                currentChapterProgress = currentChapterProgress
+            )
+        }
+
+        updateBookUseCase(_state.value.book)
+
+        LibraryScreen.refreshListChannel.trySend(0)
+        HistoryScreen.refreshListChannel.trySend(0)
     }
 
     fun findChapterIndexAndLength(index: Int): Pair<Int, Int> {
