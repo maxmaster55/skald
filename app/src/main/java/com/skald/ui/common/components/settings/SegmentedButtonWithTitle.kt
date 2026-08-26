@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -113,8 +114,11 @@ private fun <T> SegmentedButton(
     onClick: () -> Unit
 ) {
     Row(
+        // A minimum rather than a fixed height: 40dp sat under the 48dp touch
+        // target these are, and pinned the row so the label clipped instead of
+        // growing when the system font scale is turned up.
         modifier = Modifier
-            .height(40.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .clickable(enabled = enabled && !button.selected) {
                 onClick()

@@ -484,6 +484,7 @@
     </string>
     <string name="start_language_preferences">Language preferences</string>
     <string name="start_theme_preferences">Theme preferences</string>
+    <string name="start_style_deck_hint">Swipe each dial to dress your companion. It changes as you go.</string>
     <string name="start_scan_preferences">Scan preferences</string>
     <string name="start_done">Everything is done!</string>
     <string name="start_done_desc">Setup completed.</string>
@@ -565,6 +566,8 @@
     <string name="tts_pitch">Pitch</string>
     <string name="tts_measured_latency">%1$dms per sentence, measured on this device</string>
     <string name="tts_sleep_timer">Sleep timer</string>
+    <string name="tts_voice_picker">Narration voice</string>
+    <string name="tts_voice_picker_note">Takes effect the next time narration starts.</string>
     <string name="tts_download_failed">Download failed</string>
     <string name="tts_playback_channel">Narration playback</string>
     <string name="tts_playing">Reading aloud</string>
@@ -916,6 +919,8 @@
     <string name="mascot_eye_style_dot">Dot</string>
     <string name="mascot_eye_style_vizor">Visor</string>
     <string name="mascot_cat_option">Cat ears</string>
+    <string name="mascot_cat_on">Cat ears</string>
+    <string name="mascot_cat_off">No ears</string>
     <string name="mascot_cat_option_desc">Pointed ears that perk and flatten with the mood</string>
     <string name="mascot_shake_buzz_option">Shake buzz</string>
     <string name="mascot_shake_buzz_option_desc">Vibrate back when a shake makes the companion dizzy</string>
@@ -981,6 +986,12 @@
     <string name="mascot_action_continue">Continue reading</string>
     <string name="mascot_action_rescan">Rescan folders</string>
     <string name="mascot_action_pick_catalog">Choose a catalog</string>
+    <string name="reader_options">Reading options</string>
+    <string name="reader_toggle_toolbar">Show or hide the toolbar</string>
+    <string name="mascot_placement_option">Companion placement</string>
+    <string name="mascot_placement_desc">Where your companion lives while you read</string>
+    <string name="mascot_placement_floating">Floating</string>
+    <string name="mascot_placement_nav_bar">Navigation bar</string>
     <string name="mascot_action_history_menu">Quick actions</string>
     <string name="mascot_action_book_ask">Ask about this book</string>
     <string name="mascot_action_player_menu">Quick actions</string>
@@ -1006,6 +1017,11 @@
     <string name="online_chapters_refresh">Check for new chapters</string>
     <string name="online_chapters_sort">Reverse chapter order</string>
     <string name="library_online_results">From online catalogs</string>
+    <string name="library_available_offline">Available offline</string>
+    <plurals name="library_offline_chapters">
+        <item quantity="one">%1$d chapter</item>
+        <item quantity="other">%1$d chapters</item>
+    </plurals>
     <plurals name="library_online_scope">
         <item quantity="one">searched %1$d catalog</item>
         <item quantity="other">searched %1$d catalogs</item>

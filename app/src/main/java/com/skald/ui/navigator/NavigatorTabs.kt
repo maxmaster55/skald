@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.skald.presentation.navigator.Screen
 import com.skald.presentation.chat.ChatScreen
 import com.skald.ui.common.helpers.LocalActivity
+import com.skald.ui.common.helpers.LocalSettings
 import com.skald.presentation.mascot.MascotStatusController
 import com.skald.ui.main.MascotStatusHost
 import androidx.compose.ui.Alignment
@@ -52,7 +53,23 @@ fun NavigatorTabs(
         windowClass.widthSizeClass != WindowWidthSizeClass.Compact
     }
     val layoutDirection = LocalLayoutDirection.current
+    // One holder shared by the tab content, the pill beside it, and the
+    // navigation bar below it: screens write their action in, whichever
+    // companion is on screen reads it out. Provided above the Scaffold
+    // because bottomBar composes outside the content lambda — a provider
+    // scoped in there could never reach the navigation bar.
+    val mascotAction = remember { mutableStateOf<MascotAction?>(null) }
+    // The companion in the navigation bar IS the companion; floating a second
+    // one over the content would put two bots on screen at once.
+    // Only the compact layout actually draws a bottom bar — the tablet/
+    // landscape branch swaps it for a navigation rail, which has no companion
+    // slot. Without the tabletUI guard, choosing "Navigation bar" (offered
+    // prominently during setup) deleted the companion from the app entirely
+    // on those screens, with nothing on screen to explain where it went.
+    val mascotInNavBar = !tabletUI &&
+        LocalSettings.current.mascotPlacement.value == "NAV_BAR"
 
+    CompositionLocalProvider(LocalMascotActionSink provides mascotAction) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
@@ -66,9 +83,6 @@ fun NavigatorTabs(
         ) {
             if (tabletUI) navigationRail()
 
-            // One holder shared by the tab content and the pill beside it:
-            // screens write their action in, the pill reads it out.
-            val mascotAction = remember { mutableStateOf<MascotAction?>(null) }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -80,29 +94,26 @@ fun NavigatorTabs(
                         else 0.dp
                     )
             ) {
-                CompositionLocalProvider(LocalMascotActionSink provides mascotAction) {
-                    AnimatedContent(
-                        targetState = currentTab,
-                        transitionSpec = transitionSpec,
-                        content = {
-                            content(it)
-                        }
-                    )
-                }
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = transitionSpec,
+                    content = {
+                        content(it)
+                    }
+                )
                 // Chat owns a larger, persistent companion inside its layout;
                 // other tabs use this compact app-wide status surface. The
                 // pill would overlap chat text there, so it stays hidden.
-                if (showMascot && currentTab !is ChatScreen) {
-                  CompositionLocalProvider(LocalMascotActionSink provides mascotAction) {
+                if (showMascot && currentTab !is ChatScreen && !mascotInNavBar) {
                     MascotStatusHost(
                         controller = mascotStatusController,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(12.dp)
                     )
-                  }
                 }
             }
         }
+    }
     }
 }

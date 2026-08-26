@@ -9,7 +9,7 @@ import com.maxmaster.materialmascot.engine.BotState
 import com.skald.domain.tts.narration.Speaker
 import kotlin.math.abs
 
-enum class MascotColorOption { AUTO, THEME, MINT, SUNSET, LAVENDER }
+enum class MascotColorOption { AUTO, THEME, COMPLEMENTARY, MINT, SUNSET, LAVENDER }
 
 /** bloub's resting palette: near-black ink body on paper, inverted for dark surfaces. */
 private val INK = Color(0xFF0A0A0C)
@@ -21,9 +21,27 @@ internal val MascotPaletteEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 fun MascotColorOption.colorFor(scheme: ColorScheme): Color = when (this) {
     MascotColorOption.AUTO -> if (scheme.surface.luminance() < 0.5f) CREME else INK
     MascotColorOption.THEME -> scheme.primary
+    MascotColorOption.COMPLEMENTARY -> scheme.primary.complementary()
     MascotColorOption.MINT -> Color(0xFF2F8F83)
     MascotColorOption.SUNSET -> Color(0xFFC66A3D)
     MascotColorOption.LAVENDER -> Color(0xFF8064B8)
+}
+
+/**
+ * 180° round the hue wheel from the theme's primary — the bot reads as
+ * "belongs to this theme" without ever being the same color as the chrome
+ * around it, on every one of the app's ~18 palettes and both light/dark.
+ */
+private fun Color.complementary(): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.RGBToHSV(
+        (red * 255f).toInt().coerceIn(0, 255),
+        (green * 255f).toInt().coerceIn(0, 255),
+        (blue * 255f).toInt().coerceIn(0, 255),
+        hsv
+    )
+    hsv[0] = (hsv[0] + 180f) % 360f
+    return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
 /**

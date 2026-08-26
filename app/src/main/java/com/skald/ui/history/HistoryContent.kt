@@ -23,9 +23,8 @@ import androidx.compose.material.pullrefresh.PullRefreshState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.skald.ui.common.components.modal_bottom_sheet.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,9 +129,10 @@ private fun HistoryActionMenuSheet(
     onClear: () -> Unit
 ) {
     val navigator = LocalNavigator.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    // The app's own wrapper, not the raw Material one: it is what every other
+    // sheet in the app uses, so it carries the shared container color and the
+    // bottom-inset fix that keeps the last row clear of the gesture bar.
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetGesturesEnabled = true) {
         HistoryActionMenuRow(
             icon = Icons.Default.Search,
             label = stringResource(R.string.history_action_search),

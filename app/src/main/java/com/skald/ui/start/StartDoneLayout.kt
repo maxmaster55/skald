@@ -109,6 +109,11 @@ fun StartDoneLayout(
                 )
             )
             Spacer(modifier = Modifier.height(24.dp))
+            // Asked here rather than buried in Settings: this is the first
+            // screen where the companion is the whole subject, so "where
+            // should it live?" lands while the reader is already looking at it.
+            StartMascotPlacementCard()
+            Spacer(modifier = Modifier.height(12.dp))
             StartOnlineOptionCard()
             Spacer(modifier = Modifier.height(12.dp))
             StartSourceSelectorCard()

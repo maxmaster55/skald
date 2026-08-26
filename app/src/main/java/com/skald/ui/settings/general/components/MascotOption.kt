@@ -102,6 +102,18 @@ fun MascotOption() {
             description = stringResource(R.string.mascot_enabled_option_desc)
         ) { settings.mascotEnabled.update(!settings.mascotEnabled.lastValue) }
         ChipsWithTitle(
+            title = stringResource(R.string.mascot_placement_option),
+            chips = listOf("FLOATING" to R.string.mascot_placement_floating,
+                "NAV_BAR" to R.string.mascot_placement_nav_bar).map { (raw, label) ->
+                ListItem(
+                    item = raw,
+                    title = stringResource(label),
+                    selected = settings.mascotPlacement.value == raw
+                )
+            },
+            onClick = { settings.mascotPlacement.update(it) }
+        )
+        ChipsWithTitle(
             title = stringResource(R.string.mascot_color_option),
             chips = MascotColorOption.entries.map {
                 ListItem(

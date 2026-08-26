@@ -35,6 +35,7 @@ import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
 import com.skald.R
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.main.CompanionBot
 import kotlinx.coroutines.delay
 
@@ -72,6 +73,32 @@ fun StartSettingsScaffold(
                 delay(1600)
                 greeting = false
             }
+            // Restyled on the appearance page: the bot grins for a beat.
+            // Watched here rather than plumbed down from the dials — the
+            // settings ARE the shared state, so the hero reacts to a change
+            // made anywhere without the deck knowing this scaffold exists.
+            val settings = LocalSettings.current
+            val look = listOf(
+                settings.mascotShape.value,
+                settings.mascotEyeStyle.value,
+                settings.mascotColor.value,
+                settings.mascotFinish.value,
+                settings.mascotCatEars.value.toString()
+            )
+            var cheering by remember { mutableStateOf(false) }
+            var lookSeeded by remember { mutableStateOf(false) }
+            LaunchedEffect(look) {
+                // The first emission is just the stored look being read back,
+                // not a change the user made — cheering at it would have the
+                // bot celebrating the moment the page opens.
+                if (!lookSeeded) {
+                    lookSeeded = true
+                    return@LaunchedEffect
+                }
+                cheering = true
+                delay(900)
+                cheering = false
+            }
             // The fixed hero budget (halo + welcome copy + spacers) would
             // crowd out the settings list on compact screens, so scale the
             // hero down below ~600dp of height and keep the rhythm tight.
@@ -91,7 +118,11 @@ fun StartSettingsScaffold(
                 )
                 CompanionBot(
                     size = botSize,
-                    state = if (greeting) BotState.Greet else null
+                    state = when {
+                        greeting -> BotState.Greet
+                        cheering -> BotState.Happy
+                        else -> null
+                    }
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))

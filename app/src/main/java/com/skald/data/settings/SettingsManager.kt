@@ -191,6 +191,10 @@ class SettingsManager @Inject constructor(
     val mascotCatEars = setting<Boolean, Boolean>(
         key = booleanPreferencesKey("mascot_cat_ears"), default = false
     )
+    /** Where the companion lives: "FLOATING" (pill over content) or "NAV_BAR" (centered in the bottom bar). */
+    val mascotPlacement = setting<String, String>(
+        key = stringPreferencesKey("mascot_placement"), default = "FLOATING"
+    )
     val mascotShakeBuzz = setting<Boolean, Boolean>(
         key = booleanPreferencesKey("mascot_shake_buzz"), default = true
     )

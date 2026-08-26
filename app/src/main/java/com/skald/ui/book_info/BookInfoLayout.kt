@@ -32,8 +32,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.skald.ui.common.components.modal_bottom_sheet.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -246,9 +245,8 @@ private fun BookInfoMascotMenuSheet(
     onChapters: () -> Unit,
     onSearchNovel: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetGesturesEnabled = true) {
         BookInfoMascotMenuRow(
             icon = Icons.Default.PlayArrow,
             label = stringResource(R.string.resume_companion_title),
