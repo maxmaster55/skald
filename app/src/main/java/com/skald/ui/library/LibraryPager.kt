@@ -32,6 +32,7 @@ import com.skald.presentation.online.OnlineSearchBus
 @Composable
 fun LibraryPager(
     resume: com.skald.domain.model.history.History?,
+    offlineCounts: Map<Int, Int>,
     books: List<SelectableBook>,
     pagerState: PagerState,
     categories: List<Category>,
@@ -139,22 +140,34 @@ fun LibraryPager(
                     gridSize = gridSize,
                     autoGridSize = autoGridSize,
                     layout = layout,
-                    // The resume companion scrolls WITH the grid: it is the
-                    // leading item inside the scrolling container rather than a
-                    // pinned header above it.
+                    // The resume companion and the offline row scroll WITH the
+                    // grid: they are the leading item inside the scrolling
+                    // container rather than a pinned header above it.
                     header = if (!isLoading && !isRefreshing && !hasSelectedItems &&
-                        resume != null && category.value.isNotEmpty()
+                        category.value.isNotEmpty()
                     ) {
                         {
-                            ResumeCompanionCard(
-                                history = resume,
-                                navigateToReader = { id ->
-                                    navigateToReader(LibraryEvent.OnNavigateToReader(id))
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp)
-                            )
+                            Column(Modifier.fillMaxWidth()) {
+                                if (resume != null) {
+                                    ResumeCompanionCard(
+                                        history = resume,
+                                        navigateToReader = { id ->
+                                            navigateToReader(LibraryEvent.OnNavigateToReader(id))
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp)
+                                    )
+                                }
+                                LibraryOfflineRow(
+                                    books = category.value,
+                                    offlineCounts = offlineCounts,
+                                    navigateToBookInfo = { id ->
+                                        navigateToBookInfo(LibraryEvent.OnNavigateToBookInfo(id))
+                                    },
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
                         }
                     } else {
                         null

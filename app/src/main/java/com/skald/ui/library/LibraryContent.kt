@@ -27,6 +27,7 @@ import com.skald.presentation.settings.SettingsEvent
 fun LibraryContent(
     books: List<SelectableBook>,
     resume: History?,
+    offlineCounts: Map<Int, Int>,
     selectedItemsCount: Int,
     hasSelectedItems: Boolean,
     titlePosition: LibraryTitlePosition,
@@ -102,6 +103,7 @@ fun LibraryContent(
 
     LibraryScaffold(
         resume = resume,
+        offlineCounts = offlineCounts,
         books = books,
         selectedItemsCount = selectedItemsCount,
         hasSelectedItems = hasSelectedItems,

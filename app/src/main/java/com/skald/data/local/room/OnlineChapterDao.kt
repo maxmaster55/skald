@@ -14,6 +14,9 @@ import androidx.room.Transaction
 import com.skald.data.local.dto.OnlineChapterEntity
 import kotlinx.coroutines.flow.Flow
 
+/** Row of [OnlineChapterDao.observeDownloadedCounts]. */
+data class DownloadedCount(val bookId: Int, val downloaded: Int)
+
 @Dao
 interface OnlineChapterDao {
 
@@ -55,6 +58,19 @@ interface OnlineChapterDao {
     /** Chapters of a shelved book, downloaded or not. */
     @Query("SELECT * FROM OnlineChapterEntity WHERE bookId = :bookId ORDER BY position ASC")
     fun observeForBookId(bookId: Int): Flow<List<OnlineChapterEntity>>
+
+    /**
+     * How many chapters each shelved book holds on disk, for the library's
+     * "available offline" row. DISTINCT position for the same reason
+     * [downloadedForBook] groups by it: a renamed chapter URL leaves two rows
+     * at one position and would otherwise be counted twice.
+     */
+    @Query(
+        "SELECT bookId AS bookId, COUNT(DISTINCT position) AS downloaded " +
+            "FROM OnlineChapterEntity WHERE downloaded = 1 AND bookId IS NOT NULL " +
+            "GROUP BY bookId"
+    )
+    fun observeDownloadedCounts(): Flow<List<DownloadedCount>>
 
     @Query("SELECT * FROM OnlineChapterEntity WHERE bookId = :bookId ORDER BY position ASC LIMIT 1")
     suspend fun anyForBookId(bookId: Int): OnlineChapterEntity?

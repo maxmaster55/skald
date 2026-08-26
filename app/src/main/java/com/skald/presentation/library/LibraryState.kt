@@ -19,6 +19,9 @@ data class LibraryState(
     /** Most recent history entry, powering the resume companion card. */
     val resume: History? = null,
 
+    /** Downloaded chapter count per book id; only books with content on disk. */
+    val offlineCounts: Map<Int, Int> = emptyMap(),
+
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
 

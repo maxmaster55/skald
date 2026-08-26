@@ -30,6 +30,7 @@ import com.skald.ui.common.components.refresh.BotRefreshIndicator
 @Composable
 fun LibraryScaffold(
     resume: com.skald.domain.model.history.History?,
+    offlineCounts: Map<Int, Int>,
     books: List<SelectableBook>,
     selectedItemsCount: Int,
     hasSelectedItems: Boolean,
@@ -108,6 +109,7 @@ fun LibraryScaffold(
         ) {
             LibraryPager(
                 resume = resume,
+                offlineCounts = offlineCounts,
                 books = books,
                 searchQuery = searchQuery,
                 pagerState = pagerState,

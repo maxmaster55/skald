@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.skald.core.log.logE
+import com.skald.data.local.room.BookDatabase
 import com.skald.domain.use_case.book.DeleteBookUseCase
 import com.skald.domain.use_case.book.SearchBooksUseCase
 import com.skald.domain.use_case.book.UpdateBookUseCase
@@ -43,7 +44,8 @@ class LibraryModel @Inject constructor(
     private val updateBookUseCase: UpdateBookUseCase,
     private val searchBooksUseCase: SearchBooksUseCase,
     private val deleteBookUseCase: DeleteBookUseCase,
-    private val getHistoryUseCase: GetHistoryUseCase
+    private val getHistoryUseCase: GetHistoryUseCase,
+    private val database: BookDatabase
 ) : ViewModel() {
 
     private val mutex = Mutex()
@@ -76,6 +78,15 @@ class LibraryModel @Inject constructor(
             }
         }
         /* - - - - - - - - - - - - - - - - - - - */
+
+        // Observed rather than fetched with the book list: a chapter finishing
+        // downloading while the library is open ticks the row over on its own.
+        viewModelScope.launch(Dispatchers.Default) {
+            database.onlineChapterDao.observeDownloadedCounts().collectLatest { rows ->
+                val counts = rows.associate { it.bookId to it.downloaded }
+                _state.update { it.copy(offlineCounts = counts) }
+            }
+        }
     }
 
     private var refreshJob: Job? = null
