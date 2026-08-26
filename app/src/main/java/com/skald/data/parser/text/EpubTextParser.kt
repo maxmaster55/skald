@@ -174,12 +174,20 @@ class EpubTextParser @Inject constructor(
 
             yield()
 
-            if (
-                readerText.filterIsInstance<ReaderText.Text>().isEmpty() ||
-                readerText.filterIsInstance<ReaderText.Chapter>().isEmpty()
-            ) {
+            // Prose is the requirement; chapter markers are not. An EPUB with
+            // no usable .ncx — or one whose spine entries carry no recognised
+            // titles — still yields a perfectly readable novel, and
+            // ChapterDetectionStage exists precisely to find chapters in text
+            // that arrived without them. Demanding a Chapter here threw the
+            // whole book away: parseStream() has never had this guard, so such
+            // a file opened fine in the reader while analysis reported "no text
+            // could be extracted" and retried forever.
+            if (readerText.filterIsInstance<ReaderText.Text>().isEmpty()) {
                 logE(TAG, "Could not extract text from EPUB.")
                 return emptyList()
+            }
+            if (readerText.filterIsInstance<ReaderText.Chapter>().isEmpty()) {
+                logI(TAG, "EPUB has no chapter markers; detection will infer them.")
             }
 
             logI(TAG, "Successfully finished EPUB parsing.")

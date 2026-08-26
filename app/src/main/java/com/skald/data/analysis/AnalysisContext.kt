@@ -45,7 +45,17 @@ class AnalysisContext(
     /** The parsed book, loaded on first use and shared for the rest of the run. */
     suspend fun readerText(): List<ReaderText> {
         text?.let { return it }
-        val parsed = bookRepository.getText(bookId).getOrElse { emptyList() }
+        // Logged, not silently swallowed: every parse failure used to surface
+        // as the same "No text could be extracted" with the actual reason —
+        // unreadable file, unsupported format, a parser bailing — discarded
+        // here, which made a genuine bug indistinguishable from an empty book.
+        val parsed = bookRepository.getText(bookId).getOrElse { failure ->
+            com.skald.core.log.logE(
+                "AnalysisContext",
+                "Could not read text for book [$bookId]: ${failure.message}"
+            )
+            emptyList()
+        }
         text = parsed
         return parsed
     }

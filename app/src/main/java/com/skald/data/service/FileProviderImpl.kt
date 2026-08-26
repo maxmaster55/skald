@@ -24,7 +24,15 @@ class FileProviderImpl @Inject constructor(
         // persisted SAF permission — the walk below would never find them, so
         // every downloaded book opened as an empty reader. Resolve real files
         // directly; ContentResolver reads file:// URIs fine.
-        File(book.filePath).takeIf { it.isFile }?.let { file ->
+        // canRead(), not just isFile: a book on shared storage exists on disk
+        // but is unreadable by path, because this app drops
+        // READ_EXTERNAL_STORAGE and reaches such files through the SAF grant
+        // the user gave when adding the folder. Accepting it here on existence
+        // alone returned a file:// handle that every later canAccess() check
+        // rejected — and short-circuited the persisted-permission walk below,
+        // which is exactly the lookup that would have worked. The symptom was
+        // an imported EPUB that analysed as "No text could be extracted".
+        File(book.filePath).takeIf { it.isFile && it.canRead() }?.let { file ->
             return@runCatching CachedFileCompat.fromUri(
                 application,
                 file.toUri(),
