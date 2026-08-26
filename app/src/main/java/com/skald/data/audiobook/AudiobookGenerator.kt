@@ -111,11 +111,21 @@ class AudiobookGenerator @Inject constructor(
 
         // Load the engine up front so a missing model fails before any chapter
         // state is touched, landing in a consistent FAILED row.
-        val resolvedEngineId = engineId ?: preferences.engineId.first()
-        val engine = engines.loaded(resolvedEngineId).getOrElse { failure ->
-            markFailed(bookId, friendly(failure))
-            return
-        }
+        // Falls back the way live narration does. Without this, the stored
+        // engine defaulting to a model that ships undownloaded (MATCHA) meant
+        // "Generate audiobook" failed outright on a fresh install, where it
+        // used to work on the built-in OS voice.
+        val requestedEngineId = engineId ?: preferences.engineId.first()
+        val engine = engines.loaded(requestedEngineId)
+            .recoverCatching { failure ->
+                val alternative = engines.bestInstalledAlternative(requestedEngineId)
+                    ?: throw failure
+                engines.loaded(alternative).getOrElse { throw failure }
+            }
+            .getOrElse { failure ->
+                markFailed(bookId, friendly(failure))
+                return
+            }
 
         try {
             // Live narration must not synthesize into the same engine instance

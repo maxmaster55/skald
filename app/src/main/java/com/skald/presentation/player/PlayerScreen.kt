@@ -27,10 +27,15 @@ data object PlayerScreen : Screen, Parcelable {
 
         val state = screenModel.state.collectAsStateWithLifecycle()
         val cast = screenModel.cast.collectAsStateWithLifecycle()
+        val engineId = screenModel.engineId.collectAsStateWithLifecycle()
+        val installedVoices = screenModel.installedVoices.collectAsStateWithLifecycle()
 
         PlayerContent(
             state = state.value,
             cast = cast.value,
+            engineId = engineId.value,
+            installedVoices = installedVoices.value,
+            onEngineChange = screenModel::setEngine,
             onTogglePlayPause = screenModel::togglePlayPause,
             onPreviousChapter = screenModel::previousChapter,
             onNextChapter = screenModel::nextChapter,

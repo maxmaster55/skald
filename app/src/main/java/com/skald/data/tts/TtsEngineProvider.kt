@@ -43,6 +43,26 @@ class TtsEngineProvider @Inject constructor(
     }
 
     /**
+     * The best stand-in when [excluding] cannot be loaded — a downloaded
+     * neural voice first, the OS voice only as a last resort.
+     *
+     * Order matters, and a plain `entries.firstOrNull { isInstalled(it) }`
+     * gets it wrong: [TtsEngineId.SYSTEM] is declared first and is always
+     * "installed" (it is built in), so that scan hands back the robotic OS
+     * voice even when the reader has a neural engine sitting on disk. Since
+     * the default engine became MATCHA — which ships undownloaded — that
+     * scan would have made SYSTEM the de-facto voice for anyone who
+     * downloaded a different engine and never opened the voice picker.
+     *
+     * Null means nothing else is usable and the caller should surface the
+     * original failure rather than silently substituting.
+     */
+    fun bestInstalledAlternative(excluding: TtsEngineId): TtsEngineId? =
+        TtsEngineId.entries.firstOrNull {
+            it != excluding && it != TtsEngineId.SYSTEM && isInstalled(it)
+        } ?: TtsEngineId.SYSTEM.takeIf { it != excluding && isInstalled(it) }
+
+    /**
      * Which engine is currently loaded, so switching to a different one can
      * release it first. Every [TtsEngine] is a `@Singleton` (see `TtsModule`),
      * so an engine left loaded after a switch stays resident indefinitely —

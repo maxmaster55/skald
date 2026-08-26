@@ -14,6 +14,7 @@ import com.skald.domain.model.analysis.RagAnswer
 import com.skald.domain.model.analysis.SearchResult
 import com.skald.domain.model.analysis.SearchResultType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,13 +48,22 @@ class NovelRagService @Inject constructor(
         bookTitle: String,
         question: String
     ): RagAnswer = withContext(Dispatchers.Default) {
+        val startedAt = System.currentTimeMillis()
+        // The chapter titles depend on the book, not on which passages come
+        // back, so there is no reason to wait for retrieval before asking for
+        // them — the two ran back to back purely because they were written in
+        // that order.
+        val chaptersAsync = async { database.analysisDao.getChapters(bookId).associateBy { it.index } }
+
         val passages = searchEngine.rankedChunks(bookId, question, MAX_PASSAGES)
+        val retrievedAt = System.currentTimeMillis()
         // Logged before the early return, because "no answer" looks identical
         // whether retrieval found nothing or the model failed, and those have
         // completely different fixes.
         logD(TAG, "rag: asked book=$bookId passages=${passages.size} llm=${llm.isAvailable()}")
 
         if (passages.isEmpty()) {
+            chaptersAsync.cancel()
             return@withContext RagAnswer(
                 question = question,
                 answer = NOT_FOUND,
@@ -61,7 +71,7 @@ class NovelRagService @Inject constructor(
             )
         }
 
-        val chapters = database.analysisDao.getChapters(bookId).associateBy { it.index }
+        val chapters = chaptersAsync.await()
         val sources = passages.map { scored ->
             SearchResult(
                 type = SearchResultType.PASSAGE,
@@ -96,11 +106,19 @@ class NovelRagService @Inject constructor(
             user = example() + buildContext(bookTitle, question, sources, mentionedCharacters)
         )
 
+        val promptedAt = System.currentTimeMillis()
         val response = llm.generate(prompt).getOrNull()?.trim()
+        val doneAt = System.currentTimeMillis()
+        // Split by stage: "the AI is slow" is three different problems with
+        // three different fixes, and the totals alone never said which one.
         logD(
             TAG,
             "rag: passages=${sources.size} promptChars=${prompt.length} " +
-                "responseChars=${response?.length ?: -1}"
+                "responseChars=${response?.length ?: -1} " +
+                "retrieveMs=${retrievedAt - startedAt} " +
+                "buildMs=${promptedAt - retrievedAt} " +
+                "generateMs=${doneAt - promptedAt} " +
+                "totalMs=${doneAt - startedAt}"
         )
 
         // An empty generation is a runtime failure, not an answer. Saying "I

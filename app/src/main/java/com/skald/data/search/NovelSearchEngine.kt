@@ -18,6 +18,8 @@ import com.skald.domain.model.analysis.SearchFilter
 import com.skald.domain.model.analysis.SearchResult
 import com.skald.domain.model.analysis.SearchResultType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -106,8 +108,15 @@ class NovelSearchEngine @Inject constructor(
     suspend fun rankedChunks(bookId: Int, query: String, limit: Int): List<ScoredChunk> {
         val terms = tokenise(query)
 
-        val keyword = keywordRanking(bookId, terms)
-        val semantic = semanticRanking(bookId, query, limit * 2)
+        // Independent halves of the fusion — one walks the term index, the
+        // other embeds the query and scans vectors — so running them back to
+        // back just added their latencies. The embedding half is much the
+        // slower of the two, and now the keyword half rides along inside it.
+        val (keyword, semantic) = coroutineScope {
+            val keywordAsync = async { keywordRanking(bookId, terms) }
+            val semanticAsync = async { semanticRanking(bookId, query, limit * 2) }
+            keywordAsync.await() to semanticAsync.await()
+        }
 
         // Reciprocal rank fusion. Working in ranks rather than raw scores means a
         // cosine of 0.42 and a term-frequency of 7 never have to be made

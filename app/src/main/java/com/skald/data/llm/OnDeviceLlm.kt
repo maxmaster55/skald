@@ -8,10 +8,16 @@
 package com.skald.data.llm
 
 import android.app.Application
+import com.skald.core.log.logD
 import com.skald.core.log.logE
 import com.skald.data.tts.CharacterAnalyzerProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +47,10 @@ class OnDeviceLlm @Inject constructor(
 
     private val mutex = Mutex()
 
+    /** Owns the idle-release timer; nothing else runs here. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var idleRelease: Job? = null
+
     /**
      * The GPU path, for models that are LiteRT-LM bundles rather than GGUF.
      * Built once because it only holds a cache directory; the heavy engine
@@ -64,6 +74,11 @@ class OnDeviceLlm @Inject constructor(
      */
     suspend fun generate(prompt: String): Result<String> =
         mutex.withLock {
+            // Inside the lock: the timer frees the handle under the same lock,
+            // so cancelling here means it can never land between ensureLoaded()
+            // and nativeGenerate() and hand the native side a freed pointer.
+            idleRelease?.cancel()
+            val startedAt = System.currentTimeMillis()
             val modelFile = analyzers.qaModelFile
             // Routed on the file, not on a setting: a .task bundle is not
             // something llama.cpp can open at all, so this is a fact about the
@@ -89,7 +104,7 @@ class OnDeviceLlm @Inject constructor(
                         LlamaJni.nativeGenerate(engine, prompt.asChatML(), MAX_QA_TOKENS)
                             ?.toString(Charsets.UTF_8) ?: ""
                     }
-                }.also { release() }
+                }.also { scheduleIdleRelease() }
             }
             runCatching {
                 val engine = ensureLoaded(modelFile)
@@ -99,22 +114,39 @@ class OnDeviceLlm @Inject constructor(
                 }
             }.onFailure { logE(TAG, "Generation failed: ${it.message}") }
                 .also {
-                    // Freed straight after answering, not held for the life of
-                    // the process.
-                    //
-                    // Nothing was calling release(), so one "Ask AI" pinned the
-                    // whole model — half a gigabyte for the 0.5B, over a gigabyte
-                    // for the 1.5B — until the app died. A background deep scan
-                    // then loaded its own second copy of the same file, and two
-                    // resident copies is where a phone starts killing things.
-                    // Reloading costs a second or two on the next question, which
-                    // is cheap against that.
-                    //
-                    // ponytail: reload-per-question; add an idle timeout if
-                    // rapid follow-up questions start feeling slow.
-                    release()
+                    logD(TAG, "llm: generate took ${System.currentTimeMillis() - startedAt}ms")
+                    scheduleIdleRelease()
                 }
         }
+
+    /**
+     * Give the model back after [IDLE_RELEASE_MS] of no questions, rather than
+     * the instant an answer lands.
+     *
+     * Freeing immediately made every question pay a fresh [LlamaJni.nativeInit]
+     * — re-reading the GGUF and re-offloading its layers to the GPU — which on
+     * a follow-up question is the single largest cost in the whole RAG path,
+     * usually larger than retrieval and generation together. Holding it briefly
+     * makes a conversation of several questions load the model once.
+     *
+     * The memory worry that motivated the eager free is still real (the 1.5B is
+     * over a gigabyte, and a background deep scan loads its own copy), so this
+     * only defers the free, never cancels it: go quiet and the memory comes
+     * back on its own.
+     *
+     * Freed under [mutex] so it can never race a generation that is mid-flight;
+     * [generate] cancels a pending timer before it loads anything.
+     *
+     * ponytail: idle timer only — wire this to onTrimMemory if the app starts
+     * getting killed while a conversation is paused.
+     */
+    private fun scheduleIdleRelease() {
+        idleRelease?.cancel()
+        idleRelease = scope.launch {
+            delay(IDLE_RELEASE_MS)
+            mutex.withLock { release() }
+        }
+    }
 
     private suspend fun ensureLoaded(modelFile: File): Long = withContext(Dispatchers.IO) {
         synchronized(this@OnDeviceLlm) {
@@ -196,7 +228,21 @@ class OnDeviceLlm @Inject constructor(
          * empty result that reads to the user as "the AI does not know".
          */
         const val N_CTX = 4096
-        const val MAX_QA_TOKENS = 512
+
+        /**
+         * The system prompt asks for one or two sentences, which is well under
+         * a hundred tokens; generation normally stops at EOG long before this.
+         * The cap only bounds the case where the model does not stop on its
+         * own, and 512 made that failure cost several seconds of decoding that
+         * nobody reads.
+         */
+        const val MAX_QA_TOKENS = 256
         const val GPU_LAYERS = 99
+
+        /**
+         * Long enough to cover reading an answer and typing a follow-up, short
+         * enough that a reader who wandered off is not holding a gigabyte.
+         */
+        const val IDLE_RELEASE_MS = 90_000L
     }
 }

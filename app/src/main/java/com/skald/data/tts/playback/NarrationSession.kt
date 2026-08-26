@@ -31,6 +31,7 @@ import javax.inject.Singleton
 import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsEngineId
 import com.skald.data.tts.SystemTtsProducesNoAudio
+import com.skald.data.tts.TtsModelNotInstalled
 
 /** A single character discovered in the current book, for the cast screen. */
 data class CastMember(
@@ -308,13 +309,19 @@ class NarrationSession @Inject constructor(
     }
 
     /**
-     * Loads the chosen engine, falling back to an installed neural voice when
-     * the device's own engine turns out to synthesise silence.
+     * Loads the chosen engine, falling back to another installed one when the
+     * chosen voice cannot actually narrate.
      *
-     * Some OEM engines report success for every utterance while producing no
-     * audio, so "it loaded" is not the same as "it works". Falling back beats
-     * narrating a whole book inaudibly, and the new choice is persisted so the
-     * next session does not repeat the discovery.
+     * Two ways that happens, and they want different follow-through:
+     *
+     * - The device's own engine synthesises silence. Some OEM engines report
+     *   success for every utterance while producing no audio, so "it loaded" is
+     *   not the same as "it works". That is a permanent property of the device,
+     *   so the new choice is persisted and the discovery is never repeated.
+     * - The chosen model has not been downloaded yet. This is the first-run
+     *   state for the default voice (see [TtsPreferences.engineId]), and it is
+     *   temporary — so the fallback is deliberately NOT persisted, or finishing
+     *   the download would leave the user pinned to the stand-in forever.
      */
     private suspend fun loadEngineWithFallback(
         requested: TtsEngineId
@@ -323,18 +330,22 @@ class NarrationSession @Inject constructor(
         loaded.getOrNull()?.let { return requested to it }
 
         val failure = loaded.exceptionOrNull()
-        if (failure !is SystemTtsProducesNoAudio) throw failure ?: IllegalStateException("TTS load failed")
+        val missingModel = failure is TtsModelNotInstalled
+        if (failure !is SystemTtsProducesNoAudio && !missingModel) {
+            throw failure ?: IllegalStateException("TTS load failed")
+        }
 
-        val alternative = TtsEngineId.entries.firstOrNull {
-            it != requested && engines.isInstalled(it)
-        } ?: throw failure
+        // Prefers a downloaded neural voice over the OS one; see
+        // TtsEngineProvider.bestInstalledAlternative for why the order is
+        // load-bearing rather than incidental.
+        val alternative = engines.bestInstalledAlternative(requested) ?: throw failure
 
         android.util.Log.w(
             "SkaldNar",
-            "Device voice (${failure.engineName}) is silent; falling back to $alternative"
+            "Voice $requested unusable (${failure::class.simpleName}); falling back to $alternative"
         )
         val engine = engines.loaded(alternative).getOrElse { throw failure }
-        preferences.setEngine(alternative)
+        if (!missingModel) preferences.setEngine(alternative)
         return alternative to engine
     }
 

@@ -36,13 +36,19 @@ class TtsPreferences @Inject constructor(
     private val store get() = application.ttsDataStore
 
     /**
-     * Defaults to the device's own voice so playback works on first run with no
-     * download. The settings screen points users to Piper for better quality
-     * once they are ready to fetch a model.
+     * Defaults to Matcha: a neural voice is what this app is for, and the
+     * device's own engine is a fallback rather than an ambition.
+     *
+     * Matcha needs its model downloaded, so on a first run this points at a
+     * voice that is not there yet. That is deliberate and safe —
+     * [com.skald.data.tts.playback.NarrationSession.loadEngineWithFallback]
+     * falls back to an installed engine (SYSTEM is built in, so one always
+     * exists) without persisting the fallback, so playback still works on day
+     * one and quietly upgrades itself the moment Matcha finishes downloading.
      */
     val engineId: Flow<TtsEngineId> = store.data.map { prefs ->
         prefs[ENGINE]?.let { runCatching { TtsEngineId.valueOf(it) }.getOrNull() }
-            ?: TtsEngineId.SYSTEM
+            ?: TtsEngineId.MATCHA
     }
 
     val voiceId: Flow<Int> = store.data.map { it[VOICE] ?: 0 }

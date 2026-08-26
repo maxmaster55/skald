@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -36,22 +37,26 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.skald.ui.common.components.modal_bottom_sheet.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.util.lerp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +84,8 @@ import com.skald.presentation.mascot.eyeColorFor
 import com.skald.presentation.mascot.mascotColor
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.settings.general.components.currentMascotConfig
+import com.skald.domain.tts.TtsEngineId
+import com.skald.domain.tts.TtsModel
 import com.skald.domain.tts.narration.Speaker
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -98,6 +105,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 fun PlayerContent(
     state: NarrationState,
     cast: List<CastMember>,
+    engineId: TtsEngineId,
+    installedVoices: List<TtsModel>,
+    onEngineChange: (TtsEngineId) -> Unit,
     onTogglePlayPause: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
@@ -114,6 +124,7 @@ fun PlayerContent(
     var showChapters by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     var showActionMenu by remember { mutableStateOf(false) }
+    var showVoices by remember { mutableStateOf(false) }
 
     // The floating companion was decoration on this screen until now (the
     // pushed-screen action sink was never wired up) — tapping it opens the
@@ -197,23 +208,37 @@ fun PlayerContent(
                 NowReading(state)
             }
 
-            Spacer(Modifier.height(24.dp))
-            Progress(state = state, onSeek = onSeek)
+            // Three zones, not one evenly-spaced stack: identity above,
+            // then the transport deck (scrubber + controls) as one surface,
+            // then the secondary knobs. The big gaps are what separate them;
+            // inside a zone things sit tight so they read as belonging together.
+            Spacer(Modifier.height(28.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerLow
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Progress(state = state, onSeek = onSeek)
+                    Spacer(Modifier.height(12.dp))
+                    Transport(
+                        state = state,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onPreviousChapter = onPreviousChapter,
+                        onNextChapter = onNextChapter,
+                        onSkipBackward = onSkipBackward,
+                        onSkipForward = onSkipForward
+                    )
+                }
+            }
 
-            Spacer(Modifier.height(8.dp))
-            Transport(
-                state = state,
-                onTogglePlayPause = onTogglePlayPause,
-                onPreviousChapter = onPreviousChapter,
-                onNextChapter = onNextChapter,
-                onSkipBackward = onSkipBackward,
-                onSkipForward = onSkipForward
-            )
-
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(28.dp))
             SpeedRow(state.speed, onSpeedChange)
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             ExtraActions(
                 chapterCount = state.chapterCount,
                 onOpenChapters = { showChapters = true },
@@ -255,7 +280,20 @@ fun PlayerContent(
             chapterCount = state.chapterCount,
             onDismiss = { showActionMenu = false },
             onOpenChapters = { showChapters = true },
-            onOpenSleep = { showSleep = true }
+            onOpenSleep = { showSleep = true },
+            onOpenVoices = { showVoices = true }
+        )
+    }
+
+    if (showVoices) {
+        VoicePickerSheet(
+            engineId = engineId,
+            voices = installedVoices,
+            onPick = { picked ->
+                onEngineChange(picked)
+                showVoices = false
+            },
+            onDismiss = { showVoices = false }
         )
     }
 }
@@ -267,11 +305,11 @@ private fun PlayerActionMenuSheet(
     chapterCount: Int,
     onDismiss: () -> Unit,
     onOpenChapters: () -> Unit,
-    onOpenSleep: () -> Unit
+    onOpenSleep: () -> Unit,
+    onOpenVoices: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetGesturesEnabled = true) {
         if (chapterCount > 0) {
             PlayerActionMenuRow(
                 icon = Icons.AutoMirrored.Outlined.MenuBook,
@@ -280,10 +318,85 @@ private fun PlayerActionMenuSheet(
             )
         }
         PlayerActionMenuRow(
+            icon = Icons.Outlined.RecordVoiceOver,
+            label = stringResource(R.string.tts_voice_picker),
+            onClick = { onOpenVoices(); onDismiss() }
+        )
+        PlayerActionMenuRow(
             icon = Icons.Outlined.Bedtime,
             label = stringResource(R.string.tts_sleep_timer),
             onClick = { onOpenSleep(); onDismiss() }
         )
+    }
+}
+
+/**
+ * The installed voices, with the active one ticked.
+ *
+ * Says out loud that the change lands on the next book rather than this
+ * sentence — a picker that looks live but is not is worse than one that is
+ * honest about when it takes effect.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VoicePickerSheet(
+    engineId: TtsEngineId,
+    voices: List<TtsModel>,
+    onPick: (TtsEngineId) -> Unit,
+    onDismiss: () -> Unit
+) {
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetGesturesEnabled = true) {
+        StyledText(
+            text = stringResource(R.string.tts_voice_picker),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 24.dp)
+        )
+        StyledText(
+            text = stringResource(R.string.tts_voice_picker_note),
+            style = MaterialTheme.typography.bodySmall.copy(
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+        )
+        Spacer(Modifier.height(8.dp))
+        voices.forEach { voice ->
+            val selected = voice.engineId == engineId
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable { onPick(voice.engineId) }
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    StyledText(
+                        text = voice.displayName,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                    StyledText(
+                        text = voice.summary,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        maxLines = 2
+                    )
+                }
+                if (selected) {
+                    Spacer(Modifier.width(12.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -594,6 +707,7 @@ private fun Progress(state: NarrationState, onSeek: (Long) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Transport(
     state: NarrationState,
@@ -624,9 +738,17 @@ private fun Transport(
             )
         }
 
+        // The one primary action on the screen, so it is the one thing that
+        // is filled, largest, and morphs: a circle at rest, easing toward a
+        // squircle while playing on the theme's own expressive spring.
+        val playingness by animateFloatAsState(
+            targetValue = if (state.isPlaying) 1f else 0f,
+            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            label = "playPauseMorph"
+        )
         Surface(
-            modifier = Modifier.size(76.dp),
-            shape = CircleShape,
+            modifier = Modifier.size(84.dp),
+            shape = RoundedCornerShape(percent = lerp(50, 34, playingness)),
             color = MaterialTheme.colorScheme.primary
         ) {
             IconButton(onClick = onTogglePlayPause) {
@@ -636,7 +758,7 @@ private fun Transport(
                     contentDescription = stringResource(
                         if (state.isPlaying) R.string.tts_pause else R.string.tts_play
                     ),
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(42.dp),
                     tint = MaterialTheme.colorScheme.onPrimary
                 )
             }
