@@ -106,7 +106,10 @@ class NarrationService : Service() {
                 updateMediaSession(state)
                 // The home-screen widget mirrors the app bot: happy while a
                 // book is actually being read aloud, idle otherwise.
-                val playing = state.status == NarrationStatus.PLAYING
+                // Use audibleIndex (audio track playback head) rather than
+                // status == PLAYING (synthesis running), so the bot only
+                // wears the narrating face when audio is actually audible.
+                val playing = state.audibleIndex >= 0
                 // Published for every bot in the app, not just the widget: the
                 // pill and any other companion wear the speaking face and the
                 // current voice's color from here.
