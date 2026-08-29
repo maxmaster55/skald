@@ -182,7 +182,17 @@ fun MascotStatusHost(
     }
 }
 
-/** The bot's own size, and the box its drawing actually fills: the library
- *  paints the ball — cat ears included — at `size * 100/158` radius. */
+/**
+ * The bot's own size, and the box reserved around it.
+ *
+ * [animateContentSize] clips to whatever size it is animating — there is no
+ * way to opt out of that in this Compose version — so this footprint has to
+ * fit everything the bot ever paints outside [BOT_SIZE] itself: the library
+ * draws the ball, cat ears included, at `size * 100/158` radius (~53.3dp for
+ * a 42dp bot), and a shake reaction on top of that wobbles the whole thing by
+ * up to 7dp of translation and 14° of rotation (see `ShakeDizzy.kt`). Sized
+ * tight to just the ears, that wobble painted past this box's edge and the
+ * clip cut it off flat. The margin below is for the wobble, not the ears.
+ */
 private val BOT_SIZE = 42.dp
-private val BOT_FOOTPRINT = 54.dp
+private val BOT_FOOTPRINT = 74.dp

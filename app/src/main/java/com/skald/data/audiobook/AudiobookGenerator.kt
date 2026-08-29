@@ -14,13 +14,13 @@ import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsModelNotInstalled
 import com.skald.data.tts.TtsPreferences
 import com.skald.data.tts.playback.NarrationSession
+import kotlinx.coroutines.delay
 import com.skald.data.tts.playback.VoiceGenderPools
 import com.skald.domain.audiobook.AudiobookMath
 import com.skald.domain.audiobook.AudiobookProgress
 import com.skald.domain.audiobook.AudiobookStatus
 import com.skald.domain.audiobook.ChapterPlan
 import com.skald.domain.audiobook.ChapterPlanner
-import com.skald.domain.audiobook.ChapterResume
 import com.skald.domain.model.library.Book
 import com.skald.domain.repository.BookRepository
 import com.skald.domain.tts.TtsEngineId
@@ -78,7 +78,9 @@ class AudiobookGenerator @Inject constructor(
     private val engines: TtsEngineProvider,
     private val preferences: TtsPreferences,
     private val storage: AudiobookStorage,
-    private val narration: NarrationSession
+    private val narration: NarrationSession,
+    private val player: AudiobookPlayer,
+    private val analysisRepository: com.skald.domain.repository.AnalysisRepository
 ) {
 
     private val planner = ChapterPlanner()
@@ -96,17 +98,35 @@ class AudiobookGenerator @Inject constructor(
      * @param engineId Pins this run to one voice/engine, as chosen in the
      * generation picker. Null uses the user's globally active engine — the
      * behaviour before per-book selection existed, still used for resume/retry.
+     * @param startChapterIndex Chapter to start rendering from; only honoured
+     * the first time this book is generated — a resume or retry ignores it and
+     * keeps whatever the run already started at, the same way [engineId]'s
+     * pin survives a resume regardless of what is passed here.
+     * @param bufferChapters How many chapters generation is allowed to stay
+     * ahead of playback before pausing to wait; 0 means no cap. Also only
+     * applied on first creation — change it afterwards through
+     * [com.skald.data.local.room.AudiobookDao.setBufferChapters], which this
+     * loop re-reads on its own between chapters.
      */
-    suspend fun generate(bookId: Int, engineId: TtsEngineId? = null) {
+    suspend fun generate(
+        bookId: Int,
+        engineId: TtsEngineId? = null,
+        startChapterIndex: Int = 0,
+        bufferChapters: Int = 0
+    ) {
         val book = bookRepository.getBook(bookId).getOrThrow()
         val readerText = bookRepository.getText(bookId).getOrThrow()
-        val plans = planner.plan(readerText)
+        // Prefer the novel-analysis pipeline's own chapter list — see
+        // ChapterPlanner.plan's doc for why the reader's raw markers alone
+        // under-count an online-shelved (plain-text) book's real chapters.
+        val analysisChapters = analysisRepository.observeChapters(bookId).first()
+        val plans = planner.plan(readerText, analysisChapters)
         if (plans.isEmpty()) {
             markFailed(bookId, NO_TEXT_ERROR)
             return
         }
 
-        val audiobookId = ensureRows(bookId, plans)
+        val audiobookId = ensureRows(bookId, plans, startChapterIndex, bufferChapters)
         val totalChars = plans.sumOf { it.charCount }
 
         // Load the engine up front so a missing model fails before any chapter
@@ -154,20 +174,26 @@ class AudiobookGenerator @Inject constructor(
             val generationScope = CoroutineScope(currentCoroutineContext())
 
             // Re-seed progress from chapters a previous run already finished.
+            // A SKIPPED chapter — before the chosen start point — counts here
+            // too: it is settled, never going to render, and leaving it out of
+            // completedChars would strand the progress bar short of 100% even
+            // once every chapter this run will ever touch is actually done.
             val chapters = database.audiobookDao.getChapters(audiobookId)
             var completedChars = chapters
-                .filter { it.status == CHAPTER_COMPLETE }
+                .filter { it.status == CHAPTER_COMPLETE || it.status == CHAPTER_SKIPPED }
                 .sumOf { plans.getOrNull(it.chapterIndex)?.charCount ?: 0L }
             var durationMs = chapters.filter { it.status == CHAPTER_COMPLETE }.sumOf { it.durationMs }
-            var completedChapters = chapters.count { it.status == CHAPTER_COMPLETE }
+            var completedChapters = chapters.count {
+                it.status == CHAPTER_COMPLETE || it.status == CHAPTER_SKIPPED
+            }
 
             for (plan in plans) {
                 currentCoroutineContext().ensureActive()
-                // A chapter already COMPLETE is skipped; anything else — PENDING,
-                // GENERATING, FAILED — is re-rendered on this run.
-                val done = chapters
-                    .firstOrNull { it.chapterIndex == plan.index }
-                    ?.let { ChapterResume.isComplete(it.status) } == true
+                // A chapter already COMPLETE or deliberately SKIPPED needs no
+                // work; anything else — PENDING, GENERATING, FAILED — is
+                // (re-)rendered on this run.
+                val chapterStatus = chapters.firstOrNull { it.chapterIndex == plan.index }?.status
+                val done = chapterStatus == CHAPTER_COMPLETE || chapterStatus == CHAPTER_SKIPPED
                 if (done) {
                     publish(
                         book = book,
@@ -183,6 +209,13 @@ class AudiobookGenerator @Inject constructor(
                     )
                     continue
                 }
+
+                // Pacing: a positive bufferChapters caps how far ahead of
+                // playback this run is allowed to get, re-read live so a
+                // change from the player/settings takes effect on the very
+                // next chapter rather than needing a restart.
+                awaitBufferRoom(bookId, audiobookId, plan.index)
+                currentCoroutineContext().ensureActive()
 
                 markChapterGenerating(audiobookId, plan.index)
                 val tmp = storage.tmpFile(bookId, plan.index)
@@ -300,11 +333,20 @@ class AudiobookGenerator @Inject constructor(
 
     /**
      * Create the audiobook row (if absent) and reconcile chapter rows with the
-     * freshly-planned chapter list. Chapters already COMPLETE are kept; anything
-     * else is reset to PENDING so a resume re-renders it rather than trusting a
-     * stale mid-flight marker.
+     * freshly-planned chapter list. Chapters already COMPLETE or SKIPPED are
+     * kept; anything else is reset to PENDING so a resume re-renders it rather
+     * than trusting a stale mid-flight marker.
+     *
+     * [startChapterIndex] and [bufferChapters] only take effect the moment the
+     * row is created — an existing row keeps whatever it already started with,
+     * the same reasoning [generate]'s own doc gives for [TtsEngineId] pinning.
      */
-    private suspend fun ensureRows(bookId: Int, plans: List<ChapterPlan>): Long {
+    private suspend fun ensureRows(
+        bookId: Int,
+        plans: List<ChapterPlan>,
+        startChapterIndex: Int,
+        bufferChapters: Int
+    ): Long {
         val existing = database.audiobookDao.getForBook(bookId)
         val audiobookId = existing?.id ?: database.audiobookDao.upsert(
             AudiobookEntity(
@@ -315,14 +357,20 @@ class AudiobookGenerator @Inject constructor(
                 durationMs = 0,
                 error = null,
                 createdAt = now(),
-                updatedAt = now()
+                updatedAt = now(),
+                startChapterIndex = startChapterIndex,
+                bufferChapters = bufferChapters
             )
         )
         val current = database.audiobookDao.getChapters(audiobookId)
         val byIndex = current.associateBy { it.chapterIndex }
         val timestamp = now()
+        // Only meaningful for a row just created above; an existing row's own
+        // stored value is what every chapter below actually gets checked against.
+        val effectiveStart = existing?.startChapterIndex ?: startChapterIndex
         plans.forEach { plan ->
             val row = byIndex[plan.index]
+            val skip = plan.index < effectiveStart
             when {
                 row == null -> database.audiobookDao.upsertChapter(
                     AudiobookChapterEntity(
@@ -335,11 +383,14 @@ class AudiobookGenerator @Inject constructor(
                         chapterIndex = plan.index,
                         outputUri = null,
                         durationMs = 0,
-                        status = CHAPTER_PENDING,
+                        status = if (skip) CHAPTER_SKIPPED else CHAPTER_PENDING,
                         error = null,
                         updatedAt = timestamp
                     )
                 )
+                // Already settled — a chosen start chapter, once picked, is not
+                // re-litigated by a later resume with a different (ignored) one.
+                row.status == CHAPTER_SKIPPED -> Unit
                 row.status != CHAPTER_COMPLETE -> {
                     if (storage.chapterFile(bookId, plan.index).exists()) {
                         database.audiobookDao.upsertChapter(
@@ -420,6 +471,30 @@ class AudiobookGenerator @Inject constructor(
         )
     }
 
+    /**
+     * Blocks until [chapterIndex] is within [AudiobookEntity.bufferChapters]
+     * of wherever playback actually is (or of the start chapter, before
+     * playback has begun at all) — a simple poll rather than a proper
+     * suspend-until-condition primitive, since this is pacing a background
+     * render, not anything latency-sensitive.
+     */
+    private suspend fun awaitBufferRoom(bookId: Int, audiobookId: Long, chapterIndex: Int) {
+        while (currentCoroutineContext().isActive) {
+            val row = database.audiobookDao.getForBookById(audiobookId) ?: return
+            val buffer = row.bufferChapters
+            if (buffer <= 0) return
+            val playbackChapter = playbackChapterFor(bookId, row.startChapterIndex)
+            if (chapterIndex <= playbackChapter + buffer) return
+            delay(BUFFER_POLL_MS)
+        }
+    }
+
+    /** Where the listener actually is, or the chosen start before they have pressed play. */
+    private fun playbackChapterFor(bookId: Int, startChapterIndex: Int): Int {
+        val current = player.state.value
+        return if (current.bookId == bookId) current.chapterIndex else startChapterIndex
+    }
+
     private suspend fun markChapterGenerating(audiobookId: Long, chapterIndex: Int) {
         val row = database.audiobookDao.getChapter(audiobookId, chapterIndex) ?: return
         database.audiobookDao.upsertChapter(
@@ -498,6 +573,11 @@ class AudiobookGenerator @Inject constructor(
         private const val CHAPTER_PENDING = "PENDING"
         private const val CHAPTER_GENERATING = "GENERATING"
         private const val CHAPTER_COMPLETE = "COMPLETE"
+        /** Before the chosen start chapter — never going to be rendered by this run. */
+        private const val CHAPTER_SKIPPED = "SKIPPED"
+
+        /** How often [awaitBufferRoom] rechecks playback position and the buffer size. */
+        private const val BUFFER_POLL_MS = 2_000L
 
         const val NO_MODEL_ERROR = "No voice model installed. Download one in Voice settings first."
         const val DISK_FULL_ERROR = "Not enough storage space to finish this audiobook."

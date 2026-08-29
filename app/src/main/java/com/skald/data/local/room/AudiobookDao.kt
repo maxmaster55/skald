@@ -46,6 +46,14 @@ interface AudiobookDao {
     @Query("DELETE FROM AudiobookEntity WHERE bookId = :bookId")
     suspend fun deleteForBook(bookId: Int)
 
+    /**
+     * Live-adjustable: the generator polls this between chapters, so changing
+     * it while a render is running takes effect on its very next chapter
+     * without restarting the run.
+     */
+    @Query("UPDATE AudiobookEntity SET bufferChapters = :count WHERE bookId = :bookId")
+    suspend fun setBufferChapters(bookId: Int, count: Int)
+
     @Upsert
     suspend fun upsertChapter(chapter: AudiobookChapterEntity)
 

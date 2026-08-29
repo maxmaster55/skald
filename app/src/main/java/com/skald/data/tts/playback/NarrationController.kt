@@ -54,6 +54,9 @@ class NarrationController @Inject constructor(
         }
     }
 
+    /** See [NarrationSession.preload]. */
+    fun preload() = session.preload()
+
     fun togglePlayPause() = session.togglePlayPause()
     fun next() = session.next()
     fun previous() = session.previous()

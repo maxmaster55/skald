@@ -21,6 +21,7 @@ import com.skald.domain.audiobook.AudiobookRepository
 import com.skald.domain.audiobook.AudiobookStatus
 import com.skald.domain.audiobook.AudiobookVoiceOption
 import com.skald.domain.audiobook.ChapterPlanner
+import com.skald.domain.repository.AnalysisRepository
 import com.skald.domain.repository.BookRepository
 import com.skald.domain.tts.TtsEngineId
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -42,6 +44,7 @@ class AudiobookRepositoryImpl @Inject constructor(
     private val application: Application,
     private val database: BookDatabase,
     private val bookRepository: BookRepository,
+    private val analysisRepository: AnalysisRepository,
     private val generator: AudiobookGenerator,
     private val storage: AudiobookStorage,
     private val preferences: AudiobookPreferences,
@@ -52,6 +55,13 @@ class AudiobookRepositoryImpl @Inject constructor(
 
     private val planner = ChapterPlanner()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** See [ChapterPlanner.plan]'s [com.skald.domain.model.analysis.BookChapter] param. */
+    private suspend fun planFor(bookId: Int): List<com.skald.domain.audiobook.ChapterPlan> {
+        val text = bookRepository.getText(bookId).getOrElse { emptyList() }
+        val analysisChapters = analysisRepository.observeChapters(bookId).first()
+        return planner.plan(text, analysisChapters)
+    }
 
     /**
      * The stored row is the authority on *state*; the generator's live flow only
@@ -77,9 +87,30 @@ class AudiobookRepositoryImpl @Inject constructor(
         stored?.let { toProgress(it, chapters, generator.progress.value, bookId) }
     }
 
-    override fun requestGeneration(bookId: Int, engineId: TtsEngineId?, force: Boolean) {
-        AudiobookGenerationService.generate(application, bookId, engineId)
+    override fun requestGeneration(
+        bookId: Int,
+        engineId: TtsEngineId?,
+        startChapterIndex: Int,
+        bufferChapters: Int,
+        force: Boolean
+    ) {
+        AudiobookGenerationService.generate(
+            application, bookId, engineId, startChapterIndex, bufferChapters
+        )
     }
+
+    override suspend fun chapterTitles(bookId: Int): List<String> = withContext(Dispatchers.IO) {
+        planFor(bookId).map { it.title }
+    }
+
+    override suspend fun setBufferChapters(bookId: Int, count: Int) = withContext(Dispatchers.IO) {
+        database.audiobookDao.setBufferChapters(bookId, count.coerceAtLeast(0))
+    }
+
+    override val defaultBufferChapters: Flow<Int> get() = preferences.defaultBufferChapters
+
+    override suspend fun setDefaultBufferChapters(count: Int) =
+        preferences.setDefaultBufferChapters(count)
 
     override fun resumeUnfinished() {
         // Process-start resume is a DB preflight, not an unconditional FGS launch.
@@ -110,8 +141,7 @@ class AudiobookRepositoryImpl @Inject constructor(
     }
 
     override suspend fun estimate(bookId: Int): AudiobookEstimate = withContext(Dispatchers.IO) {
-        val text = bookRepository.getText(bookId).getOrElse { emptyList() }
-        val plans = planner.plan(text)
+        val plans = planFor(bookId)
         val durationMs = plans.sumOf { AudiobookMath.estimateDurationMs(it.charCount) }
         AudiobookEstimate(
             bookId = bookId,
@@ -136,8 +166,7 @@ class AudiobookRepositoryImpl @Inject constructor(
      * thermal throttling or background load.
      */
     override suspend fun voiceOptions(bookId: Int): List<AudiobookVoiceOption> = withContext(Dispatchers.IO) {
-        val text = bookRepository.getText(bookId).getOrElse { emptyList() }
-        val plans = planner.plan(text)
+        val plans = planFor(bookId)
         val totalChars = plans.sumOf { it.charCount }
         val audioSeconds = totalChars / AudiobookMath.CHARS_PER_SECOND
 
@@ -178,15 +207,19 @@ class AudiobookRepositoryImpl @Inject constructor(
         AudiobookPlaybackService.start(application)
         scope.launch {
             val book = bookRepository.getBook(bookId).getOrNull() ?: return@launch
-            val titles = planner.plan(
-                bookRepository.getText(bookId).getOrElse { emptyList() }
-            ).map { it.title }
+            val titles = planFor(bookId).map { it.title }
             val position = preferences.position(bookId)
             val speed = preferences.speed(bookId)
+            // No saved position yet (first listen): start where generation was
+            // asked to, not chapter 0 — chapters before that were never
+            // rendered and never will be.
+            val startChapter = position?.chapterIndex
+                ?: database.audiobookDao.getForBook(bookId)?.startChapterIndex
+                ?: 0
             player.load(
                 book = book,
                 chapterTitles = titles,
-                chapterIndex = position?.chapterIndex ?: 0,
+                chapterIndex = startChapter,
                 startMs = position?.positionMs ?: 0L,
                 speed = speed
             )
@@ -219,7 +252,12 @@ class AudiobookRepositoryImpl @Inject constructor(
         val status = runCatching { AudiobookStatus.valueOf(stored.status) }
             .getOrDefault(AudiobookStatus.FAILED)
         val chapterCount = chapters.size
-        val completedChapters = chapters.count { it.status == CHAPTER_COMPLETE }
+        // A SKIPPED chapter (before the chosen start) is settled, not pending —
+        // it counts the same as COMPLETE here, matching how the generator's
+        // own live stream counts it while a render is actually running.
+        val completedChapters = chapters.count {
+            it.status == CHAPTER_COMPLETE || it.status == CHAPTER_SKIPPED
+        }
 
         // The live snapshot refines only a row the generator genuinely owns.
         val refining = live != null &&
@@ -244,7 +282,9 @@ class AudiobookRepositoryImpl @Inject constructor(
             estimatedBytes = live?.estimatedBytes
                 ?: AudiobookMath.estimateBytes(stored.durationMs, ESTIMATE_SAMPLE_RATE),
             error = stored.error,
-            updatedAt = stored.updatedAt
+            updatedAt = stored.updatedAt,
+            startChapterIndex = stored.startChapterIndex,
+            bufferChapters = stored.bufferChapters
         )
     }
 
@@ -252,5 +292,6 @@ class AudiobookRepositoryImpl @Inject constructor(
         const val ESTIMATE_SAMPLE_RATE = 24000
         const val COMPLETE_STATUS = "COMPLETE"
         const val CHAPTER_COMPLETE = "COMPLETE"
+        const val CHAPTER_SKIPPED = "SKIPPED"
     }
 }

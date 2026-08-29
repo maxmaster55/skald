@@ -36,8 +36,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,36 +61,66 @@ import com.skald.ui.common.components.placeholder.EmptyPlaceholder
 import com.skald.ui.common.components.common.SearchTextField
 import com.skald.ui.common.components.common.StyledText
 
+private const val TAB_READ = 0
+private const val TAB_CATALOG = 1
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChaptersContent(
+    bookId: Int,
     state: ChaptersState,
     onEvent: (ChaptersEvent) -> Unit,
     onOpenChapter: (BookChapter) -> Unit,
     onBack: () -> Unit
 ) {
+    // Only a shelved online book has anything to put in a Catalog tab; an
+    // ordinary imported file stays exactly the single-list screen it always was.
+    var tab by remember(state.hasOnlineSource) { mutableIntStateOf(TAB_READ) }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = stringResource(R.string.go_back_content_desc)
+            Column {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(R.string.go_back_content_desc)
+                            )
+                        }
+                    },
+                    title = {
+                        SearchTextField(
+                            modifier = Modifier.fillMaxWidth(),
+                            initialQuery = state.query,
+                            onQueryChange = { onEvent(ChaptersEvent.OnSearch(it)) },
+                            onSearch = {}
                         )
                     }
-                },
-                title = {
-                    SearchTextField(
-                        modifier = Modifier.fillMaxWidth(),
-                        initialQuery = state.query,
-                        onQueryChange = { onEvent(ChaptersEvent.OnSearch(it)) },
-                        onSearch = {}
-                    )
+                )
+                if (state.hasOnlineSource) {
+                    TabRow(selectedTabIndex = tab) {
+                        Tab(
+                            selected = tab == TAB_READ,
+                            onClick = { tab = TAB_READ },
+                            text = { StyledText(stringResource(R.string.chapters_tab_read)) }
+                        )
+                        Tab(
+                            selected = tab == TAB_CATALOG,
+                            onClick = { tab = TAB_CATALOG },
+                            text = { StyledText(stringResource(R.string.chapters_tab_catalog)) }
+                        )
+                    }
                 }
-            )
+            }
         }
     ) { padding ->
+        if (state.hasOnlineSource && tab == TAB_CATALOG) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                OnlineChaptersTabContent(bookId)
+            }
+            return@Scaffold
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()

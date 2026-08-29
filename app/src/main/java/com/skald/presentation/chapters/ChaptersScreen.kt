@@ -36,6 +36,7 @@ data class ChaptersScreen(val bookId: Int) : Screen, Parcelable {
         }
 
         ChaptersContent(
+            bookId = bookId,
             state = state.value,
             onEvent = screenModel::onEvent,
             onOpenChapter = { chapter ->

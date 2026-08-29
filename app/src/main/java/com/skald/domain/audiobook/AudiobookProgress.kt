@@ -43,12 +43,23 @@ data class AudiobookProgress(
     val estimatedBytes: Long = 0,
 
     val error: String? = null,
-    val updatedAt: Long = 0
+    val updatedAt: Long = 0,
+    /** The chapter this run was asked to start from. */
+    val startChapterIndex: Int = 0,
+    /** How many chapters generation stays ahead of playback before pausing; 0 = no cap. */
+    val bufferChapters: Int = 0
 ) {
     val percent: Int get() = (fraction * 100).toInt().coerceIn(0, 100)
 
     val isGenerating: Boolean get() = status == AudiobookStatus.GENERATING
     val isFinished: Boolean get() = status == AudiobookStatus.COMPLETE
+
+    /**
+     * Chapters render in book order, so as soon as one is COMPLETE it is safe
+     * to start listening — no need to wait for the whole book, and the
+     * remaining chapters keep rendering in the background while it plays.
+     */
+    val hasPlayableAudio: Boolean get() = completedChapters > 0
 
     /** A render failure the user can act on (retry) rather than an idle row. */
     val canRetry: Boolean get() = status == AudiobookStatus.FAILED

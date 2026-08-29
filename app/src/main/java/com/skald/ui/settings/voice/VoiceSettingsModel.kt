@@ -13,6 +13,7 @@ import com.skald.data.tts.CharacterAnalyzerProvider
 import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsModelInstaller
 import com.skald.data.tts.TtsPreferences
+import com.skald.data.tts.playback.VoicePreviewPlayer
 import com.skald.data.tts.service.ModelDownloadService
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
@@ -59,7 +60,8 @@ class VoiceSettingsModel @Inject constructor(
     private val engines: TtsEngineProvider,
     private val installer: TtsModelInstaller,
     private val preferences: TtsPreferences,
-    private val analyzers: CharacterAnalyzerProvider
+    private val analyzers: CharacterAnalyzerProvider,
+    private val previewPlayer: VoicePreviewPlayer
 ) : ViewModel() {
 
     private val refresh = MutableStateFlow(0)
@@ -85,7 +87,7 @@ class VoiceSettingsModel @Inject constructor(
             models = engines.available.map { model ->
                 TtsModelRow(
                     model = model,
-                    installed = installer.isInstalled(model),
+                    installed = engines.isInstalled(model.engineId),
                     selected = model.engineId == engineId
                 )
             },
@@ -103,6 +105,17 @@ class VoiceSettingsModel @Inject constructor(
 
     /** Progress of any running download, mirrored from the foreground service. */
     val download = ModelDownloadService.state
+
+    /** The voice currently playing a sample in the picker, or null when idle. */
+    val previewingVoiceId: StateFlow<Int?> = previewPlayer.playingVoiceId
+
+    /** Play a short sample of [voiceId] on the currently selected engine. */
+    fun previewVoice(voiceId: Int, sampleText: String) {
+        val engineId = state.value.models.firstOrNull { it.selected }?.model?.engineId ?: return
+        previewPlayer.preview(engineId, voiceId, sampleText)
+    }
+
+    fun stopPreview() = previewPlayer.stop()
 
     /** Progress of the deep-scan model download. */
     val deepScanDownload = ModelDownloadService.deepScanState
@@ -206,5 +219,9 @@ class VoiceSettingsModel @Inject constructor(
         local.update { it.copy(loadingVoices = true) }
         val voices = engines.loaded(id).map { it.voices() }.getOrDefault(emptyList())
         local.update { it.copy(voices = voices, loadingVoices = false) }
+    }
+
+    override fun onCleared() {
+        previewPlayer.stop()
     }
 }

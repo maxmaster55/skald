@@ -7,6 +7,7 @@
 
 package com.skald.domain.audiobook
 
+import com.skald.domain.model.analysis.BookChapter
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.tts.narration.NarrationBlock
 import com.skald.domain.tts.narration.NarrationSegmenter
@@ -29,7 +30,16 @@ class ChapterPlanner(
     private val segmenter: NarrationSegmenter = NarrationSegmenter()
 ) {
 
-    fun plan(readerText: List<ReaderText>): List<ChapterPlan> {
+    /**
+     * @param analysisChapters The novel-analysis pipeline's own chapter list,
+     * when one exists. Preferred over scanning [readerText] for [ReaderText.Chapter]
+     * markers: analysis scans the whole book for headers, where the reader's
+     * own parse marks only the very first line of a plain-text file — which is
+     * what an online-shelved book's assembled chapters get saved as — leaving
+     * every other chapter boundary undetected. Falling back to the raw markers
+     * keeps this working for a book nothing has analysed yet.
+     */
+    fun plan(readerText: List<ReaderText>, analysisChapters: List<BookChapter> = emptyList()): List<ChapterPlan> {
         val blocks = readerText.mapIndexedNotNull { index, item ->
             when (item) {
                 is ReaderText.Text -> NarrationBlock(index, item.line.text)
@@ -38,36 +48,34 @@ class ChapterPlanner(
             }
         }
         val utterances = segmenter.segment(blocks)
-        val chapterStarts = readerText.mapIndexedNotNull { index, item ->
-            if (item is ReaderText.Chapter) index else null
+
+        val boundaries: List<Pair<Int, String>> = if (analysisChapters.isNotEmpty()) {
+            analysisChapters.sortedBy { it.readerIndex }.map { it.readerIndex to it.title }
+        } else {
+            readerText.mapIndexedNotNull { index, item ->
+                if (item is ReaderText.Chapter) index to item.title else null
+            }
         }
 
         // No chapter markers at all — speak the whole book as one file.
-        if (chapterStarts.isEmpty()) {
+        if (boundaries.isEmpty()) {
             return listOf(ChapterPlan(index = 0, title = "", utterances = utterances))
         }
 
         val plans = mutableListOf<ChapterPlan>()
-        val titleByStart = readerText.mapNotNull { item ->
-            (item as? ReaderText.Chapter)?.let { it.title }
-        }
-        chapterStarts.forEachIndexed { position, start ->
-            val end = chapterStarts.getOrNull(position + 1) ?: Int.MAX_VALUE
+        boundaries.forEachIndexed { position, (start, title) ->
+            val end = boundaries.getOrNull(position + 1)?.first ?: Int.MAX_VALUE
             val chapter = utterances.filter { it.blockIndex in start until end }
             // Front matter before the first chapter marker reads as the opening
             // of chapter zero rather than being dropped.
             if (position == 0) {
                 plans += ChapterPlan(
                     index = position,
-                    title = titleByStart.getOrNull(position).orEmpty(),
+                    title = title,
                     utterances = utterances.filter { it.blockIndex < start } + chapter
                 )
             } else {
-                plans += ChapterPlan(
-                    index = position,
-                    title = titleByStart.getOrNull(position).orEmpty(),
-                    utterances = chapter
-                )
+                plans += ChapterPlan(index = position, title = title, utterances = chapter)
             }
         }
         return plans.filter { it.utterances.isNotEmpty() }

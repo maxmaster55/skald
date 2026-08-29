@@ -32,8 +32,16 @@ interface AudiobookRepository {
      * [engineId] pins this run to one voice/engine, as chosen in
      * [AudiobookVoiceOption] picker; null falls back to the user's globally
      * active voice (e.g. resuming a paused run keeps whatever it started with).
+     * [startChapterIndex] and [bufferChapters] only matter the first time a
+     * book is generated — see [com.skald.data.audiobook.AudiobookGenerator.generate].
      */
-    fun requestGeneration(bookId: Int, engineId: TtsEngineId? = null, force: Boolean = false)
+    fun requestGeneration(
+        bookId: Int,
+        engineId: TtsEngineId? = null,
+        startChapterIndex: Int = 0,
+        bufferChapters: Int = 0,
+        force: Boolean = false
+    )
 
     /**
      * Every installed voice/engine with a per-book conversion time estimate for
@@ -41,6 +49,20 @@ interface AudiobookRepository {
      * starts.
      */
     suspend fun voiceOptions(bookId: Int): List<AudiobookVoiceOption>
+
+    /** Chapter titles in book order, for the "start from" picker. */
+    suspend fun chapterTitles(bookId: Int): List<String>
+
+    /**
+     * Change how many chapters generation stays ahead of playback, live — the
+     * running render picks this up on its own between chapters. 0 = no cap.
+     */
+    suspend fun setBufferChapters(bookId: Int, count: Int)
+
+    /** The default buffer size offered when starting a new audiobook. */
+    val defaultBufferChapters: Flow<Int>
+
+    suspend fun setDefaultBufferChapters(count: Int)
 
     /** Resume everything left mid-generation by a previous process. Called at startup. */
     fun resumeUnfinished()

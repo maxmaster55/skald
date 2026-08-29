@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -44,13 +43,10 @@ import com.skald.R
 import com.skald.data.compute.BackendTrial
 import com.skald.data.compute.ComputeReport
 import com.skald.data.tts.TtsInstallState
-import com.skald.data.tts.TtsPreferences
 import com.skald.data.tts.service.ModelDownloadService
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.common.components.common.StyledText
-import com.skald.ui.common.components.settings.SegmentedButtonWithTitle
 import com.skald.ui.common.helpers.LocalSettings
-import com.skald.ui.common.model.ListItem
 import com.skald.ui.settings.components.SettingsSectionHeader
 
 /**
@@ -77,9 +73,6 @@ fun AiSettingsLayout(
     onDownloadSearchModel: () -> Unit,
     onDeepScanChange: (Boolean) -> Unit,
     onOnlineMetadataChange: (Boolean) -> Unit,
-    onGpuChange: (Boolean) -> Unit,
-    onModelPriorityChange: (String) -> Unit,
-    onTtsProviderAutoChange: (Boolean) -> Unit,
     onWifiOnlyDownloadsChange: (Boolean) -> Unit,
     onBrowseModels: () -> Unit,
     narrationModels: List<com.skald.ui.settings.voice.TtsModelRow>,
@@ -88,10 +81,7 @@ fun AiSettingsLayout(
     onDownloadNarrationModel: (com.skald.domain.tts.TtsEngineId) -> Unit,
     onCancelNarrationDownload: () -> Unit,
     onDeleteNarrationModel: (com.skald.domain.tts.TtsEngineId) -> Unit,
-    computeReports: Map<String, ComputeReport>,
-    benchmarking: Boolean,
-    onRunBenchmark: () -> Unit,
-    onOpenRanking: () -> Unit
+    computeReports: Map<String, ComputeReport>
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -102,39 +92,6 @@ fun AiSettingsLayout(
     ) {
         item(key = "jobs-header") {
             SettingsSectionHeader(stringResource(R.string.ai_jobs))
-        }
-
-        item(key = "model-priority") {
-            Column(Modifier.fillMaxWidth()) {
-                SegmentedButtonWithTitle(
-                    title = stringResource(R.string.ai_model_priority),
-                    buttons = listOf(
-                        ListItem(
-                            item = TtsPreferences.PRIORITY_MANUAL,
-                            title = stringResource(R.string.ai_priority_manual),
-                            selected = state.modelPriority == TtsPreferences.PRIORITY_MANUAL
-                        ),
-                        ListItem(
-                            item = TtsPreferences.PRIORITY_SPEED,
-                            title = stringResource(R.string.ai_priority_speed),
-                            selected = state.modelPriority == TtsPreferences.PRIORITY_SPEED
-                        ),
-                        ListItem(
-                            item = TtsPreferences.PRIORITY_QUALITY,
-                            title = stringResource(R.string.ai_priority_quality),
-                            selected = state.modelPriority == TtsPreferences.PRIORITY_QUALITY
-                        )
-                    ),
-                    onClick = onModelPriorityChange
-                )
-                StyledText(
-                    text = stringResource(R.string.ai_model_priority_desc),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
-                )
-            }
         }
 
         item(key = "job-characters") {
@@ -214,73 +171,6 @@ fun AiSettingsLayout(
             )
         }
 
-        item(key = "hardware-test") {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onOpenRanking) {
-                    StyledText(
-                        text = stringResource(R.string.ai_hardware_ranking),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-                TextButton(
-                    onClick = { if (!benchmarking) onRunBenchmark() },
-                    enabled = !benchmarking
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (benchmarking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.5.dp
-                            )
-                        }
-                        StyledText(
-                            text = stringResource(
-                                if (benchmarking) R.string.ai_hardware_running
-                                else R.string.ai_hardware_run
-                            ),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "compute") {
-            val accelerator = state.accelerator
-            SettingsSectionHeader(stringResource(R.string.model_backend))
-            SettingRow(
-                title = stringResource(R.string.ai_gpu),
-                subtitle = when {
-                    accelerator != null -> stringResource(
-                        R.string.model_backend_gpu,
-                        accelerator.description.ifBlank { accelerator.name }
-                    )
-                    // Worth naming rather than reporting a flat "no GPU": the two
-                    // inference stacks disagree here, and the user is entitled to
-                    // know the GPU works for search even though it cannot take
-                    // the generation models.
-                    state.tfliteGpuAvailable -> stringResource(R.string.model_backend_gpu_search_only)
-                    !state.runtimeAvailable -> stringResource(R.string.model_backend_unavailable)
-                    else -> stringResource(R.string.model_backend_none)
-                },
-                // The stored preference, not the preference ANDed with detection
-                // — a switch that reads back off after you turned it on is a bug
-                // report waiting to happen.
-                checked = state.gpuEnabled,
-                enabled = state.gpuUsableAnywhere,
-                onChange = onGpuChange
-            )
-        }
-
         item(key = "browse") {
             Row(
                 Modifier
@@ -329,13 +219,6 @@ fun AiSettingsLayout(
                 subtitle = stringResource(R.string.ai_online_metadata_desc),
                 checked = state.onlineMetadataEnabled,
                 onChange = onOnlineMetadataChange
-            )
-
-            SettingRow(
-                title = stringResource(R.string.ai_tts_auto_provider),
-                subtitle = stringResource(R.string.ai_tts_auto_provider_desc),
-                checked = state.ttsProviderAuto,
-                onChange = onTtsProviderAutoChange
             )
 
             SettingRow(

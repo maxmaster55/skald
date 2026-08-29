@@ -40,6 +40,7 @@ import com.skald.presentation.model_browser.ModelBrowserScreen
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.navigator.LocalNavigator
 import com.skald.ui.navigator.NavigatorBackIconButton
+import com.skald.ui.settings.ai.AdvancedSettingsLayout
 import com.skald.ui.settings.ai.AiJob
 import com.skald.ui.settings.ai.AiModelPickerSheet
 import com.skald.ui.settings.ai.AiSettingsLayout
@@ -50,6 +51,7 @@ import com.skald.ui.settings.voice.VoiceSettingsModel
 
 private const val TAB_AI = 0
 private const val TAB_VOICE = 1
+private const val TAB_ADVANCED = 2
 
 /**
  * AI and Voice used to be separate top-level settings destinations. Users kept
@@ -68,8 +70,11 @@ fun AiVoiceSettingsContent(
     // Hoisted here rather than inside each tab: the narration model list moved
     // to the AI tab (picking which engine reads a book aloud is the same kind
     // of decision as the other AI jobs), while voice/speed/pitch stayed on the
-    // Voice tab, so both tabs now need this one view model's state.
+    // Voice tab, so both tabs now need this one view model's state. The
+    // Advanced tab needs both — it's the compute/technical settings pulled off
+    // each of the other two.
     val voiceModel: VoiceSettingsModel = hiltViewModel()
+    val aiModel: AiSettingsModel = hiltViewModel()
 
     Scaffold(
         Modifier
@@ -85,8 +90,9 @@ fun AiVoiceSettingsContent(
         }
     ) { paddingValues ->
         when (tab) {
-            TAB_AI -> AiSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel)
-            else -> VoiceSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel)
+            TAB_AI -> AiSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel, model = aiModel)
+            TAB_VOICE -> VoiceSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel)
+            else -> AdvancedSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel, model = aiModel)
         }
     }
 }
@@ -120,15 +126,23 @@ private fun AiVoiceSettingsTopBar(
                 onClick = { onTabSelected(TAB_VOICE) },
                 text = { StyledText(stringResource(id = R.string.tts_settings)) }
             )
+            Tab(
+                selected = selectedTab == TAB_ADVANCED,
+                onClick = { onTabSelected(TAB_ADVANCED) },
+                text = { StyledText(stringResource(id = R.string.settings_advanced)) }
+            )
         }
     }
 }
 
 @Composable
-private fun AiSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSettingsModel) {
+private fun AiSettingsTab(
+    paddingValues: PaddingValues,
+    voiceModel: VoiceSettingsModel,
+    model: AiSettingsModel
+) {
     val listState = rememberLazyListState()
     val navigator = LocalNavigator.current
-    val model: AiSettingsModel = hiltViewModel()
     val state by model.state.collectAsStateWithLifecycle()
     val characterModelDownload by model.characterModelDownload.collectAsStateWithLifecycle()
     val qaModelDownload by model.qaModelDownload.collectAsStateWithLifecycle()
@@ -147,6 +161,10 @@ private fun AiSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSetting
         }
     }
 
+    LaunchedEffect(narrationDownload?.install) {
+        if (narrationDownload?.install is TtsInstallState.Installed) voiceModel.onInstallFinished()
+    }
+
     AiSettingsLayout(
         listState = listState,
         paddingValues = paddingValues,
@@ -162,15 +180,9 @@ private fun AiSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSetting
             state.qaModel?.model?.let { ModelDownloadService.downloadModel(context, it) }
         },
         computeReports = state.computeReports,
-        benchmarking = state.benchmarking,
-        onRunBenchmark = model::runBenchmark,
-        onOpenRanking = { navigator.push(com.skald.presentation.hardware_ranking.HardwareRankingScreen) },
         onDownloadSearchModel = { ModelDownloadService.downloadSearchModel(context) },
         onDeepScanChange = model::setDeepScan,
         onOnlineMetadataChange = model::setOnlineMetadata,
-        onGpuChange = model::setGpuAcceleration,
-        onModelPriorityChange = model::setModelPriority,
-        onTtsProviderAutoChange = model::setTtsProviderAuto,
         onWifiOnlyDownloadsChange = model::setWifiOnlyDownloads,
         onBrowseModels = { navigator.push(ModelBrowserScreen) },
         narrationModels = narrationState.models,
@@ -207,6 +219,7 @@ private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSett
     val model = voiceModel
     val state by model.state.collectAsStateWithLifecycle()
     val download by model.download.collectAsStateWithLifecycle()
+    val previewingVoiceId by model.previewingVoiceId.collectAsStateWithLifecycle()
 
     var showVoicePicker by remember { mutableStateOf(false) }
 
@@ -231,16 +244,75 @@ private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSett
         onPitchChange = model::setPitch,
         onSleepTimerChange = model::setSleepTimer,
         onSkipIntervalChange = model::setSkipIntervalSeconds,
-        onCharacterVoicesChange = model::setCharacterVoices,
-        onProviderChange = model::setTtsProvider
+        onCharacterVoicesChange = model::setCharacterVoices
     )
 
     if (showVoicePicker) {
+        val sampleText = stringResource(R.string.tts_voice_sample_text)
         VoicePickerSheet(
             voices = state.voices,
             selectedVoiceId = state.selectedVoiceId,
             onSelect = model::setVoice,
-            onDismiss = { showVoicePicker = false }
+            onDismiss = {
+                model.stopPreview()
+                showVoicePicker = false
+            },
+            previewingVoiceId = previewingVoiceId,
+            onPreview = { model.previewVoice(it, sampleText) },
+            onStopPreview = model::stopPreview
         )
     }
+}
+
+/**
+ * The compute/technical settings: model backend priority, GPU and NPU
+ * switches, and the hardware benchmark. Split out from the AI and Voice tabs
+ * so those stay about narration and models, not inference internals.
+ */
+@Composable
+private fun AdvancedSettingsTab(
+    paddingValues: PaddingValues,
+    voiceModel: VoiceSettingsModel,
+    model: AiSettingsModel
+) {
+    val listState = rememberLazyListState()
+    val navigator = LocalNavigator.current
+    val state by model.state.collectAsStateWithLifecycle()
+    val narrationState by voiceModel.state.collectAsStateWithLifecycle()
+    val defaultBufferChapters by model.defaultBufferChapters.collectAsStateWithLifecycle()
+
+    val accelerator = state.accelerator
+    val gpuSubtitle = when {
+        accelerator != null -> stringResource(
+            R.string.model_backend_gpu,
+            accelerator.description.ifBlank { accelerator.name }
+        )
+        // Worth naming rather than reporting a flat "no GPU": the two
+        // inference stacks disagree here, and the user is entitled to know
+        // the GPU works for search even though it cannot take the
+        // generation models.
+        state.tfliteGpuAvailable -> stringResource(R.string.model_backend_gpu_search_only)
+        !state.runtimeAvailable -> stringResource(R.string.model_backend_unavailable)
+        else -> stringResource(R.string.model_backend_none)
+    }
+
+    AdvancedSettingsLayout(
+        listState = listState,
+        paddingValues = paddingValues,
+        modelPriority = state.modelPriority,
+        onModelPriorityChange = model::setModelPriority,
+        gpuEnabled = state.gpuEnabled,
+        gpuUsableAnywhere = state.gpuUsableAnywhere,
+        gpuSubtitle = gpuSubtitle,
+        onGpuChange = model::setGpuAcceleration,
+        nnapiEnabled = narrationState.ttsProvider == "nnapi",
+        onNnapiChange = { on -> voiceModel.setTtsProvider(if (on) "nnapi" else "cpu") },
+        ttsProviderAuto = state.ttsProviderAuto,
+        onTtsProviderAutoChange = model::setTtsProviderAuto,
+        benchmarking = state.benchmarking,
+        onRunBenchmark = model::runBenchmark,
+        onOpenRanking = { navigator.push(com.skald.presentation.hardware_ranking.HardwareRankingScreen) },
+        defaultBufferChapters = defaultBufferChapters,
+        onDefaultBufferChaptersChange = model::setDefaultBufferChapters
+    )
 }

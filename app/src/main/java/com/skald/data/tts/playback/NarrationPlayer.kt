@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -315,28 +316,45 @@ class NarrationPlayer(
                 pitch = pitch()
             )
 
-            android.util.Log.i("SkaldPlay", "render i=$i voice=${request.voiceId} text=${utterance.text.take(30)}")
-            val result = engine.synthesize(request) { samples ->
-                // Blocking write into (possibly paused) track — this is the
-                // backpressure and the pause mechanism in one. Returning false
-                // aborts a sentence the user has seeked past.
-                if (!job.isActive) return@synthesize false
-                val written = runCatching {
-                    track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+            // Most reported "narration just stops" cases are one transient
+            // engine hiccup (thread contention, a momentary native error),
+            // not a permanently broken sentence — retry a couple of times
+            // before surfacing ERROR. Does not roll back samples a failed
+            // attempt already wrote (rare: most failures happen before any
+            // PCM is produced); ponytail: revisit if partial-attempt replay
+            // turns out to be audible in practice.
+            var result: Result<Unit>
+            var attempt = 0
+            while (true) {
+                android.util.Log.i("SkaldPlay", "render i=$i attempt=$attempt voice=${request.voiceId} text=${utterance.text.take(30)}")
+                result = engine.synthesize(request) { samples ->
+                    // Blocking write into (possibly paused) track — this is the
+                    // backpressure and the pause mechanism in one. Returning false
+                    // aborts a sentence the user has seeked past.
+                    if (!job.isActive) return@synthesize false
+                    val written = runCatching {
+                        track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                    }
+                    // A write can throw if a racing teardown released the track
+                    // under us; aborting the sentence is correct in that case too.
+                    if (written.isFailure) return@synthesize false
+                    framesWritten += samples.size
+                    job.isActive
                 }
-                // A write can throw if a racing teardown released the track
-                // under us; aborting the sentence is correct in that case too.
-                if (written.isFailure) return@synthesize false
-                framesWritten += samples.size
-                job.isActive
+                if (!job.isActive) return
+                if (result.isSuccess || attempt >= MAX_SYNTH_RETRIES) break
+                attempt++
+                android.util.Log.w("SkaldPlay", "render retry i=$i attempt=$attempt", result.exceptionOrNull())
+                delay(SYNTH_RETRY_DELAY_MS)
+                if (!job.isActive) return
             }
-            if (!job.isActive) return
             if (result.isFailure) {
-                // Never advance past a failed sentence. In particular, a
-                // system TTS callback can fail before producing any PCM; the
-                // old code ignored Result and rapidly skipped the whole book.
+                // Never advance past a sentence that still fails after
+                // retries. In particular, a system TTS callback can fail
+                // before producing any PCM; the old code ignored Result and
+                // rapidly skipped the whole book.
                 val error = result.exceptionOrNull()
-                android.util.Log.e("SkaldPlay", "render failed i=$i", error)
+                android.util.Log.e("SkaldPlay", "render failed i=$i after $attempt retries", error)
                 if (job.isActive) {
                     runCatching { track.pause() }
                     _state.update {
@@ -494,6 +512,10 @@ class NarrationPlayer(
 
         /** How often the audible position is republished. */
         const val POSITION_INTERVAL_MS = 100L
+
+        /** Transient synth failures get this many extra attempts before ERROR. */
+        const val MAX_SYNTH_RETRIES = 2
+        const val SYNTH_RETRY_DELAY_MS = 400L
 
         /**
          * Average speech rate at 1.0x, used to estimate the parts of the book

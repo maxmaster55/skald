@@ -30,6 +30,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsEngineId
+import com.skald.domain.tts.TtsRequest
 import com.skald.data.tts.SystemTtsProducesNoAudio
 import com.skald.data.tts.TtsModelNotInstalled
 
@@ -198,6 +199,34 @@ class NarrationSession @Inject constructor(
         } catch (failure: Throwable) {
             mascotStatus.error(preparationToken)
             throw failure
+        }
+    }
+
+    /**
+     * Warm the preferred engine before the user taps Play, so the wait for a
+     * cold model load — hundreds of megabytes of weights, up to a couple of
+     * seconds — happens while they are still just looking at the reader, not
+     * after they have already asked to listen.
+     *
+     * Safe to call repeatedly: [TtsEngine.load] is idempotent, and this reuses
+     * the exact instance [start] would load anyway. Skipped for an engine that
+     * is not installed — nothing to warm, and [start]'s own fallback is what
+     * decides the stand-in once the user actually presses play.
+     */
+    fun preload() {
+        sessionScope.launch {
+            val id = preferences.engineId.first()
+            if (!engines.isInstalled(id)) return@launch
+            val engine = engines.loaded(id).getOrNull() ?: return@launch
+            // A loaded model still pays for first-inference cost — lazy ONNX
+            // graph init, thread-pool spin-up — on whichever sentence asks
+            // first. Pay it now with the cheapest possible call (one short
+            // word, audio discarded) instead of on the user's actual first
+            // sentence. Safe to race a real synthesize() call: the engine
+            // serialises both through its own lock, so this just queues.
+            runCatching {
+                engine.synthesize(TtsRequest(text = WARMUP_TEXT, voiceId = 0)) { true }
+            }
         }
     }
 
@@ -485,3 +514,6 @@ class NarrationSession @Inject constructor(
 
 /** How close to a chapter's start "previous" means the one before it. */
 private const val RESTART_WINDOW = 8
+
+/** The cheapest real synthesis call [NarrationSession.preload] can make. */
+private const val WARMUP_TEXT = "Hi."

@@ -165,9 +165,11 @@ class AudiobookGenerationService : Service() {
         currentBookId = bookId
         val engineId = intent.getStringExtra(EXTRA_ENGINE_ID)
             ?.let { runCatching { TtsEngineId.valueOf(it) }.getOrNull() }
+        val startChapterIndex = intent.getIntExtra(EXTRA_START_CHAPTER, 0)
+        val bufferChapters = intent.getIntExtra(EXTRA_BUFFER_CHAPTERS, 0)
         generationJob = scope.launch {
             try {
-                generator.generate(bookId, engineId)
+                generator.generate(bookId, engineId, startChapterIndex, bufferChapters)
             } catch (e: CancellationException) {
                 // User cancellation; the generator already marked PAUSED.
             } catch (t: Throwable) {
@@ -362,6 +364,8 @@ class AudiobookGenerationService : Service() {
         private const val NOTIFICATION_ID = 4024
         private const val EXTRA_BOOK_ID = "book_id"
         private const val EXTRA_ENGINE_ID = "engine_id"
+        private const val EXTRA_START_CHAPTER = "start_chapter"
+        private const val EXTRA_BUFFER_CHAPTERS = "buffer_chapters"
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_AUDIOBOOK_GENERATION"
         private const val ACTION_RESUME_ALL = "com.skald.action.RESUME_AUDIOBOOK_GENERATION"
 
@@ -371,9 +375,17 @@ class AudiobookGenerationService : Service() {
         val active: kotlinx.coroutines.flow.StateFlow<AudiobookProgress?> =
             _active.asStateFlow()
 
-        fun generate(context: Context, bookId: Int, engineId: TtsEngineId? = null) {
+        fun generate(
+            context: Context,
+            bookId: Int,
+            engineId: TtsEngineId? = null,
+            startChapterIndex: Int = 0,
+            bufferChapters: Int = 0
+        ) {
             val intent = Intent(context, AudiobookGenerationService::class.java)
                 .putExtra(EXTRA_BOOK_ID, bookId)
+                .putExtra(EXTRA_START_CHAPTER, startChapterIndex)
+                .putExtra(EXTRA_BUFFER_CHAPTERS, bufferChapters)
             if (engineId != null) intent.putExtra(EXTRA_ENGINE_ID, engineId.name)
             runCatching { context.startForegroundService(intent) }
         }

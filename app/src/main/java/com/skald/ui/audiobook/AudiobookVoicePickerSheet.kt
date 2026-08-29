@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,13 +30,21 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.skald.R
 import com.skald.domain.audiobook.AudiobookVoiceOption
 import com.skald.domain.tts.TtsEngineId
+import com.skald.ui.common.components.common.SearchTextField
 import com.skald.ui.common.components.common.StyledText
 
 /**
@@ -59,11 +70,16 @@ import com.skald.ui.common.components.common.StyledText
 @Composable
 fun AudiobookVoicePickerSheet(
     options: List<AudiobookVoiceOption>,
+    chapterTitles: List<String>,
     loading: Boolean,
-    onSelect: (TtsEngineId) -> Unit,
+    initialBufferChapters: Int,
+    onSelect: (engineId: TtsEngineId, startChapterIndex: Int, bufferChapters: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var startChapter by remember(chapterTitles) { mutableIntStateOf(0) }
+    var bufferChapters by remember { mutableIntStateOf(initialBufferChapters) }
+    var pickingStartChapter by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.padding(bottom = 16.dp)) {
@@ -78,6 +94,19 @@ fun AudiobookVoicePickerSheet(
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                )
+            }
+
+            if (chapterTitles.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                StartChapterRow(
+                    title = chapterTitles.getOrNull(startChapter),
+                    index = startChapter,
+                    onClick = { pickingStartChapter = true }
+                )
+                BufferChaptersRow(
+                    count = bufferChapters,
+                    onChange = { bufferChapters = it }
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -106,9 +135,153 @@ fun AudiobookVoicePickerSheet(
                     items(options, key = { it.engineId }) { option ->
                         VoiceOptionRow(
                             option = option,
-                            onClick = { onSelect(option.engineId) }
+                            onClick = { onSelect(option.engineId, startChapter, bufferChapters) }
                         )
                     }
+                }
+            }
+        }
+    }
+
+    if (pickingStartChapter) {
+        StartChapterPickerSheet(
+            titles = chapterTitles,
+            selected = startChapter,
+            onSelect = {
+                startChapter = it
+                pickingStartChapter = false
+            },
+            onDismiss = { pickingStartChapter = false }
+        )
+    }
+}
+
+@Composable
+private fun StartChapterRow(title: String?, index: Int, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            StyledText(
+                text = stringResource(R.string.audiobook_start_chapter),
+                style = MaterialTheme.typography.bodyLarge
+            )
+            StyledText(
+                text = title?.let {
+                    stringResource(R.string.audiobook_start_chapter_value, index + 1, it)
+                } ?: stringResource(R.string.audiobook_start_chapter_first),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                maxLines = 1
+            )
+        }
+        TextButton(onClick = onClick) {
+            StyledText(stringResource(R.string.tts_change_voice))
+        }
+    }
+}
+
+@Composable
+private fun BufferChaptersRow(count: Int, onChange: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            StyledText(
+                text = stringResource(R.string.audiobook_buffer_chapters),
+                style = MaterialTheme.typography.bodyLarge
+            )
+            StyledText(
+                text = if (count <= 0) {
+                    stringResource(R.string.audiobook_buffer_chapters_unlimited)
+                } else {
+                    stringResource(R.string.audiobook_buffer_chapters_value, count)
+                },
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            )
+        }
+        IconButton(onClick = { onChange((count - 1).coerceAtLeast(0)) }, enabled = count > 0) {
+            StyledText("−", style = MaterialTheme.typography.titleLarge)
+        }
+        StyledText(
+            text = if (count <= 0) "∞" else "$count",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        IconButton(onClick = { onChange(count + 1) }) {
+            StyledText("+", style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+/** A searchable jump-to-chapter list, the same shape as [com.skald.ui.settings.voice.VoicePickerSheet]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StartChapterPickerSheet(
+    titles: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val listState = rememberLazyListState()
+    var query by remember { mutableStateOf("") }
+
+    val filtered = remember(titles, query) {
+        val indexed = titles.withIndex()
+        if (query.isBlank()) indexed.toList()
+        else indexed.filter { (i, title) ->
+            title.contains(query, ignoreCase = true) || "${i + 1}" == query.trim()
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(Modifier.fillMaxHeight(0.9f)) {
+            StyledText(
+                text = stringResource(R.string.audiobook_start_chapter),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 24.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            SearchTextField(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                initialQuery = "",
+                onQueryChange = { query = it },
+                onSearch = {}
+            )
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
+                items(filtered, key = { it.index }) { (index, title) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(index) }
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = index == selected, onClick = { onSelect(index) })
+                        Spacer(Modifier.width(8.dp))
+                        StyledText(
+                            text = stringResource(R.string.audiobook_start_chapter_value, index + 1, title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1
+                        )
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    )
                 }
             }
         }

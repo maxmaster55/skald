@@ -26,6 +26,12 @@ class NarrationBarModel @Inject constructor(
     val state: StateFlow<NarrationState> = controller.state
     val cast: StateFlow<List<CastMember>> = controller.cast
 
+    init {
+        // The reader screen opening is the app's best guess that narration is
+        // about to be used — warm the engine now so Play doesn't pay for it.
+        controller.preload()
+    }
+
     fun listen(book: Book, text: List<ReaderText>, startIndex: Int) =
         controller.listen(book, text, startIndex)
     fun togglePlayPause() = controller.togglePlayPause()

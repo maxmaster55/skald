@@ -137,7 +137,7 @@ class NarrationService : Service() {
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
-                    NarrationStatus.IDLE -> Unit
+                    NarrationStatus.IDLE -> NotificationManagerCompat.from(this@NarrationService).notifySafely(notification)
                 }
             }
         }
@@ -379,7 +379,7 @@ class NarrationService : Service() {
             .setContentText(state.chapterTitle.ifBlank { state.author })
             .setSubText(state.author.takeIf { it.isNotBlank() && state.chapterTitle.isNotBlank() })
             .setLargeIcon(artwork)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
             .setContentIntent(contentIntent)
             .setOnlyAlertOnce(true)
             .setSilent(true)

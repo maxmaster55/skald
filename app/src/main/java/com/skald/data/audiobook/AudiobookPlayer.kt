@@ -10,6 +10,7 @@ package com.skald.data.audiobook
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.net.Uri
+import java.io.File
 import com.skald.domain.audiobook.AudiobookPlaybackState
 import com.skald.domain.audiobook.AudiobookPlaybackStatus
 import com.skald.domain.model.library.Book
@@ -51,6 +52,14 @@ class AudiobookPlayer @Inject constructor(
     private var book: Book = Book.default
     private var chapterTitles: List<String> = emptyList()
     private var positionSaver: Job? = null
+
+    /**
+     * Bumped by every [playChapter] call (and by [stop]/[release]) so a
+     * [awaitChapterThenPlay] poll from a superseded call — the user skipped,
+     * sought or stopped while it was waiting on a still-rendering file — can
+     * tell it is stale and must not resurrect playback.
+     */
+    private var playToken = 0
 
     /** Load a book's audiobook at [chapterIndex], resuming from [startMs] at [speed]. */
     fun load(
@@ -140,6 +149,7 @@ class AudiobookPlayer @Inject constructor(
     }
 
     fun stop() {
+        playToken++
         stopPositionSaver()
         persistPosition()
         mediaPlayer?.release()
@@ -148,6 +158,7 @@ class AudiobookPlayer @Inject constructor(
     }
 
     fun release() {
+        playToken++
         stopPositionSaver()
         mediaPlayer?.release()
         mediaPlayer = null
@@ -155,15 +166,46 @@ class AudiobookPlayer @Inject constructor(
     }
 
     private fun playChapter(chapterIndex: Int, startMs: Long) {
+        val token = ++playToken
         val index = chapterIndex.coerceIn(0, (chapterTitles.size - 1).coerceAtLeast(0))
         val file = storage.chapterFile(book.id, index)
         if (!file.exists()) {
-            // File gone (deleted or being regenerated): skip to the next chapter
-            // rather than playing silence, or stop if there is nothing left.
+            // Generation renders chapters in order and runs several times
+            // faster than real time, so the file is almost always there
+            // before the listener catches up to it — this is just that race,
+            // not a missing chapter. Show LOADING and poll briefly instead of
+            // skipping past audio that is seconds away from existing.
+            stopPositionSaver()
+            mediaPlayer?.release()
+            mediaPlayer = null
+            _state.update {
+                it.copy(chapterIndex = index, positionMs = 0L, status = AudiobookPlaybackStatus.LOADING)
+            }
+            scope.launch { awaitChapterThenPlay(index, token) }
+            return
+        }
+        startChapterMedia(index, startMs, file)
+    }
+
+    /** Polls for a chapter file that generation has not finished writing yet. */
+    private suspend fun awaitChapterThenPlay(index: Int, token: Int) {
+        val file = storage.chapterFile(book.id, index)
+        val deadline = System.currentTimeMillis() + CHAPTER_WAIT_TIMEOUT_MS
+        while (!file.exists() && System.currentTimeMillis() < deadline) {
+            delay(CHAPTER_WAIT_POLL_MS)
+            if (token != playToken) return // superseded by a newer skip/seek/stop
+        }
+        if (token != playToken) return
+        if (!file.exists()) {
+            // Genuinely never showed up (generation failed or was cancelled):
+            // fall back to the old behaviour rather than waiting forever.
             if (index + 1 < chapterTitles.size) playChapter(index + 1, 0L) else stop()
             return
         }
+        startChapterMedia(index, 0L, file)
+    }
 
+    private fun startChapterMedia(index: Int, startMs: Long, file: File) {
         stopPositionSaver()
         mediaPlayer?.release()
         val player = MediaPlayer()
@@ -240,5 +282,9 @@ class AudiobookPlayer @Inject constructor(
 
     private companion object {
         const val POSITION_SAVE_INTERVAL_MS = 5_000L
+
+        /** How long to wait for a chapter still being rendered before giving up. */
+        const val CHAPTER_WAIT_TIMEOUT_MS = 120_000L
+        const val CHAPTER_WAIT_POLL_MS = 1_000L
     }
 }

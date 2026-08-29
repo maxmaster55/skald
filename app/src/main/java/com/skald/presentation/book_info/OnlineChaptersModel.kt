@@ -6,18 +6,20 @@
 
 package com.skald.presentation.book_info
 
+import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.skald.data.download.ChapterDownloadService
 import com.skald.data.download.ChapterDownloader
 import com.skald.data.local.dto.OnlineChapterEntity
 import com.skald.data.local.room.BookDatabase
-import com.skald.presentation.library.LibraryScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -26,6 +28,8 @@ data class OnlineChaptersState(
     val chapters: List<OnlineChapterEntity> = emptyList(),
     /** Position currently being fetched, if any. */
     val busy: Int? = null,
+    /** A batch download is running in [ChapterDownloadService] for this book. */
+    val downloading: Boolean = false,
     /** Asking the source for chapters published since the last check. */
     val refreshing: Boolean = false
 ) {
@@ -42,9 +46,16 @@ data class OnlineChaptersState(
  * Deliberately its own small model, the way the analysis card next to it is:
  * the book-info screen threads every prop through three signatures, and this
  * needs none of them beyond the id.
+ *
+ * The actual fetching happens in [ChapterDownloadService], not here: a batch of
+ * a thousand chapters is minutes of network time, which a plain
+ * `viewModelScope` coroutine does not survive the user backing out of this
+ * screen. This view model only starts that service and mirrors its progress
+ * back, the same split [com.skald.presentation.audiobook.AudiobookModel] uses.
  */
 @HiltViewModel
 class OnlineChaptersModel @Inject constructor(
+    private val application: Application,
     private val downloader: ChapterDownloader,
     private val database: BookDatabase
 ) : ViewModel() {
@@ -66,8 +77,25 @@ class OnlineChaptersModel @Inject constructor(
         observeJob?.cancel()
         observeJob = viewModelScope.launch(Dispatchers.Default) {
             downloader.linkExisting(bookId)
-            database.onlineChapterDao.observeForBookId(bookId).collect { rows ->
-                _state.update { it.copy(chapters = rows) }
+            // The catalog otherwise only grows when the user finds the refresh
+            // icon: fetch it once up front so opening this tab is enough to see
+            // the whole book, not just whatever chapter happened to be shelved.
+            // A no-op for a book with no online link, same as a manual refresh.
+            refresh()
+            combine(
+                database.onlineChapterDao.observeForBookId(bookId),
+                ChapterDownloadService.active
+            ) { rows, active ->
+                val forThisBook = active?.takeIf { it.bookId == bookId }
+                rows to forThisBook
+            }.collect { (rows, active) ->
+                _state.update {
+                    it.copy(
+                        chapters = rows,
+                        busy = active?.currentPosition,
+                        downloading = active != null
+                    )
+                }
             }
         }
     }
@@ -77,25 +105,12 @@ class OnlineChaptersModel @Inject constructor(
     fun downloadMissing() = download(_state.value.missing)
 
     private fun download(positions: List<Int>) {
-        if (positions.isEmpty() || _state.value.busy != null) return
-        // Claimed before launching: the callback that normally sets this runs
-        // inside the coroutine, so two quick taps would both pass the guard and
-        // start two downloads writing the same book.
-        _state.update { it.copy(busy = positions.first()) }
-        viewModelScope.launch(Dispatchers.Default) {
-            val online = downloader.onlineBookFor(bookId) ?: return@launch
-            downloader.download(
-                book = online,
-                positions = positions,
-                // A batch skips what it cannot fetch; a single tap reports it
-                // by simply leaving that chapter unticked.
-                skipFailures = positions.size > 1,
-                onChapter = { at -> _state.update { it.copy(busy = at) } }
-            )
-            _state.update { it.copy(busy = null) }
-            LibraryScreen.refreshListChannel.trySend(0)
-        }
+        if (positions.isEmpty() || _state.value.downloading) return
+        ChapterDownloadService.download(application, bookId, positions)
     }
+
+    /** Stop whatever batch is currently downloading this book. */
+    fun cancelDownload() = ChapterDownloadService.cancel(application, bookId)
 
     /** Re-asks the source for chapters published since the last check. */
     fun refresh() {

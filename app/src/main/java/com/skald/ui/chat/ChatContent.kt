@@ -214,14 +214,19 @@ fun ChatContent(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // A CircleShape Surface always clips to its own bounds, so
+                        // it has to be bigger than the bot inside it — the shake
+                        // reaction wobbles the bot by up to 7dp of translation,
+                        // and a Surface sized to the bot exactly (as this one
+                        // used to be) clipped that wobble flat against the edge.
                         Surface(
-                            modifier = Modifier.size(46.dp),
+                            modifier = Modifier.size(56.dp),
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             MaterialBot(
                                 modifier = Modifier
-                                    .padding(3.dp)
+                                    .padding(8.dp)
                                     .dizzyWobble(dizzy, enabled = chatMascotConfig.motion),
                                 config = chatMascotConfig.copy(size = 40.dp),
                                 contentDescription = stringResource(R.string.chat_mascot_content_desc)

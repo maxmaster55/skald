@@ -31,5 +31,7 @@ data class ChaptersState(
     val loading: Boolean = true,
     val progress: AnalysisProgress? = null,
     /** False until the stored progress has been read at least once. */
-    val progressLoaded: Boolean = false
+    val progressLoaded: Boolean = false,
+    /** Whether this book is shelved from an online catalog and so has a Catalog tab. */
+    val hasOnlineSource: Boolean = false
 )

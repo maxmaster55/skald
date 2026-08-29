@@ -4,23 +4,27 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
-package com.skald.ui.book_info
+package com.skald.ui.chapters
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,13 +36,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -46,97 +50,98 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skald.R
 import com.skald.presentation.book_info.OnlineChaptersModel
 import com.skald.ui.common.components.common.StyledText
-
-/** Chapters shown before the list asks to grow. */
-private const val CHAPTERS_PAGE = 30
+import com.skald.ui.common.components.placeholder.EmptyPlaceholder
 
 /**
- * The book's chapters, as the library sees them.
- *
- * Both states are on screen, because both are the question: what is on this
- * device, and what is still only online. Tapping a missing chapter downloads
- * it in place — the catalog screen is not the only door to the rest of a novel.
- *
- * Renders nothing for ordinary imported files, which have no online chapters.
+ * The remote catalog view of the Chapters screen's "Catalog" tab: every chapter
+ * the source has ever published, downloaded or not, with a tap-to-fetch on
+ * whichever one is missing. A real [LazyColumn] now that this owns the whole
+ * screen instead of sharing one with the book-info page — no more manual
+ * "load more" paging standing in for virtualization.
  */
 @Composable
-fun BookInfoLayoutChapters(bookId: Int) {
+fun OnlineChaptersTabContent(bookId: Int) {
     val model = hiltViewModel<OnlineChaptersModel>()
     val state by model.state.collectAsStateWithLifecycle()
-    var shown by remember(bookId) { mutableIntStateOf(CHAPTERS_PAGE) }
     // Display order only — chapter.position (used for downloads) never changes.
     var descending by remember(bookId) { mutableStateOf(false) }
 
     LaunchedEffect(bookId) { model.init(bookId) }
-    if (state.chapters.isEmpty()) return
 
     val ordered = remember(state.chapters, descending) {
         if (descending) state.chapters.asReversed() else state.chapters
     }
 
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StyledText(
-                text = stringResource(R.string.online_chapters_header),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = { descending = !descending }) {
-                Icon(
-                    imageVector = if (descending) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-                    contentDescription = stringResource(R.string.online_chapters_sort),
-                    modifier = Modifier.size(18.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item(key = "catalog-header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StyledText(
+                    text = if (state.chapters.isEmpty()) {
+                        stringResource(R.string.online_chapters_header)
+                    } else {
+                        stringResource(
+                            R.string.online_chapters_downloaded_count,
+                            state.downloaded,
+                            state.chapters.size
+                        )
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.weight(1f)
                 )
-            }
-            if (state.refreshing) {
-                CircularProgressIndicator(Modifier.size(18.dp))
-            } else {
-                IconButton(onClick = model::refresh) {
+                if (state.downloading) {
+                    TextButton(onClick = model::cancelDownload) {
+                        StyledText(text = stringResource(R.string.stop))
+                    }
+                } else if (state.missing.isNotEmpty()) {
+                    TextButton(onClick = model::downloadMissing) {
+                        StyledText(text = stringResource(R.string.online_download_listed))
+                    }
+                }
+                IconButton(onClick = { descending = !descending }) {
                     Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = stringResource(R.string.online_chapters_refresh),
+                        imageVector = if (descending) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                        contentDescription = stringResource(R.string.online_chapters_sort),
                         modifier = Modifier.size(18.dp)
                     )
                 }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StyledText(
-                text = stringResource(
-                    R.string.online_chapters_downloaded_count,
-                    state.downloaded,
-                    state.chapters.size
-                ),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            if (state.missing.isNotEmpty()) {
-                TextButton(
-                    onClick = model::downloadMissing,
-                    enabled = state.busy == null
-                ) {
-                    StyledText(text = stringResource(R.string.online_download_listed))
+                if (state.refreshing) {
+                    CircularProgressIndicator(Modifier.size(18.dp))
+                } else {
+                    IconButton(onClick = model::refresh) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = stringResource(R.string.online_chapters_refresh),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // A plain Column, not a LazyColumn: this sits inside the screen's own
-        // scrolling list, and nesting a second scroller there is what makes a
-        // list refuse to scroll at all.
-        ordered.take(shown).forEachIndexed { rowIndex, chapter ->
+        if (state.chapters.isEmpty()) {
+            item(key = "catalog-empty") {
+                EmptyPlaceholder(
+                    modifier = Modifier.fillParentMaxSize(),
+                    message = stringResource(
+                        if (state.refreshing) R.string.online_chapters_refreshing
+                        else R.string.online_chapters_empty
+                    ),
+                    icon = rememberVectorPainter(Icons.Outlined.CloudDownload)
+                )
+            }
+        }
+
+        items(ordered, key = { it.position }) { chapter ->
             val fetching = chapter.position == state.busy
             Row(
                 modifier = Modifier
@@ -144,7 +149,7 @@ fun BookInfoLayoutChapters(bookId: Int) {
                     .background(
                         if (fetching) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
                     )
-                    .clickable(enabled = state.busy == null && !chapter.downloaded) {
+                    .clickable(enabled = !state.downloading && !chapter.downloaded) {
                         model.download(chapter.position)
                     }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -188,7 +193,7 @@ fun BookInfoLayoutChapters(bookId: Int) {
                     )
                     else -> IconButton(
                         onClick = { model.download(chapter.position) },
-                        enabled = state.busy == null
+                        enabled = !state.downloading
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Download,
@@ -199,23 +204,9 @@ fun BookInfoLayoutChapters(bookId: Int) {
                     }
                 }
             }
-            if (rowIndex < shown - 1 && rowIndex < ordered.lastIndex) {
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                )
-            }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            )
         }
-
-        if (shown < state.chapters.size) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
-            ) {
-                TextButton(onClick = { shown += CHAPTERS_PAGE }) {
-                    StyledText(text = stringResource(R.string.online_load_more))
-                }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
     }
 }

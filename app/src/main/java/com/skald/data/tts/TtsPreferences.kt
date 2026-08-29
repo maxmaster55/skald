@@ -149,6 +149,18 @@ class TtsPreferences @Inject constructor(
         store.edit { it[TTS_PROVIDER] = provider }
 
     /**
+     * ONNX Runtime thread count for CPU synthesis, found once by
+     * [com.skald.data.tts.TtsEngineProvider.probeThreads] and reused for every
+     * engine after that — thread scheduling is a property of this CPU, not of
+     * any one model. 0 ([SherpaTtsEngine.AUTO_THREADS]) means no probe has run
+     * yet; the engine falls back to its own `cores - 2` heuristic.
+     */
+    val ttsThreadCount: Flow<Int> = store.data.map { it[TTS_THREAD_COUNT] ?: 0 }
+
+    suspend fun setTtsThreadCount(count: Int) =
+        store.edit { it[TTS_THREAD_COUNT] = count }
+
+    /**
      * Which model wins when more than one is installed for a job: the one
      * measured fastest, the one picked for quality, or left to the user.
      *
@@ -223,6 +235,7 @@ class TtsPreferences @Inject constructor(
         val QA_MODEL_ID = stringPreferencesKey("qa_model_id")
         val GPU_ACCELERATION = booleanPreferencesKey("gpu_acceleration")
         val TTS_PROVIDER = stringPreferencesKey("tts_provider")
+        val TTS_THREAD_COUNT = intPreferencesKey("tts_thread_count")
         val MODEL_PRIORITY = stringPreferencesKey("model_priority")
 
         const val PRIORITY_MANUAL = "manual"

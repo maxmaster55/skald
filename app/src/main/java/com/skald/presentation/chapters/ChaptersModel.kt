@@ -9,6 +9,7 @@ package com.skald.presentation.chapters
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.skald.data.download.ChapterDownloader
 import com.skald.data.search.NovelSearchEngine
 import com.skald.domain.model.analysis.BookChapter
 import com.skald.domain.model.analysis.SearchFilter
@@ -40,7 +41,8 @@ import javax.inject.Inject
 class ChaptersModel @Inject constructor(
     private val analysisRepository: AnalysisRepository,
     private val getBookUseCase: GetBookUseCase,
-    private val searchEngine: NovelSearchEngine
+    private val searchEngine: NovelSearchEngine,
+    private val chapterDownloader: ChapterDownloader
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChaptersState())
@@ -96,6 +98,16 @@ class ChaptersModel @Inject constructor(
                     queries.debounce(SEARCH_DEBOUNCE_MS).collectLatest { query ->
                         runSearch(bookId, query)
                     }
+                }
+
+                launch {
+                    // linkExisting is the same lazy link OnlineChaptersModel
+                    // creates — done here too so the Catalog tab shows up on
+                    // the very first visit, not only after something else has
+                    // already opened it once.
+                    chapterDownloader.linkExisting(bookId)
+                    val hasOnlineSource = chapterDownloader.onlineBookFor(bookId) != null
+                    _state.update { it.copy(hasOnlineSource = hasOnlineSource) }
                 }
             }
         }

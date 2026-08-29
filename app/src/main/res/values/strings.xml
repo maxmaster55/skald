@@ -606,6 +606,9 @@
     <string name="tts_voices_loading">Loading voices…</string>
     <string name="tts_voices_available">%1$d voices available</string>
     <string name="tts_no_voices_match">No voices match \"%1$s\"</string>
+    <string name="tts_voice_preview">Play sample</string>
+    <string name="tts_voice_preview_stop">Stop sample</string>
+    <string name="tts_voice_sample_text">This is a sample of how this voice sounds when reading your book.</string>
 
     <string name="novel_search_cast">Characters</string>
     <string name="novel_search_character_mentions">%1$d mentions</string>
@@ -645,6 +648,7 @@
     <!-- AI settings -->
     <string name="ai_settings">AI</string>
     <string name="ai_settings_desc">On-device models for characters, search and images</string>
+    <string name="settings_advanced">Advanced</string>
     <string name="ai_models">Models</string>
     <string name="ai_features">Features</string>
     <string name="ai_storage_note">Models are stored on this device and run offline. Nothing you read is uploaded.</string>
@@ -738,6 +742,12 @@
     <string name="audiobook_pick_voice_subtitle">Pick which voice converts this book. Times are estimates for this device.</string>
     <string name="audiobook_pick_voice_empty">No voice models are installed. Download one in Voice settings first.</string>
     <string name="audiobook_fastest_badge">Fastest</string>
+    <string name="audiobook_start_chapter">Start from chapter</string>
+    <string name="audiobook_start_chapter_value">Chapter %1$d — %2$s</string>
+    <string name="audiobook_start_chapter_first">From the beginning</string>
+    <string name="audiobook_buffer_chapters">Chapters ahead</string>
+    <string name="audiobook_buffer_chapters_unlimited">No limit — renders the whole book</string>
+    <string name="audiobook_buffer_chapters_value">Stays %1$d chapter(s) ahead of playback</string>
     <string name="audiobook_conversion_time_hours">~%1$dh %2$dm</string>
     <string name="audiobook_conversion_time_minutes">~%1$dm %2$ds</string>
     <string name="audiobook_conversion_time_seconds">~%1$ds</string>
@@ -764,6 +774,10 @@
     <string name="audiobook_error_disk_full">Not enough storage space to finish this audiobook. Free some space and retry.</string>
     <string name="audiobook_error_no_text">This book has no text to read aloud.</string>
     <string name="audiobook_error_generic">Audiobook generation failed. Please try again.</string>
+    <string name="chapter_download_notification_channel">Chapter downloads</string>
+    <string name="chapter_download_notification_starting">Preparing chapter download…</string>
+    <string name="chapter_download_notification_progress">%1$d of %2$d chapters</string>
+
     <string name="audiobook_notification_channel">Audiobook generation</string>
     <string name="audiobook_notification_starting">Preparing audiobook…</string>
     <string name="audiobook_notification_progress">Chapter %1$d of %2$d</string>
@@ -1008,6 +1022,9 @@
     <string name="online_chapter_failed">Could not download chapter — check connection</string>
     <string name="online_chapter_fetching">Fetching…</string>
     <string name="online_chapters_empty">No chapters found for this book.</string>
+    <string name="online_chapters_refreshing">Checking the source for chapters…</string>
+    <string name="chapters_tab_read">Read</string>
+    <string name="chapters_tab_catalog">Catalog</string>
     <string name="online_chapters_failed">Could not load the chapter list. Check your connection and try again.</string>
     <string name="online_chapters_downloaded_count">%1$d of %2$d downloaded</string>
     <string name="online_download_listed">Download all listed</string>

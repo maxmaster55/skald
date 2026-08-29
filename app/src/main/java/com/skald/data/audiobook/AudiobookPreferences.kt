@@ -15,7 +15,9 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -72,7 +74,21 @@ class AudiobookPreferences @Inject constructor(
         }
     }
 
+    /**
+     * The default "chapters ahead" cap offered when starting a new audiobook.
+     * 0 means no cap — render the whole book, same as before this existed.
+     */
+    val defaultBufferChapters: Flow<Int> = store.data.map { it[DEFAULT_BUFFER_CHAPTERS_KEY] ?: 0 }
+
+    suspend fun setDefaultBufferChapters(count: Int) {
+        store.edit { prefs -> prefs[DEFAULT_BUFFER_CHAPTERS_KEY] = count.coerceAtLeast(0) }
+    }
+
     private fun key(bookId: Int, suffix: String): String = "book_$bookId:$suffix"
+
+    private companion object {
+        val DEFAULT_BUFFER_CHAPTERS_KEY = intPreferencesKey("default_buffer_chapters")
+    }
 }
 
 /** Where playback stopped: chapter and offset within it, in ms. */

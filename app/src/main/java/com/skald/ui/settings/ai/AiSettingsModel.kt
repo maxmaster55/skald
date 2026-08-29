@@ -136,10 +136,19 @@ class AiSettingsModel @Inject constructor(
     private val analysisRepository: com.skald.domain.repository.AnalysisRepository,
     private val computeReports: com.skald.data.compute.ComputeReports,
     private val ttsEngines: com.skald.data.tts.TtsEngineProvider,
-    private val mascotStatus: MascotStatusController
+    private val mascotStatus: MascotStatusController,
+    private val audiobookRepository: com.skald.domain.audiobook.AudiobookRepository
 ) : ViewModel() {
 
     private val benchmarking = MutableStateFlow(false)
+
+    /** The default "chapters ahead" cap offered when starting a new audiobook. */
+    val defaultBufferChapters: StateFlow<Int> = audiobookRepository.defaultBufferChapters
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    fun setDefaultBufferChapters(count: Int) = viewModelScope.launch {
+        audiobookRepository.setDefaultBufferChapters(count)
+    }
 
     /**
      * Measures every installed model across all three jobs, one at a time.

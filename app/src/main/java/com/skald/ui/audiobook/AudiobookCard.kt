@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -59,6 +60,8 @@ fun AudiobookCard(bookId: Int, modifier: Modifier = Modifier) {
     val pickingVoice by model.pickingVoice.collectAsStateWithLifecycle()
     val measuring by model.measuring.collectAsStateWithLifecycle()
     val playback by model.playback.collectAsStateWithLifecycle()
+    val chapterTitles by model.chapterTitles.collectAsStateWithLifecycle()
+    val defaultBufferChapters by model.defaultBufferChapters.collectAsStateWithLifecycle()
 
     LaunchedEffect(bookId) { model.init(bookId) }
 
@@ -81,6 +84,20 @@ fun AudiobookCard(bookId: Int, modifier: Modifier = Modifier) {
                     onGenerate = model::measure
                 )
 
+                // Chapters render in book order, so once the first one is
+                // COMPLETE it's already safe to listen — no need to wait out
+                // the rest of the book, which keeps rendering in the
+                // background while this plays.
+                current.hasPlayableAudio -> Ready(
+                    progress = current,
+                    playing = playback.isActive && playback.bookId == bookId,
+                    playbackChapter = if (playback.bookId == bookId) playback.chapterIndex else -1,
+                    chapterCount = playback.chapterCount,
+                    onTogglePlayPause = model::playOrToggle,
+                    onDelete = { deleteRequested = true },
+                    onBufferChange = model::setBufferChapters
+                )
+
                 current.isGenerating -> Generating(
                     progress = current,
                     onCancel = model::cancel
@@ -97,15 +114,6 @@ fun AudiobookCard(bookId: Int, modifier: Modifier = Modifier) {
                     onRetry = model::retry,
                     onDelete = { deleteRequested = true }
                 )
-
-                current.isFinished -> Ready(
-                    progress = current,
-                    playing = playback.isActive && playback.bookId == bookId,
-                    playbackChapter = if (playback.bookId == bookId) playback.chapterIndex else -1,
-                    chapterCount = playback.chapterCount,
-                    onTogglePlayPause = model::togglePlayPause,
-                    onDelete = { deleteRequested = true }
-                )
             }
         }
     }
@@ -113,7 +121,9 @@ fun AudiobookCard(bookId: Int, modifier: Modifier = Modifier) {
     if (pickingVoice) {
         AudiobookVoicePickerSheet(
             options = voiceOptions,
+            chapterTitles = chapterTitles,
             loading = measuring,
+            initialBufferChapters = defaultBufferChapters,
             onSelect = model::selectVoice,
             onDismiss = model::dismissVoicePicker
         )
@@ -277,7 +287,8 @@ private fun Ready(
     playbackChapter: Int,
     chapterCount: Int,
     onTogglePlayPause: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onBufferChange: (Int) -> Unit
 ) {
     val size = AudiobookMath.formatBytes(progress.writtenBytes.takeIf { it > 0 } ?: progress.estimatedBytes)
     StyledText(
@@ -289,6 +300,43 @@ private fun Ready(
         text = formatDuration(progress.durationMs),
         style = MaterialTheme.typography.bodySmall
     )
+    if (progress.isGenerating) {
+        Spacer(Modifier.height(4.dp))
+        StyledText(
+            text = stringResource(
+                R.string.audiobook_generating_progress,
+                (progress.currentChapter + 1).coerceIn(1, progress.chapterCount),
+                progress.chapterCount
+            ),
+            style = MaterialTheme.typography.bodySmall
+                .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+        )
+        // Live control: still rendering, so this is the point at which
+        // changing "how far ahead" actually means something. Once the book
+        // is fully done there is nothing left to pace.
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StyledText(
+                text = if (progress.bufferChapters <= 0) {
+                    stringResource(R.string.audiobook_buffer_chapters_unlimited)
+                } else {
+                    stringResource(R.string.audiobook_buffer_chapters_value, progress.bufferChapters)
+                },
+                style = MaterialTheme.typography.bodySmall
+                    .copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = { onBufferChange((progress.bufferChapters - 1).coerceAtLeast(0)) },
+                enabled = progress.bufferChapters > 0
+            ) {
+                StyledText("−", style = MaterialTheme.typography.titleMedium)
+            }
+            IconButton(onClick = { onBufferChange(progress.bufferChapters + 1) }) {
+                StyledText("+", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,

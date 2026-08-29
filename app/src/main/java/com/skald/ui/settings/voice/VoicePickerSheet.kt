@@ -20,7 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
@@ -55,7 +60,10 @@ fun VoicePickerSheet(
     voices: List<TtsVoice>,
     selectedVoiceId: Int,
     onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    previewingVoiceId: Int? = null,
+    onPreview: (Int) -> Unit = {},
+    onStopPreview: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
@@ -130,7 +138,7 @@ fun VoicePickerSheet(
                             }
                         )
                         Spacer(Modifier.width(8.dp))
-                        Column {
+                        Column(Modifier.weight(1f)) {
                             StyledText(
                                 text = voice.displayName,
                                 style = MaterialTheme.typography.bodyLarge,
@@ -143,6 +151,25 @@ fun VoicePickerSheet(
                                 ),
                                 maxLines = 1
                             )
+                        }
+
+                        val isPlayingThis = previewingVoiceId == voice.id
+                        IconButton(
+                            onClick = {
+                                if (isPlayingThis) onStopPreview() else onPreview(voice.id)
+                            }
+                        ) {
+                            if (isPlayingThis) {
+                                Icon(
+                                    imageVector = Icons.Filled.Stop,
+                                    contentDescription = stringResource(R.string.tts_voice_preview_stop)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(R.string.tts_voice_preview)
+                                )
+                            }
                         }
                     }
                 }

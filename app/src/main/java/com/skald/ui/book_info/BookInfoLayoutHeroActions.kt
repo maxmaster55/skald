@@ -59,8 +59,10 @@ fun BookInfoLayoutHeroActions(
 
     LaunchedEffect(book.id) { audiobookModel.init(book.id) }
 
-    val ready = progress?.isFinished == true
-    val generating = progress?.isGenerating == true
+    // Chapters render in book order, so the first COMPLETE chapter is already
+    // safe to listen to — the rest keep rendering in the background service
+    // while it plays, instead of making the reader wait for the whole book.
+    val ready = progress?.hasPlayableAudio == true
     val playing = ready &&
         playback.isActive && playback.bookId == book.id && playback.isPlaying
 
@@ -79,10 +81,10 @@ fun BookInfoLayoutHeroActions(
                 icon = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 label = if (playing) stringResource(R.string.audiobook_pause)
                 else stringResource(R.string.listen),
-                enabled = loaded && !generating,
+                enabled = loaded,
                 onClick = {
                     when {
-                        ready -> audiobookModel.togglePlayPause()
+                        ready -> audiobookModel.playOrToggle()
                         progress == null -> audiobookModel.measure()
                         else -> audiobookModel.resume()
                     }

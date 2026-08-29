@@ -80,8 +80,10 @@ class TtsEngineProvider @Inject constructor(
     suspend fun loaded(id: TtsEngineId): Result<TtsEngine> {
         val engine = engine(id)
         // The execution provider is fixed when the ONNX session is created, so
-        // it has to be set before load rather than after.
+        // it has to be set before load rather than after. Same for thread
+        // count — see probeThreads for where this value comes from.
         (engine as? SherpaTtsEngine)?.provider = resolveProvider(engine)
+        (engine as? SherpaTtsEngine)?.threadCount = preferences.ttsThreadCount.first()
         if (engine.model.isBuiltIn) {
             // No files to point at; the engine sources everything from the OS.
             releasePrevious(id)
@@ -123,6 +125,55 @@ class TtsEngineProvider @Inject constructor(
         TtsEngineId.entries.filter { isInstalled(it) }.forEach { id ->
             runCatching { probeSpeech(id) }
         }
+        runCatching { probeThreads() }
+    }
+
+    /**
+     * Finds the fastest ONNX Runtime thread count for CPU synthesis on this
+     * device, once, and caches it for every engine to reuse.
+     *
+     * Thread scheduling — synchronisation overhead, big.LITTLE placement,
+     * memory bandwidth — is a property of this CPU, not of any one model, so
+     * probing with the cheapest installed voice is enough to answer it; there
+     * is no need to re-run this per engine, and no need to download anything
+     * just to measure it. A no-op until at least one neural voice is on disk.
+     */
+    private suspend fun probeThreads() {
+        val cheapest = TtsEngineId.entries
+            .filter { isInstalled(it) && it != TtsEngineId.SYSTEM }
+            .mapNotNull { id -> (engine(id) as? SherpaTtsEngine)?.let { id to it } }
+            .minByOrNull { (_, engine) -> engine.model.installedBytes }
+            ?: return
+        val (_, engine) = cheapest
+
+        val cores = Runtime.getRuntime().availableProcessors()
+        val candidates = listOf(1, 2, 4, cores).filter { it in 1..cores }.distinct()
+
+        var best = SherpaTtsEngine.AUTO_THREADS
+        var bestMs = Double.MAX_VALUE
+        try {
+            for (threads in candidates) {
+                val ms = runCatching {
+                    engine.release()
+                    engine.threadCount = threads
+                    engine.load(installer.modelDir(engine.model)).getOrThrow()
+                    // Discarded: the first call after a load pays for lazy
+                    // graph initialisation, which is not what playback costs.
+                    synthesizeOnce(engine)
+                    synthesizeOnce(engine)
+                }.getOrNull() ?: continue
+                if (ms < bestMs) {
+                    bestMs = ms
+                    best = threads
+                }
+            }
+        } finally {
+            runCatching {
+                engine.release()
+                engine.threadCount = SherpaTtsEngine.AUTO_THREADS
+            }
+        }
+        if (best != SherpaTtsEngine.AUTO_THREADS) preferences.setTtsThreadCount(best)
     }
 
     /**
