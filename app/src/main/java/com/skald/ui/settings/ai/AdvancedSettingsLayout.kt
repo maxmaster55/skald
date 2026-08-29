@@ -49,10 +49,8 @@ fun AdvancedSettingsLayout(
     gpuUsableAnywhere: Boolean,
     gpuSubtitle: String,
     onGpuChange: (Boolean) -> Unit,
-    nnapiEnabled: Boolean,
-    onNnapiChange: (Boolean) -> Unit,
-    ttsProviderAuto: Boolean,
-    onTtsProviderAutoChange: (Boolean) -> Unit,
+    ttsProvider: String,
+    onTtsProviderChange: (String) -> Unit,
     benchmarking: Boolean,
     onRunBenchmark: () -> Unit,
     onOpenRanking: () -> Unit,
@@ -108,18 +106,41 @@ fun AdvancedSettingsLayout(
                 enabled = gpuUsableAnywhere,
                 onChange = onGpuChange
             )
-            AdvancedSettingRow(
-                title = stringResource(R.string.tts_nnapi),
-                subtitle = stringResource(R.string.tts_nnapi_desc),
-                checked = nnapiEnabled,
-                onChange = onNnapiChange
-            )
-            AdvancedSettingRow(
-                title = stringResource(R.string.ai_tts_auto_provider),
-                subtitle = stringResource(R.string.ai_tts_auto_provider_desc),
-                checked = ttsProviderAuto,
-                onChange = onTtsProviderAutoChange
-            )
+            Column(Modifier.fillMaxWidth()) {
+                SegmentedButtonWithTitle(
+                    title = stringResource(R.string.ai_tts_provider),
+                    buttons = listOf(
+                        ListItem(
+                            item = TtsPreferences.PROVIDER_CPU,
+                            title = stringResource(R.string.ai_tts_provider_cpu),
+                            selected = ttsProvider == TtsPreferences.PROVIDER_CPU
+                        ),
+                        ListItem(
+                            item = TtsPreferences.PROVIDER_XNNPACK,
+                            title = stringResource(R.string.ai_tts_provider_xnnpack),
+                            selected = ttsProvider == TtsPreferences.PROVIDER_XNNPACK
+                        ),
+                        ListItem(
+                            item = TtsPreferences.PROVIDER_NNAPI,
+                            title = stringResource(R.string.ai_tts_provider_nnapi),
+                            selected = ttsProvider == TtsPreferences.PROVIDER_NNAPI
+                        ),
+                        ListItem(
+                            item = TtsPreferences.PROVIDER_AUTO,
+                            title = stringResource(R.string.ai_tts_provider_auto),
+                            selected = ttsProvider == TtsPreferences.PROVIDER_AUTO
+                        )
+                    ),
+                    onClick = onTtsProviderChange
+                )
+                StyledText(
+                    text = stringResource(R.string.ai_tts_provider_auto_desc),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
+                )
+            }
         }
 
         item(key = "audiobook") {

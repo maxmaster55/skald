@@ -67,7 +67,8 @@ data class AiSettingsState(
     val gpuEnabled: Boolean = true,
     /** "manual" (default), "speed" or "quality" — see [com.skald.data.tts.TtsPreferences.modelPriority]. */
     val modelPriority: String = com.skald.data.tts.TtsPreferences.PRIORITY_MANUAL,
-    val ttsProviderAuto: Boolean = false,
+    /** "cpu", "xnnpack", "nnapi", or "auto" — see [com.skald.data.tts.TtsPreferences]. */
+    val ttsProvider: String = com.skald.data.tts.TtsPreferences.PROVIDER_CPU,
     val wifiOnlyDownloads: Boolean = false,
 
     val llmModels: List<LlmModelUi> = emptyList(),
@@ -296,7 +297,7 @@ class AiSettingsModel @Inject constructor(
             computeReports = reports,
             benchmarking = busy,
             modelPriority = priority,
-            ttsProviderAuto = ttsProviderAuto,
+            ttsProvider = ttsProvider,
             wifiOnlyDownloads = wifiOnlyDownloadsValue,
 
             llmModels = analyzers.availableModels().map { model ->
@@ -418,14 +419,8 @@ class AiSettingsModel @Inject constructor(
         preferences.setWifiOnlyDownloads(enabled)
     }
 
-    fun setTtsProviderAuto(enabled: Boolean) = viewModelScope.launch {
-        preferences.setTtsProvider(
-            if (enabled) {
-                com.skald.data.tts.TtsPreferences.PROVIDER_AUTO
-            } else {
-                SherpaTtsEngine.PROVIDER_CPU
-            }
-        )
+    fun setTtsProvider(provider: String) = viewModelScope.launch {
+        preferences.setTtsProvider(provider)
     }
 
     fun refreshModels() = refresh.update { it + 1 }

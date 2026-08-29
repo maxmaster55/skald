@@ -244,6 +244,9 @@ class TtsPreferences @Inject constructor(
 
         /** [TTS_PROVIDER] value meaning "whichever the last hardware test measured faster". */
         const val PROVIDER_AUTO = "auto"
+        const val PROVIDER_CPU = "cpu"
+        const val PROVIDER_XNNPACK = "xnnpack"
+        const val PROVIDER_NNAPI = "nnapi"
         val DEEP_SCAN_MODEL_ID = stringPreferencesKey("deep_scan_model_id")
         val VULKAN_ISOLATE_FAILED = booleanPreferencesKey("vulkan_isolate_failed")
         val SKIP_INTERVAL_SECONDS = intPreferencesKey("skip_interval_seconds")
