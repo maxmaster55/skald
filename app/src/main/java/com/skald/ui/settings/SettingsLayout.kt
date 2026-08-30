@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -34,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.theme.SkaldSpacing
 
 @Composable
 fun SettingsLayout(
@@ -74,8 +77,19 @@ fun SettingsLayout(
         contentPadding = PaddingValues(vertical = 16.dp)
     ) {
         item {
+            SettingsGroupTitle(stringResource(R.string.settings_group_listen_read))
+        }
+        item {
             SettingsLayoutItem(
-                index = 0,
+                icon = Icons.Outlined.AutoAwesome,
+                title = stringResource(id = R.string.listening_voices_settings),
+                description = stringResource(id = R.string.ai_voice_settings_desc)
+            ) {
+                navigateToAiVoiceSettings()
+            }
+        }
+        item {
+            SettingsLayoutItem(
                 icon = Icons.Outlined.LocalLibrary,
                 title = stringResource(id = R.string.reader_settings),
                 description = stringResource(id = R.string.reader_settings_desc)
@@ -85,17 +99,18 @@ fun SettingsLayout(
         }
         item {
             SettingsLayoutItem(
-                index = 1,
-                icon = Icons.Outlined.AutoAwesome,
-                title = stringResource(id = R.string.ai_voice_settings),
-                description = stringResource(id = R.string.ai_voice_settings_desc)
+                icon = Icons.Outlined.CollectionsBookmark,
+                title = stringResource(id = R.string.library_settings),
+                description = stringResource(id = R.string.library_settings_desc)
             ) {
-                navigateToAiVoiceSettings()
+                navigateToLibrarySettings()
             }
         }
         item {
+            SettingsGroupTitle(stringResource(R.string.settings_group_personalize))
+        }
+        item {
             SettingsLayoutItem(
-                index = 2,
                 icon = Icons.Outlined.Palette,
                 title = stringResource(id = R.string.appearance_settings),
                 description = stringResource(id = R.string.appearance_settings_desc)
@@ -105,7 +120,6 @@ fun SettingsLayout(
         }
         item {
             SettingsLayoutItem(
-                index = 3,
                 icon = Icons.Outlined.Face,
                 title = stringResource(id = R.string.mascot_settings),
                 description = stringResource(id = R.string.mascot_settings_desc)
@@ -114,18 +128,10 @@ fun SettingsLayout(
             }
         }
         item {
-            SettingsLayoutItem(
-                index = 4,
-                icon = Icons.Outlined.CollectionsBookmark,
-                title = stringResource(id = R.string.library_settings),
-                description = stringResource(id = R.string.library_settings_desc)
-            ) {
-                navigateToLibrarySettings()
-            }
+            SettingsGroupTitle(stringResource(R.string.settings_group_sources))
         }
         item {
             SettingsLayoutItem(
-                index = 5,
                 icon = Icons.Outlined.Explore,
                 title = stringResource(id = R.string.browse_settings),
                 description = stringResource(id = R.string.browse_settings_desc)
@@ -138,7 +144,6 @@ fun SettingsLayout(
             // Browse top bar, so this row owns the one thing that is actually
             // a preference — which catalog the online screen opens with.
             SettingsLayoutItem(
-                index = 6,
                 icon = Icons.Outlined.Public,
                 title = stringResource(id = R.string.online_sources_header),
                 // Empty preference means "let the app pick", and the online
@@ -152,8 +157,10 @@ fun SettingsLayout(
             }
         }
         item {
+            SettingsGroupTitle(stringResource(R.string.settings_group_app))
+        }
+        item {
             SettingsLayoutItem(
-                index = 7,
                 icon = Icons.Outlined.DisplaySettings,
                 title = stringResource(id = R.string.general_settings),
                 description = stringResource(id = R.string.general_settings_desc)
@@ -163,7 +170,6 @@ fun SettingsLayout(
         }
         item {
             SettingsLayoutItem(
-                index = 8,
                 icon = Icons.Outlined.Info,
                 title = stringResource(id = R.string.about_screen),
                 description = stringResource(id = R.string.about_settings_desc)
@@ -172,4 +178,20 @@ fun SettingsLayout(
             }
         }
     }
+}
+
+@Composable
+private fun SettingsGroupTitle(text: String) {
+    StyledText(
+        text = text,
+        modifier = Modifier.padding(
+            start = 24.dp,
+            end = 24.dp,
+            top = SkaldSpacing.section,
+            bottom = SkaldSpacing.small
+        ),
+        style = MaterialTheme.typography.titleSmall.copy(
+            color = MaterialTheme.colorScheme.primary
+        )
+    )
 }

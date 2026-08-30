@@ -83,6 +83,8 @@ import com.skald.presentation.mascot.SetMascotAction
 import com.skald.presentation.mascot.eyeColorFor
 import com.skald.presentation.mascot.mascotColor
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.components.listening.LivingBookmark
+import com.skald.ui.theme.BookTitleStyle
 import com.skald.ui.settings.general.components.currentMascotConfig
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
@@ -167,7 +169,7 @@ fun PlayerContent(
             Spacer(Modifier.height(28.dp))
             StyledText(
                 text = state.bookTitle,
-                style = MaterialTheme.typography.headlineSmall.copy(
+                style = BookTitleStyle.copy(
                     textAlign = TextAlign.Center
                 ),
                 modifier = Modifier.fillMaxWidth(),
@@ -643,24 +645,28 @@ private fun Artwork(state: NarrationState) {
         tonalElevation = 4.dp,
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
-        if (state.coverUri != null) {
-            AsyncImage(
-                model = state.coverUri,
-                contentDescription = state.bookTitle,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            // A clean placeholder rather than an empty box: plenty of books have
-            // no cover, and a blank rectangle reads as a loading failure.
-            Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize()) {
+            if (state.coverUri != null) {
+                AsyncImage(
+                    model = state.coverUri,
+                    contentDescription = state.bookTitle,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                // A clean placeholder rather than an empty box: plenty of books have
+                // no cover, and a blank rectangle reads as a loading failure.
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.MenuBook,
                     contentDescription = null,
-                    modifier = Modifier.size(72.dp),
+                    modifier = Modifier.size(72.dp).align(Alignment.Center),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            LivingBookmark(
+                progress = state.progress,
+                modifier = Modifier.align(Alignment.CenterStart).height(180.dp)
+            )
         }
     }
 }

@@ -12,6 +12,17 @@
     <!-- Screens -->
     <string name="library_screen">Library</string>
     <string name="history_screen">History</string>
+    <string name="listen_screen">Listen</string>
+    <string name="listen_content_desc">Listening home and recent books</string>
+    <string name="recent_listening">Recent listening</string>
+    <string name="listen_empty">Choose a book from your library to start listening.</string>
+    <string name="continue_listening">Continue listening</string>
+    <string name="continue_action">Continue</string>
+    <string name="listening_voices_settings">Listening &amp; voices</string>
+    <string name="settings_group_listen_read">Listen and read</string>
+    <string name="settings_group_personalize">Personalize</string>
+    <string name="settings_group_sources">Sources</string>
+    <string name="settings_group_app">App</string>
     <string name="browse_screen">Browse</string>
     <string name="settings_screen">Settings</string>
     <string name="about_screen">About app</string>

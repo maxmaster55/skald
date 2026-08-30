@@ -10,6 +10,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -36,6 +37,11 @@ import com.skald.presentation.mascot.MascotAction
 import com.skald.presentation.mascot.LocalMascotActionSink
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.skald.presentation.player.NowListeningModel
+import com.skald.presentation.player.PlayerScreen
+import com.skald.ui.common.components.listening.NowListeningDock
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
@@ -53,6 +59,9 @@ fun NavigatorTabs(
         windowClass.widthSizeClass != WindowWidthSizeClass.Compact
     }
     val layoutDirection = LocalLayoutDirection.current
+    val navigator = LocalNavigator.current
+    val listeningModel = hiltViewModel<NowListeningModel>()
+    val listeningState = listeningModel.state.collectAsStateWithLifecycle()
     // One holder shared by the tab content, the pill beside it, and the
     // navigation bar below it: screens write their action in, whichever
     // companion is on screen reads it out. Provided above the Scaffold
@@ -73,7 +82,16 @@ fun NavigatorTabs(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            if (!tabletUI) navigationBar()
+            if (!tabletUI) {
+                Column {
+                    NowListeningDock(
+                        state = listeningState.value,
+                        onOpenPlayer = { navigator.push(PlayerScreen) },
+                        onTogglePlayPause = listeningModel::togglePlayPause
+                    )
+                    navigationBar()
+                }
+            }
         },
         containerColor = MaterialTheme.colorScheme.surface
     ) { paddingValues ->

@@ -56,7 +56,7 @@ fun HistoryTopBar(
                 contentID = 0,
                 contentNavigationIcon = {},
                 contentTitle = {
-                    StyledText(stringResource(id = R.string.history_screen))
+                    StyledText(stringResource(id = R.string.listen_screen))
                 },
                 contentActions = {
                     IconButton(

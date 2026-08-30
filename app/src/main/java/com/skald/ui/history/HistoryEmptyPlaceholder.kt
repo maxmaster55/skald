@@ -35,7 +35,7 @@ fun BoxScope.HistoryEmptyPlaceholder(
     ) {
         EmptyPlaceholder(
             modifier = Modifier.align(Alignment.Center),
-            message = stringResource(id = R.string.history_empty),
+            message = stringResource(id = R.string.listen_empty),
             icon = painterResource(id = R.drawable.empty_history)
         )
     }

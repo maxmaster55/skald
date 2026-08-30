@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -26,11 +28,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skald.ui.common.components.common.StyledText
-import com.skald.ui.theme.dynamicListItemColor
 
 @Composable
 fun SettingsLayoutItem(
-    index: Int,
     icon: ImageVector,
     title: String,
     description: String,
@@ -50,13 +50,13 @@ fun SettingsLayoutItem(
             contentDescription = null,
             modifier = Modifier
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.dynamicListItemColor(index))
-                .padding(12.dp)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .padding(10.dp)
                 .size(24.dp),
-            tint = MaterialTheme.colorScheme.onSurface
+            tint = MaterialTheme.colorScheme.onSecondaryContainer
         )
 
-        Column {
+        Column(Modifier.weight(1f)) {
             StyledText(
                 text = title,
                 style = LocalTextStyle.current.copy(
@@ -70,8 +70,14 @@ fun SettingsLayoutItem(
                 style = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
-                maxLines = 1
+                maxLines = 2
             )
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

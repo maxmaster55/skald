@@ -103,7 +103,7 @@ class MainActivity : AppCompatActivity() {
         extrasProducer = {
             defaultViewModelCreationExtras
                 .withCreationCallback<com.skald.presentation.navigator.Navigator.Factory> { factory ->
-                    factory.create(LibraryScreen)
+                    factory.create(HistoryScreen)
                 }
         }
     )
@@ -175,6 +175,13 @@ class MainActivity : AppCompatActivity() {
                 ProvideSettings(settings) {
                 val tabs = persistentListOf(
                     NavigatorItem(
+                        screen = HistoryScreen,
+                        title = R.string.listen_screen,
+                        tooltip = R.string.listen_content_desc,
+                        selectedIcon = R.drawable.listen_screen_filled,
+                        unselectedIcon = R.drawable.listen_screen_outlined
+                    ),
+                    NavigatorItem(
                         screen = LibraryScreen,
                         title = R.string.library_screen,
                         tooltip = R.string.library_content_desc,
@@ -182,11 +189,11 @@ class MainActivity : AppCompatActivity() {
                         unselectedIcon = R.drawable.library_screen_outlined
                     ),
                     NavigatorItem(
-                        screen = HistoryScreen,
-                        title = R.string.history_screen,
-                        tooltip = R.string.history_content_desc,
-                        selectedIcon = R.drawable.history_screen_filled,
-                        unselectedIcon = R.drawable.history_screen_outlined
+                        screen = BrowseScreen,
+                        title = R.string.browse_screen,
+                        tooltip = R.string.browse_content_desc,
+                        selectedIcon = R.drawable.browse_screen_filled,
+                        unselectedIcon = R.drawable.browse_screen_outlined
                     ),
                     NavigatorItem(
                         screen = ChatScreen(),
@@ -194,13 +201,6 @@ class MainActivity : AppCompatActivity() {
                         tooltip = R.string.chat_content_desc,
                         selectedIcon = R.drawable.chat_screen_filled,
                         unselectedIcon = R.drawable.chat_screen_outlined
-                    ),
-                    NavigatorItem(
-                        screen = BrowseScreen,
-                        title = R.string.browse_screen,
-                        tooltip = R.string.browse_content_desc,
-                        selectedIcon = R.drawable.browse_screen_filled,
-                        unselectedIcon = R.drawable.browse_screen_outlined
                     )
                 )
 
@@ -215,7 +215,7 @@ class MainActivity : AppCompatActivity() {
                     ) {
                         Navigator(
                             initialScreen = if (settings.showStartScreen.value) StartScreen
-                            else LibraryScreen,
+                            else HistoryScreen,
                             transitionSpec = { lastEvent ->
                                 when (lastEvent) {
                                     StackEvent.DEFAULT -> {

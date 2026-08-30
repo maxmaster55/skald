@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,14 +36,15 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.skald.R
-import com.skald.core.helpers.calculateProgress
 import com.skald.presentation.library.model.LibraryTitlePosition
 import com.skald.presentation.library.model.SelectableBook
 import com.skald.ui.common.components.common.AsyncCoverImage
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.components.listening.LivingBookmark
+import com.skald.ui.theme.SkaldBookFont
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun LibraryGridItem(
@@ -65,10 +66,6 @@ fun LibraryGridItem(
         MaterialTheme.colorScheme.scrim.copy(0.3f)
     } else Color.Transparent
     val insideFontColor = Color.White.copy(0.85f)
-
-    val progress = rememberSaveable(book.data.progress) {
-        "${book.data.progress.calculateProgress(1)}%"
-    }
 
     Column(
         Modifier
@@ -115,17 +112,12 @@ fun LibraryGridItem(
             }
 
             if (showProgress) {
-                StyledText(
-                    text = progress,
+                LivingBookmark(
+                    progress = book.data.progress,
                     modifier = Modifier
-                        .padding(6.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(MaterialTheme.colorScheme.tertiary)
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onTertiary,
-                    )
+                        .align(Alignment.CenterStart)
+                        .padding(vertical = 12.dp)
+                        .fillMaxHeight()
                 )
             }
 
@@ -153,7 +145,9 @@ fun LibraryGridItem(
                             .weight(1f)
                             .padding(horizontal = 2.dp),
                         style = MaterialTheme.typography.bodySmall.copy(
-                            color = insideFontColor
+                            color = insideFontColor,
+                            fontFamily = SkaldBookFont,
+                            fontWeight = FontWeight.Medium
                         ),
                         maxLines = 2
                     )
@@ -191,7 +185,9 @@ fun LibraryGridItem(
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp),
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    color = belowFontColor
+                    color = belowFontColor,
+                    fontFamily = SkaldBookFont,
+                    fontWeight = FontWeight.Medium
                 ),
                 minLines = 2,
                 maxLines = 2
