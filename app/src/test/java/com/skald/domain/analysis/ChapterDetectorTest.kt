@@ -34,6 +34,14 @@ class ChapterDetectorTest {
     }
 
     @Test
+    fun `recognises abbreviated online chapter labels`() {
+        assertTrue(ChapterDetector.isExplicitChapterHeading("CH 2"))
+        assertTrue(ChapterDetector.isExplicitChapterHeading("Chapter 27 — A New Dawn"))
+        assertTrue(ChapterDetector.isExplicitChapterHeading("Chap. IV: Arrival"))
+        assertTrue(!ChapterDetector.isExplicitChapterHeading("Chapter in his life"))
+    }
+
+    @Test
     fun `does not treat prose beginning with a keyword as a heading`() {
         val lines = listOf(
             "Part of him wanted to turn back, but the rest of him kept walking " +

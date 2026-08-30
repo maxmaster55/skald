@@ -60,7 +60,10 @@ fun LibraryOnlineResults(query: String) {
     val state by model.state.collectAsStateWithLifecycle()
     val navigator = LocalNavigator.current
 
-    LaunchedEffect(query) { model.onQuery(query) }
+    // This rail only exists inside the local-search empty state. Searching the
+    // selected catalog here makes the mascot's suggestion useful immediately,
+    // without making ordinary library typing wait on the network.
+    LaunchedEffect(query) { model.onQuery(query, force = true) }
     if (!state.enabled || query.isBlank()) return
     if (state.results.isEmpty() && !state.searching) return
 

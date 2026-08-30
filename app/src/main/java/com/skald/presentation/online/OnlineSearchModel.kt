@@ -63,9 +63,14 @@ class OnlineSearchModel @Inject constructor(
 
     private var searchJob: Job? = null
 
-    fun onQuery(raw: String) {
+    /**
+     * [force] is used only after the local shelf returned no matches. At that
+     * point an online lookup is an answer to the user's search, not an
+     * unexpected network request while they type.
+     */
+    fun onQuery(raw: String, force: Boolean = false) {
         val query = raw.trim()
-        val enabled = settingsManager.librarySearchOnline.lastValue
+        val enabled = force || settingsManager.librarySearchOnline.lastValue
         val all = settingsManager.librarySearchAllSources.lastValue
         if (query == _state.value.query && enabled == _state.value.enabled) return
 

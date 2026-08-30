@@ -31,11 +31,25 @@ object ChapterDetector {
 
     /** "Chapter 4", "Prologue", "Part Two", "Book III" and their common kin. */
     private val KEYWORD = Regex(
-        "^\\s*(chapter|chapitre|kapitel|capitolo|capítulo|глава|part|book|volume|prologue|" +
+        "^\\s*(chapter|ch|chapitre|kapitel|capitolo|capítulo|глава|part|book|volume|prologue|" +
             "prolog|epilogue|epilog|interlude|afterword|foreword|preface|introduction)\\b" +
             "[\\s.:—–-]*(.{0,60})$",
         RegexOption.IGNORE_CASE
     )
+
+    /**
+     * The unambiguous chapter labels used by online sources and most TXT
+     * novels. Kept stricter than [detect] so prose such as "Chapter in his
+     * life" cannot turn into a reader navigation stop.
+     */
+    private val EXPLICIT_CHAPTER = Regex(
+        "^\\s*(?:chapter|chap\\.?|ch\\.?)\\s*" +
+            "(?:\\d+(?:\\.\\d+)?|[ivxlcdm]+)\\b.*$",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isExplicitChapterHeading(line: String): Boolean =
+        line.length <= MAX_HEADING_CHARS && EXPLICIT_CHAPTER.matches(line.trim())
 
     /** A bare roman numeral on its own line: "IV", "XVII." */
     private val ROMAN = Regex("^\\s*([IVXLCDM]{1,7})\\.?\\s*$")

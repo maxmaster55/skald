@@ -15,6 +15,7 @@ import kotlinx.coroutines.yield
 import com.skald.core.helpers.clearAllMarkdown
 import com.skald.core.log.logE
 import com.skald.core.log.logI
+import com.skald.domain.analysis.ChapterDetector
 import com.skald.data.model.file.CachedFile
 import com.skald.data.parser.document.MarkdownParser
 import com.skald.domain.model.reader.ReaderText
@@ -22,7 +23,7 @@ import javax.inject.Inject
 
 private const val TAG = "TxtTextParser"
 
-/** TXT novels are a single chapter, so we chunk by line count instead. */
+/** TXT files still stream by line count, while explicit chapter labels remain navigable. */
 private const val CHUNK_LINES = 200
 
 class TxtTextParser @Inject constructor(
@@ -40,6 +41,7 @@ class TxtTextParser @Inject constructor(
 
         val readerText = mutableListOf<ReaderText>()
         var chapterAdded = false
+        var previousHeading: String? = null
         var linesSinceEmit = 0
 
         try {
@@ -50,19 +52,40 @@ class TxtTextParser @Inject constructor(
                             "***", "---" -> readerText.add(ReaderText.Separator)
 
                             else -> {
-                                if (!chapterAdded && line.clearAllMarkdown().isNotBlank()) {
-                                    readerText.add(
-                                        0, ReaderText.Chapter(
-                                            title = line.clearAllMarkdown(),
-                                            nested = false
+                                val title = line.clearAllMarkdown().trim()
+                                when {
+                                    ChapterDetector.isExplicitChapterHeading(title) -> {
+                                        // Several sites repeat the page title as the first line of
+                                        // the body. It is one chapter label, not an empty chapter.
+                                        if (!title.equals(previousHeading, ignoreCase = true)) {
+                                            readerText.add(
+                                                ReaderText.Chapter(title = title, nested = false)
+                                            )
+                                        }
+                                        chapterAdded = true
+                                        previousHeading = title
+                                    }
+
+                                    !chapterAdded && title.isNotBlank() -> {
+                                        readerText.add(
+                                            0, ReaderText.Chapter(
+                                                title = title,
+                                                nested = false
+                                            )
                                         )
-                                    )
-                                    chapterAdded = true
-                                } else readerText.add(
-                                    ReaderText.Text(
-                                        line = markdownParser.parse(line)
-                                    )
-                                )
+                                        chapterAdded = true
+                                        previousHeading = null
+                                    }
+
+                                    else -> {
+                                        readerText.add(
+                                            ReaderText.Text(
+                                                line = markdownParser.parse(line)
+                                            )
+                                        )
+                                        previousHeading = null
+                                    }
+                                }
                             }
                         }
 
@@ -87,6 +110,7 @@ class TxtTextParser @Inject constructor(
         return try {
             val readerText = mutableListOf<ReaderText>()
             var chapterAdded = false
+            var previousHeading: String? = null
 
             withContext(Dispatchers.IO) {
                 cachedFile.openInputStream()?.bufferedReader()?.use { reader ->
@@ -98,19 +122,38 @@ class TxtTextParser @Inject constructor(
                                 )
 
                                 else -> {
-                                    if (!chapterAdded && line.clearAllMarkdown().isNotBlank()) {
-                                        readerText.add(
-                                            0, ReaderText.Chapter(
-                                                title = line.clearAllMarkdown(),
-                                                nested = false
+                                    val title = line.clearAllMarkdown().trim()
+                                    when {
+                                        ChapterDetector.isExplicitChapterHeading(title) -> {
+                                            if (!title.equals(previousHeading, ignoreCase = true)) {
+                                                readerText.add(
+                                                    ReaderText.Chapter(title = title, nested = false)
+                                                )
+                                            }
+                                            chapterAdded = true
+                                            previousHeading = title
+                                        }
+
+                                        !chapterAdded && title.isNotBlank() -> {
+                                            readerText.add(
+                                                0, ReaderText.Chapter(
+                                                    title = title,
+                                                    nested = false
+                                                )
                                             )
-                                        )
-                                        chapterAdded = true
-                                    } else readerText.add(
-                                        ReaderText.Text(
-                                            line = markdownParser.parse(line)
-                                        )
-                                    )
+                                            chapterAdded = true
+                                            previousHeading = null
+                                        }
+
+                                        else -> {
+                                            readerText.add(
+                                                ReaderText.Text(
+                                                    line = markdownParser.parse(line)
+                                                )
+                                            )
+                                            previousHeading = null
+                                        }
+                                    }
                                 }
                             }
                         }
