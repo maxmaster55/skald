@@ -87,6 +87,8 @@ class TtsPreferences @Inject constructor(
             com.skald.domain.tts.narration.ToneAnalysisScope.valueOf(it[TONE_ANALYSIS_SCOPE] ?: "CHAPTER_BUFFER")
         }.getOrDefault(com.skald.domain.tts.narration.ToneAnalysisScope.CHAPTER_BUFFER)
     }
+    /** Number of future chapters prepared in chapter-buffer tone mode. */
+    val toneBufferChapters: Flow<Int> = store.data.map { it[TONE_BUFFER_CHAPTERS] ?: 2 }
 
     /**
      * Which of the available deep-scan models is selected. The model itself is
@@ -207,6 +209,8 @@ class TtsPreferences @Inject constructor(
     suspend fun setToneNarration(enabled: Boolean) = store.edit { it[TONE_NARRATION] = enabled }
     suspend fun setToneAnalysisScope(scope: com.skald.domain.tts.narration.ToneAnalysisScope) =
         store.edit { it[TONE_ANALYSIS_SCOPE] = scope.name }
+    suspend fun setToneBufferChapters(count: Int) =
+        store.edit { it[TONE_BUFFER_CHAPTERS] = count.coerceIn(0, 24) }
 
     suspend fun setDeepScanModelId(id: String) =
         store.edit { it[DEEP_SCAN_MODEL_ID] = id }
@@ -254,6 +258,7 @@ class TtsPreferences @Inject constructor(
         val DEEP_SCAN = booleanPreferencesKey("deep_character_scan")
         val TONE_NARRATION = booleanPreferencesKey("tone_narration")
         val TONE_ANALYSIS_SCOPE = stringPreferencesKey("tone_analysis_scope")
+        val TONE_BUFFER_CHAPTERS = intPreferencesKey("tone_buffer_chapters")
         val ONLINE_METADATA = booleanPreferencesKey("online_metadata")
         val EMBEDDING_MODEL_ID = stringPreferencesKey("embedding_model_id")
         val QA_MODEL_ID = stringPreferencesKey("qa_model_id")

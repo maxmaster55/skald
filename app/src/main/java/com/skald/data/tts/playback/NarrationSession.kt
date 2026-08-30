@@ -163,7 +163,12 @@ class NarrationSession @Inject constructor(
         val startIndex = utterances.indexOfFirst { it.blockIndex >= startBlockIndex }
             .coerceAtLeast(0)
         toneByUtterance = if (preferences.toneNarration.first()) {
-            analyseTone(utterances, startIndex, preferences.toneAnalysisScope.first())
+            analyseTone(
+                utterances,
+                startIndex,
+                preferences.toneAnalysisScope.first(),
+                preferences.toneBufferChapters.first()
+            )
         } else {
             emptyMap()
         }
@@ -376,7 +381,9 @@ class NarrationSession @Inject constructor(
 
         val failure = loaded.exceptionOrNull()
         val missingModel = failure is TtsModelNotInstalled
-        if (failure !is SystemTtsProducesNoAudio && !missingModel) {
+        val recoverableNeuralFailure = requested != TtsEngineId.SYSTEM &&
+            requested != TtsEngineId.VENDOR && failure != null
+        if (failure !is SystemTtsProducesNoAudio && !missingModel && !recoverableNeuralFailure) {
             throw failure ?: IllegalStateException("TTS load failed")
         }
 
@@ -526,12 +533,14 @@ class NarrationSession @Inject constructor(
     private fun analyseTone(
         items: List<Utterance>,
         startIndex: Int,
-        scope: ToneAnalysisScope
+        scope: ToneAnalysisScope,
+        bufferChapters: Int
     ): Map<Utterance, NarrationTone> {
         val chapter = chapters.indexOfLast { it.readerIndex <= items.getOrNull(startIndex)?.blockIndex ?: 0 }
         val lastBlock = when (scope) {
             ToneAnalysisScope.CURRENT_CHAPTER -> chapters.getOrNull(chapter + 1)?.readerIndex ?: Int.MAX_VALUE
-            ToneAnalysisScope.CHAPTER_BUFFER -> chapters.getOrNull(chapter + 3)?.readerIndex ?: Int.MAX_VALUE
+            ToneAnalysisScope.CHAPTER_BUFFER ->
+                chapters.getOrNull(chapter + bufferChapters + 1)?.readerIndex ?: Int.MAX_VALUE
             ToneAnalysisScope.WHOLE_BOOK -> Int.MAX_VALUE
         }
         return items.asSequence()

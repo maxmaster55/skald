@@ -56,6 +56,7 @@ data class VoiceSettingsState(
     val ttsProvider: String = "cpu",
     /** How many seconds to skip with rewind/fast-forward controls. */
     val skipIntervalSeconds: Int = 10,
+    val toneBufferChapters: Int = 2,
     val pocketImportError: String? = null
 )
 
@@ -104,7 +105,8 @@ class VoiceSettingsModel @Inject constructor(
             deepScanModelInstalled = analyzers.isDeepScanModelInstalled(),
             ttsProvider = ttsProviderValue,
             pitch = pitchValue,
-            skipIntervalSeconds = skipIntervalSecondsValue
+            skipIntervalSeconds = skipIntervalSecondsValue,
+            toneBufferChapters = toneBufferChaptersValue
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VoiceSettingsState())
 
@@ -143,6 +145,7 @@ class VoiceSettingsModel @Inject constructor(
 
     @Volatile
     private var skipIntervalSecondsValue: Int = 10
+    @Volatile private var toneBufferChaptersValue: Int = 2
 
     init {
         viewModelScope.launch {
@@ -160,6 +163,12 @@ class VoiceSettingsModel @Inject constructor(
         viewModelScope.launch {
             preferences.skipIntervalSeconds.collect {
                 skipIntervalSecondsValue = it
+                refresh.update { n -> n + 1 }
+            }
+        }
+        viewModelScope.launch {
+            preferences.toneBufferChapters.collect {
+                toneBufferChaptersValue = it
                 refresh.update { n -> n + 1 }
             }
         }
@@ -190,6 +199,10 @@ class VoiceSettingsModel @Inject constructor(
 
     fun setSkipIntervalSeconds(seconds: Int) = viewModelScope.launch {
         preferences.setSkipIntervalSeconds(seconds)
+    }
+
+    fun setToneBufferChapters(count: Int) = viewModelScope.launch {
+        preferences.setToneBufferChapters(count)
     }
 
     fun setSleepTimer(minutes: Int) = viewModelScope.launch {

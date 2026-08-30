@@ -764,6 +764,13 @@
     <string name="audiobook_start_chapter_value">Chapter %1$d — %2$s</string>
     <string name="audiobook_start_chapter_first">From the beginning</string>
     <string name="audiobook_buffer_chapters">Chapters ahead</string>
+    <string name="tone_buffer_chapters">Tone analysis ahead</string>
+    <string name="tone_buffer_chapters_value">Analyze %1$d next chapter(s)</string>
+    <string name="tone_analysis">Tone</string>
+    <string name="tone_analysis_desc">Adjust delivery for the mood of each scene. Analysis stays on this device.</string>
+    <string name="tone_scope_current">This chapter</string>
+    <string name="tone_scope_buffer">Chapter buffer</string>
+    <string name="tone_scope_whole">Whole book</string>
     <string name="audiobook_buffer_chapters_unlimited">No limit — renders the whole book</string>
     <string name="audiobook_buffer_chapters_value">Stays %1$d chapter(s) ahead of playback</string>
     <string name="audiobook_conversion_time_hours">~%1$dh %2$dm</string>

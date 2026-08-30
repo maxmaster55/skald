@@ -19,9 +19,13 @@ are answered.
 - `NarrationPlayer` passes the derived pace/pitch per request, which affects
   Android/OEM TTS directly and pacing on neural engines. Unknown lines remain
   neutral.
-- Initial classification is an on-device conservative heuristic. The next
-  implementation pass replaces/augments it with the downloaded LLM and exposes
-  the enable/scope controls plus progress and cancellation in settings/player.
+- Initial classification is an on-device conservative heuristic. A later pass
+  will replace/augment it with the downloaded LLM and add progress/cancellation.
+- Player now exposes a Tone sheet with enable/disable, current chapter,
+  configurable chapter buffer, and whole-book scope. The buffer count is also
+  stored as a preference and defaults to two upcoming chapters.
+- Neural Sherpa/ONNX load failures now use the installed-engine fallback path,
+  preventing an incompatible device backend from making narration unusable.
 
 ## Existing relevant architecture
 

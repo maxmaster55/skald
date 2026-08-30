@@ -52,6 +52,7 @@ fun VoiceSettingsLayout(
     onPitchChange: (Float) -> Unit,
     onSleepTimerChange: (Int) -> Unit,
     onSkipIntervalChange: (Int) -> Unit,
+    onToneBufferChaptersChange: (Int) -> Unit,
     onCharacterVoicesChange: (Boolean) -> Unit,
     onImportPocketVoice: () -> Unit
 ) {
@@ -247,6 +248,28 @@ fun VoiceSettingsLayout(
                             StyledText("${seconds}s")
                         }
                     )
+                }
+            }
+        }
+
+        item {
+            SectionHeader(stringResource(id = R.string.tone_buffer_chapters))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = { onToneBufferChaptersChange((state.toneBufferChapters - 1).coerceAtLeast(0)) },
+                    enabled = state.toneBufferChapters > 0
+                ) { StyledText("−") }
+                StyledText(
+                    stringResource(R.string.tone_buffer_chapters_value, state.toneBufferChapters),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                TextButton(onClick = { onToneBufferChaptersChange(state.toneBufferChapters + 1) }) {
+                    StyledText("+")
                 }
             }
         }

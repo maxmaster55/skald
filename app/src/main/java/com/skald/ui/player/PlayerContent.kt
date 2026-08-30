@@ -89,6 +89,7 @@ import com.skald.ui.settings.general.components.currentMascotConfig
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
 import com.skald.domain.tts.narration.Speaker
+import com.skald.domain.tts.narration.ToneAnalysisScope
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlin.math.roundToInt
@@ -109,7 +110,13 @@ fun PlayerContent(
     cast: List<CastMember>,
     engineId: TtsEngineId,
     installedVoices: List<TtsModel>,
+    toneEnabled: Boolean,
+    toneScope: ToneAnalysisScope,
+    toneBufferChapters: Int,
     onEngineChange: (TtsEngineId) -> Unit,
+    onToneEnabledChange: (Boolean) -> Unit,
+    onToneScopeChange: (ToneAnalysisScope) -> Unit,
+    onToneBufferChaptersChange: (Int) -> Unit,
     onTogglePlayPause: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
@@ -127,6 +134,7 @@ fun PlayerContent(
     var showSleep by remember { mutableStateOf(false) }
     var showActionMenu by remember { mutableStateOf(false) }
     var showVoices by remember { mutableStateOf(false) }
+    var showTone by remember { mutableStateOf(false) }
 
     // The floating companion was decoration on this screen until now (the
     // pushed-screen action sink was never wired up) — tapping it opens the
@@ -245,7 +253,8 @@ fun PlayerContent(
                 chapterCount = state.chapterCount,
                 onOpenChapters = { showChapters = true },
                 onOpenSleep = { showSleep = true },
-                onOpenVoices = { showVoices = true }
+                onOpenVoices = { showVoices = true },
+                onOpenTone = { showTone = true }
             )
 
             if (cast.isNotEmpty()) {
@@ -299,9 +308,78 @@ fun PlayerContent(
             onDismiss = { showVoices = false }
         )
     }
+    if (showTone) {
+        ToneAnalysisSheet(
+            enabled = toneEnabled,
+            scope = toneScope,
+            bufferChapters = toneBufferChapters,
+            onEnabledChange = onToneEnabledChange,
+            onScopeChange = onToneScopeChange,
+            onBufferChange = onToneBufferChaptersChange,
+            onDismiss = { showTone = false }
+        )
+    }
 }
 
 /** What tapping the companion offers here: the same shortcuts as [ExtraActions], in one place. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ToneAnalysisSheet(
+    enabled: Boolean,
+    scope: ToneAnalysisScope,
+    bufferChapters: Int,
+    onEnabledChange: (Boolean) -> Unit,
+    onScopeChange: (ToneAnalysisScope) -> Unit,
+    onBufferChange: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetGesturesEnabled = true) {
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    StyledText(stringResource(R.string.tone_analysis), style = MaterialTheme.typography.titleMedium)
+                    StyledText(
+                        stringResource(R.string.tone_analysis_desc),
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    )
+                }
+                androidx.compose.material3.Switch(checked = enabled, onCheckedChange = onEnabledChange)
+            }
+            if (enabled) {
+                Spacer(Modifier.height(16.dp))
+                listOf(
+                    ToneAnalysisScope.CURRENT_CHAPTER to R.string.tone_scope_current,
+                    ToneAnalysisScope.CHAPTER_BUFFER to R.string.tone_scope_buffer,
+                    ToneAnalysisScope.WHOLE_BOOK to R.string.tone_scope_whole
+                ).forEach { (choice, label) ->
+                    FilterChip(
+                        selected = scope == choice,
+                        onClick = { onScopeChange(choice) },
+                        label = { StyledText(stringResource(label)) },
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                }
+                if (scope == ToneAnalysisScope.CHAPTER_BUFFER) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StyledText(
+                            stringResource(R.string.tone_buffer_chapters_value, bufferChapters),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        IconButton(
+                            onClick = { onBufferChange((bufferChapters - 1).coerceAtLeast(0)) },
+                            enabled = bufferChapters > 0
+                        ) { StyledText("−") }
+                        IconButton(onClick = { onBufferChange(bufferChapters + 1) }) { StyledText("+") }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerActionMenuSheet(
@@ -521,7 +599,8 @@ private fun ExtraActions(
     chapterCount: Int,
     onOpenChapters: () -> Unit,
     onOpenSleep: () -> Unit,
-    onOpenVoices: () -> Unit
+    onOpenVoices: () -> Unit,
+    onOpenTone: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -552,6 +631,12 @@ private fun ExtraActions(
                 text = stringResource(R.string.tts_voice_picker),
                 style = MaterialTheme.typography.labelSmall
             )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            IconButton(onClick = onOpenTone) {
+                Icon(Icons.Outlined.RecordVoiceOver, contentDescription = stringResource(R.string.tone_analysis))
+            }
+            StyledText(stringResource(R.string.tone_analysis), style = MaterialTheme.typography.labelSmall)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             IconButton(onClick = onOpenSleep) {

@@ -16,6 +16,7 @@ import com.skald.data.tts.playback.NarrationController
 import com.skald.data.tts.playback.NarrationState
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
+import com.skald.domain.tts.narration.ToneAnalysisScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,6 +49,12 @@ class PlayerModel @Inject constructor(
     /** The voice in use, so the picker can tick it. */
     val engineId: StateFlow<TtsEngineId> = ttsPreferences.engineId
         .stateIn(viewModelScope, SharingStarted.Eagerly, TtsEngineId.SYSTEM)
+    val toneEnabled: StateFlow<Boolean> = ttsPreferences.toneNarration
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val toneScope: StateFlow<ToneAnalysisScope> = ttsPreferences.toneAnalysisScope
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ToneAnalysisScope.CHAPTER_BUFFER)
+    val toneBufferChapters: StateFlow<Int> = ttsPreferences.toneBufferChapters
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 2)
 
     /**
      * Only voices whose model is on the device. Offering one that still needs a
@@ -72,6 +79,9 @@ class PlayerModel @Inject constructor(
     fun setEngine(id: TtsEngineId) {
         controller.switchEngine(id)
     }
+    fun setToneEnabled(enabled: Boolean) = viewModelScope.launch { ttsPreferences.setToneNarration(enabled) }
+    fun setToneScope(scope: ToneAnalysisScope) = viewModelScope.launch { ttsPreferences.setToneAnalysisScope(scope) }
+    fun setToneBufferChapters(count: Int) = viewModelScope.launch { ttsPreferences.setToneBufferChapters(count) }
 
     fun togglePlayPause() = controller.togglePlayPause()
     fun nextChapter() = controller.nextChapter()

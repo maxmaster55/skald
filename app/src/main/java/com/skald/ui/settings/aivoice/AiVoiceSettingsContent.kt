@@ -251,6 +251,7 @@ private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSett
         onPitchChange = model::setPitch,
         onSleepTimerChange = model::setSleepTimer,
         onSkipIntervalChange = model::setSkipIntervalSeconds,
+        onToneBufferChaptersChange = model::setToneBufferChapters,
         onCharacterVoicesChange = model::setCharacterVoices,
         onImportPocketVoice = { importVoice.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }
     )
