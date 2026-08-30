@@ -8,6 +8,21 @@ scene), then directs TTS expression accordingly. They explicitly requested
 that implementation **not start** until the outstanding product choices below
 are answered.
 
+### Implemented foundation
+
+- `NarrationTone` provides a conservative, fixed vocabulary and maps every
+  tone to bounded per-sentence pace/pitch adjustments.
+- `ToneAnalysisScope` supports `CURRENT_CHAPTER`, `CHAPTER_BUFFER` (current
+  plus two upcoming chapters), and `WHOLE_BOOK`.
+- `NarrationSession` now prepares the selected scope before creating its player;
+  it never blocks later chapters in chapter-buffer mode.
+- `NarrationPlayer` passes the derived pace/pitch per request, which affects
+  Android/OEM TTS directly and pacing on neural engines. Unknown lines remain
+  neutral.
+- Initial classification is an on-device conservative heuristic. The next
+  implementation pass replaces/augments it with the downloaded LLM and exposes
+  the enable/scope controls plus progress and cancellation in settings/player.
+
 ## Existing relevant architecture
 
 - `NarrationSession` turns `ReaderText` into sentence-level `Utterance`s and

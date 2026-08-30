@@ -12,6 +12,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsRequest
+import com.skald.domain.tts.narration.NarrationTone
 import com.skald.domain.tts.narration.Utterance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +49,8 @@ class NarrationPlayer(
     private val engine: TtsEngine,
     private val voiceSelector: (Utterance) -> Int,
     private val speed: () -> Float,
-    private val pitch: () -> Float = { 1.0f }
+    private val pitch: () -> Float = { 1.0f },
+    private val toneSelector: (Utterance) -> NarrationTone = { NarrationTone.NEUTRAL }
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -333,11 +335,12 @@ class NarrationPlayer(
                 )
             }
 
+            val tone = toneSelector(utterance)
             val request = TtsRequest(
                 text = utterance.text,
                 voiceId = voiceSelector(utterance),
-                speed = speed(),
-                pitch = pitch()
+                speed = (speed() * tone.speedMultiplier).coerceIn(0.5f, 3f),
+                pitch = (pitch() * tone.pitchMultiplier).coerceIn(0.5f, 2f)
             )
 
             // Most reported "narration just stops" cases are one transient

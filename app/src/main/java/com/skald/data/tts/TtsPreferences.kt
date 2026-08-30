@@ -80,6 +80,14 @@ class TtsPreferences @Inject constructor(
      */
     val deepCharacterScan: Flow<Boolean> = store.data.map { it[DEEP_SCAN] ?: false }
 
+    /** Tone is prepared privately in small chapter batches by default. */
+    val toneNarration: Flow<Boolean> = store.data.map { it[TONE_NARRATION] ?: true }
+    val toneAnalysisScope: Flow<com.skald.domain.tts.narration.ToneAnalysisScope> = store.data.map {
+        runCatching {
+            com.skald.domain.tts.narration.ToneAnalysisScope.valueOf(it[TONE_ANALYSIS_SCOPE] ?: "CHAPTER_BUFFER")
+        }.getOrDefault(com.skald.domain.tts.narration.ToneAnalysisScope.CHAPTER_BUFFER)
+    }
+
     /**
      * Which of the available deep-scan models is selected. The model itself is
      * downloaded independently of this; the choice only decides which file the
@@ -196,6 +204,10 @@ class TtsPreferences @Inject constructor(
     suspend fun setDeepCharacterScan(enabled: Boolean) =
         store.edit { it[DEEP_SCAN] = enabled }
 
+    suspend fun setToneNarration(enabled: Boolean) = store.edit { it[TONE_NARRATION] = enabled }
+    suspend fun setToneAnalysisScope(scope: com.skald.domain.tts.narration.ToneAnalysisScope) =
+        store.edit { it[TONE_ANALYSIS_SCOPE] = scope.name }
+
     suspend fun setDeepScanModelId(id: String) =
         store.edit { it[DEEP_SCAN_MODEL_ID] = id }
 
@@ -240,6 +252,8 @@ class TtsPreferences @Inject constructor(
         val SLEEP_TIMER = intPreferencesKey("sleep_timer")
         val CHARACTER_VOICES = booleanPreferencesKey("character_voices")
         val DEEP_SCAN = booleanPreferencesKey("deep_character_scan")
+        val TONE_NARRATION = booleanPreferencesKey("tone_narration")
+        val TONE_ANALYSIS_SCOPE = stringPreferencesKey("tone_analysis_scope")
         val ONLINE_METADATA = booleanPreferencesKey("online_metadata")
         val EMBEDDING_MODEL_ID = stringPreferencesKey("embedding_model_id")
         val QA_MODEL_ID = stringPreferencesKey("qa_model_id")

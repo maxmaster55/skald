@@ -18,6 +18,9 @@ import com.skald.domain.tts.narration.NarrationBlock
 import com.skald.domain.tts.narration.NarrationSegmenter
 import com.skald.domain.tts.narration.Speaker
 import com.skald.domain.tts.narration.Utterance
+import com.skald.domain.tts.narration.HeuristicToneAnalyzer
+import com.skald.domain.tts.narration.NarrationTone
+import com.skald.domain.tts.narration.ToneAnalysisScope
 import com.skald.presentation.mascot.MascotOperation
 import com.skald.presentation.mascot.MascotStatusController
 import kotlinx.coroutines.CancellationException
@@ -106,6 +109,7 @@ class NarrationSession @Inject constructor(
     private var currentSpeed = 1.0f
     private var currentPitch = 1.0f
     private var voices: List<TtsVoice> = emptyList()
+    private var toneByUtterance: Map<Utterance, NarrationTone> = emptyMap()
 
     private val scanScope =
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
@@ -158,6 +162,11 @@ class NarrationSession @Inject constructor(
 
         val startIndex = utterances.indexOfFirst { it.blockIndex >= startBlockIndex }
             .coerceAtLeast(0)
+        toneByUtterance = if (preferences.toneNarration.first()) {
+            analyseTone(utterances, startIndex, preferences.toneAnalysisScope.first())
+        } else {
+            emptyMap()
+        }
 
         val newPlayer = NarrationPlayer(
             engine = engine,
@@ -166,7 +175,8 @@ class NarrationSession @Inject constructor(
                 else narratorVoiceId
             },
             speed = { currentSpeed },
-            pitch = { currentPitch }
+            pitch = { currentPitch },
+            toneSelector = { utterance -> toneByUtterance[utterance] ?: NarrationTone.NEUTRAL }
         )
         // The user stopped while the engine was loading: abandon preparation.
         // Checked before touching `player` so a stale start can neither begin
@@ -506,6 +516,27 @@ class NarrationSession @Inject constructor(
             }
         }
         return segmenter.segment(blocks)
+    }
+
+    /**
+     * Prepares only the requested region. Chapter-buffer mode covers the
+     * current chapter plus the next two, keeping startup bounded while still
+     * ensuring transitions do not fall back to neutral narration.
+     */
+    private fun analyseTone(
+        items: List<Utterance>,
+        startIndex: Int,
+        scope: ToneAnalysisScope
+    ): Map<Utterance, NarrationTone> {
+        val chapter = chapters.indexOfLast { it.readerIndex <= items.getOrNull(startIndex)?.blockIndex ?: 0 }
+        val lastBlock = when (scope) {
+            ToneAnalysisScope.CURRENT_CHAPTER -> chapters.getOrNull(chapter + 1)?.readerIndex ?: Int.MAX_VALUE
+            ToneAnalysisScope.CHAPTER_BUFFER -> chapters.getOrNull(chapter + 3)?.readerIndex ?: Int.MAX_VALUE
+            ToneAnalysisScope.WHOLE_BOOK -> Int.MAX_VALUE
+        }
+        return items.asSequence()
+            .filter { it.blockIndex >= (items.getOrNull(startIndex)?.blockIndex ?: 0) && it.blockIndex < lastBlock }
+            .associateWith { HeuristicToneAnalyzer.classify(it.text) }
     }
 
     /**
