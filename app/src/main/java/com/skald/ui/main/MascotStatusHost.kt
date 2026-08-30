@@ -8,6 +8,7 @@ package com.skald.ui.main
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +50,7 @@ import com.skald.presentation.mascot.eyeColorFor
 import com.skald.presentation.mascot.MascotPaletteEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
+import kotlin.math.abs
 
 /**
  * Keeps the companion visible throughout the app and turns real background
@@ -129,12 +132,20 @@ fun MascotStatusHost(
     }
     val action = LocalMascotActionSink.current?.value
     val active = reactsToStatus && state.status != MascotStatus.IDLE
+    // A running task's status pill is useful until it happens to sit above the
+    // exact button somebody needs. A side-swipe tucks it back into the compact
+    // companion; the next task expands it again, so it never feels "lost".
+    var compactStatus by remember { mutableStateOf(false) }
+    LaunchedEffect(state.operation) {
+        if (state.operation != null) compactStatus = false
+    }
+    val showStatusPill = active && !compactStatus
 
     Box(
         modifier = modifier
             .animateContentSize()
             .then(
-                if (active) {
+                if (showStatusPill) {
                     // Only the states that carry text need a surface to read
                     // against; clip = false so the bot may overflow the pill.
                     Modifier
@@ -150,11 +161,24 @@ fun MascotStatusHost(
                     // included — so nothing crops the ears.
                     Modifier.size(BOT_FOOTPRINT)
                 }
-            ),
+            )
+            .pointerInput(showStatusPill) {
+                var dragged = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onHorizontalDrag = { change, amount ->
+                        dragged += amount
+                        change.consume()
+                    },
+                    onDragEnd = {
+                        if (abs(dragged) >= 32f) compactStatus = true
+                    }
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
         Row(
-            modifier = Modifier.padding(if (active) 12.dp else 0.dp),
+            modifier = Modifier.padding(if (showStatusPill) 12.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -170,7 +194,7 @@ fun MascotStatusHost(
                 contentDescription = stringResource(action?.label ?: description),
                 onClick = action?.onClick
             )
-            if (active) {
+            if (showStatusPill) {
                 Text(
                     text = stringResource(description),
                     style = MaterialTheme.typography.labelMedium,

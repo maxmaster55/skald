@@ -11,6 +11,7 @@ import android.app.Application
 import android.content.Intent
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
+import com.skald.domain.tts.TtsEngineId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,6 +71,12 @@ class NarrationController @Inject constructor(
     fun seekToText(readerIndex: Int, charOffset: Int) =
         session.seekToText(readerIndex, charOffset)
     fun setSpeed(speed: Float) = session.setSpeed(speed)
+    fun switchEngine(id: TtsEngineId) {
+        scope.launch {
+            runCatching { session.switchEngine(id) }
+                .onFailure { error -> session.setError("Could not change voice: ${error.message}") }
+        }
+    }
     fun assignVoice(name: String, voiceId: Int) = session.assignVoice(name, voiceId)
 
     /** Arm or cancel (minutes = 0) the sleep timer, handled by the service. */

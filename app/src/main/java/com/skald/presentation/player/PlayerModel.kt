@@ -68,17 +68,9 @@ class PlayerModel @Inject constructor(
     }.flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /**
-     * Records the voice for the next narration to start with.
-     *
-     * ponytail: persist-only — the engine is bound into the NarrationPlayer at
-     * `NarrationSession.start()`, so there is no hot-swap without rebuilding
-     * the player and re-priming the cast registry mid-sentence. The picker says
-     * so rather than pretending; make it live if switching mid-book is worth
-     * that surgery.
-     */
+    /** Switches the active narrator and resumes at the current book position. */
     fun setEngine(id: TtsEngineId) {
-        viewModelScope.launch { ttsPreferences.setEngine(id) }
+        controller.switchEngine(id)
     }
 
     fun togglePlayPause() = controller.togglePlayPause()

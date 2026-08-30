@@ -244,7 +244,8 @@ fun PlayerContent(
             ExtraActions(
                 chapterCount = state.chapterCount,
                 onOpenChapters = { showChapters = true },
-                onOpenSleep = { showSleep = true }
+                onOpenSleep = { showSleep = true },
+                onOpenVoices = { showVoices = true }
             )
 
             if (cast.isNotEmpty()) {
@@ -335,9 +336,8 @@ private fun PlayerActionMenuSheet(
 /**
  * The installed voices, with the active one ticked.
  *
- * Says out loud that the change lands on the next book rather than this
- * sentence — a picker that looks live but is not is worse than one that is
- * honest about when it takes effect.
+ * Changes apply immediately and resume at the current sentence. The new model
+ * may need a moment to load.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -520,7 +520,8 @@ private fun ErrorBanner(message: String?) {
 private fun ExtraActions(
     chapterCount: Int,
     onOpenChapters: () -> Unit,
-    onOpenSleep: () -> Unit
+    onOpenSleep: () -> Unit,
+    onOpenVoices: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -539,6 +540,18 @@ private fun ExtraActions(
                     style = MaterialTheme.typography.labelSmall
                 )
             }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            IconButton(onClick = onOpenVoices) {
+                Icon(
+                    imageVector = Icons.Outlined.RecordVoiceOver,
+                    contentDescription = stringResource(R.string.tts_voice_picker)
+                )
+            }
+            StyledText(
+                text = stringResource(R.string.tts_voice_picker),
+                style = MaterialTheme.typography.labelSmall
+            )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             IconButton(onClick = onOpenSleep) {

@@ -261,11 +261,22 @@ fun OnlineScreenContent(
                                 val claim = BotStage.enter()
                                 onDispose { BotStage.exit(claim) }
                             }
-                            CompanionBot(
-                                size = 96.dp,
-                                state = BotState.Thinking,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
+                            // Thinking travels outside the bot's measured
+                            // bounds. This is a real stage, rather than a
+                            // margin, so its motion cannot overlap the copy.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(124.dp),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                CompanionBot(
+                                    size = 96.dp,
+                                    state = BotState.Thinking,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
                             StyledText(
                                 text = stringResource(R.string.online_searching),
                                 style = MaterialTheme.typography.bodyMedium.copy(

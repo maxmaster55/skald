@@ -578,7 +578,7 @@
     <string name="tts_measured_latency">%1$dms per sentence, measured on this device</string>
     <string name="tts_sleep_timer">Sleep timer</string>
     <string name="tts_voice_picker">Narration voice</string>
-    <string name="tts_voice_picker_note">Takes effect the next time narration starts.</string>
+    <string name="tts_voice_picker_note">Resumes this book at your current sentence. The new voice may take a moment to load.</string>
     <string name="tts_download_failed">Download failed</string>
     <string name="tts_playback_channel">Narration playback</string>
     <string name="tts_playing">Reading aloud</string>

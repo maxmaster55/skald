@@ -220,6 +220,15 @@ class NarrationPlayer(
         }
     }
 
+    /**
+     * Tear down the track before an engine is released or replaced. Unlike
+     * [release], this waits for an in-flight synthesis callback to finish, so
+     * native model teardown cannot race the audio producer.
+     */
+    suspend fun releaseAndJoin() {
+        controlMutex.withLock { teardownPlayback() }
+    }
+
     /** Resume or start playback. Caller must hold [controlMutex]. */
     private suspend fun playLocked() {
         if (utterances.isEmpty()) return

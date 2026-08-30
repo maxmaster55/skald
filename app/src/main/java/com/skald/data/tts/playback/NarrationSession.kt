@@ -93,6 +93,8 @@ class NarrationSession @Inject constructor(
     private var chapters: List<ChapterMark> = emptyList()
     private var utterances: List<Utterance> = emptyList()
     private var book: Book = Book.default
+    /** Kept so a live voice switch can rebuild at the current sentence. */
+    private var readerText: List<ReaderText> = emptyList()
 
     /** Where a chapter starts, in reader-list terms. */
     private data class ChapterMark(val readerIndex: Int, val title: String)
@@ -122,6 +124,7 @@ class NarrationSession @Inject constructor(
         // with the new book's chapters and flash wrong metadata.
         mirrorJob?.cancel()
         this.book = book
+        this.readerText = readerText
         chapters = readerText.mapIndexedNotNull { index, entry ->
             if (entry is ReaderText.Chapter) ChapterMark(index, entry.title) else null
         }
@@ -174,7 +177,7 @@ class NarrationSession @Inject constructor(
             return
         }
 
-        player?.release()
+        player?.releaseAndJoin()
         player = newPlayer
 
         // Mirror the player's state into the session's, adding the media
@@ -399,6 +402,32 @@ class NarrationSession @Inject constructor(
         player?.restartCurrent()
     }
 
+    /**
+     * Switches narrator engines without losing the listener's book position.
+     * A native TTS engine cannot change models under an active audio track, so
+     * pause first and rebuild at the current reader block.
+     */
+    suspend fun switchEngine(id: TtsEngineId) {
+        if (preferences.engineId.first() == id) return
+
+        val resumeAtBlock = utterances.getOrNull(_state.value.index)?.blockIndex ?: 0
+        val source = readerText
+        if (source.isEmpty() || _state.value.bookId < 0) {
+            preferences.setEngine(id)
+            return
+        }
+
+        val resumePlayback = _state.value.status == NarrationStatus.PLAYING
+        // The provider releases the outgoing native engine while loading the
+        // selected one. Wait for its producer to stop first; otherwise a
+        // sentence render can race its own model being freed.
+        player?.releaseAndJoin()
+        player = null
+        preferences.setEngine(id)
+        start(book, source, resumeAtBlock)
+        if (!resumePlayback) player?.pause()
+    }
+
     fun assignVoice(characterName: String, voiceId: Int) {
         registry?.assign(characterName, voiceId)
         refreshCast()
@@ -429,6 +458,7 @@ class NarrationSession @Inject constructor(
         player?.release()
         player = null
         registry = null
+        readerText = emptyList()
         _cast.value = emptyList()
         _state.value = NarrationState()
     }
