@@ -137,13 +137,17 @@ class TtsPreferences @Inject constructor(
     suspend fun setQaModelId(id: String) = store.edit { it[QA_MODEL_ID] = id }
 
     /**
-     * ONNX Runtime execution provider for speech synthesis: "cpu" or "nnapi".
-     *
-     * CPU by default. Every engine already synthesises faster than playback, so
-     * there is nothing to gain for live narration — this is for bulk audiobook
-     * generation, and only on devices whose NNAPI driver accepts the graph.
+     * ONNX Runtime execution provider for speech synthesis: "cpu", "nnapi", or "auto".
+     * Legacy "xnnpack" values are migrated to Auto: the bundled ORT contains
+     * XNNPACK code, but sherpa's provider wrapper does not expose a branch that
+     * attaches that execution provider. Auto selects a measured real backend.
      */
-    val ttsProvider: Flow<String> = store.data.map { it[TTS_PROVIDER] ?: "cpu" }
+    val ttsProvider: Flow<String> = store.data.map {
+        when (val stored = it[TTS_PROVIDER]) {
+            PROVIDER_XNNPACK, null -> PROVIDER_AUTO
+            else -> stored
+        }
+    }
 
     suspend fun setTtsProvider(provider: String) =
         store.edit { it[TTS_PROVIDER] = provider }
@@ -221,6 +225,12 @@ class TtsPreferences @Inject constructor(
     suspend fun setSkipIntervalSeconds(seconds: Int) =
         store.edit { it[SKIP_INTERVAL_SECONDS] = seconds }
 
+    val systemRtf: Flow<Float> = store.data.map { it[TTS_RTF_SYSTEM] ?: 0f }
+    val vendorRtf: Flow<Float> = store.data.map { it[TTS_RTF_VENDOR] ?: 0f }
+
+    suspend fun setSystemRtf(rtf: Float) = store.edit { it[TTS_RTF_SYSTEM] = rtf }
+    suspend fun setVendorRtf(rtf: Float) = store.edit { it[TTS_RTF_VENDOR] = rtf }
+
     companion object {
         val ENGINE = stringPreferencesKey("engine")
         val VOICE = intPreferencesKey("voice")
@@ -250,5 +260,7 @@ class TtsPreferences @Inject constructor(
         val DEEP_SCAN_MODEL_ID = stringPreferencesKey("deep_scan_model_id")
         val VULKAN_ISOLATE_FAILED = booleanPreferencesKey("vulkan_isolate_failed")
         val SKIP_INTERVAL_SECONDS = intPreferencesKey("skip_interval_seconds")
+        val TTS_RTF_SYSTEM = floatPreferencesKey("tts_rtf_system")
+        val TTS_RTF_VENDOR = floatPreferencesKey("tts_rtf_vendor")
     }
 }

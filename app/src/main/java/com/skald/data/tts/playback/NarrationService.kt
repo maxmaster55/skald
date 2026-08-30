@@ -137,8 +137,7 @@ class NarrationService : Service() {
                     // keeps showing it too.
                     NarrationStatus.ERROR -> {
                         postErrorNotification(state)
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
+                        stopImmediately()
                     }
                     NarrationStatus.IDLE -> NotificationManagerCompat.from(this@NarrationService).notifySafely(notification)
                 }
@@ -169,7 +168,7 @@ class NarrationService : Service() {
     }
 
     override fun onDestroy() {
-        sleepTimerJob?.cancel()
+        stopImmediately()
         artwork = null
         artworkUri = null
         if (NarrationPlaybackBridge.isPlaying) {
@@ -183,6 +182,13 @@ class NarrationService : Service() {
 
     private fun stopPlayback() {
         session.stop()
+        sleepTimerJob?.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun stopImmediately() {
+        session.stopImmediately()
         sleepTimerJob?.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

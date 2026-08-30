@@ -237,13 +237,15 @@ class AudiobookGenerator @Inject constructor(
                         )
                         // Returning false from the audio callback is the engine's
                         // contract for "abandon the rest of this sentence".
-                        engine.synthesize(request) { samples ->
+                        val synthesis = engine.synthesize(request) { samples ->
                             writer.write(samples)
                             generationScope.isActive
                         }
+                        // Never publish a chapter as complete after silently
+                        // dropping a failed sentence. The outer chapter handler
+                        // aborts the temporary WAV and leaves a resumable error.
+                        synthesis.getOrThrow()
                         currentCoroutineContext().ensureActive()
-                        // A single sentence failing to render must not kill the
-                        // book; skip it and read on, as live playback does.
                         chapterCharsDone += utterance.text.length
                         publish(
                             book = book,

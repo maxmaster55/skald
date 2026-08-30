@@ -237,6 +237,9 @@ class NarrationSession @Inject constructor(
     fun previous() = player?.previous()
     fun seekTo(index: Int) = player?.seekTo(index)
 
+    /** Immediately stop playback and release resources (synchronous). */
+    fun stopImmediately() = player?.stopImmediately()
+
     /** Seek by time, which is what a progress bar and the media session speak. */
     fun seekToMs(positionMs: Long) {
         val player = player ?: return

@@ -199,6 +199,21 @@ class NarrationPlayer(
         }
     }
 
+    /** Synchronously stop playback and tear down resources. For use when the service is being destroyed. */
+    fun stopImmediately() {
+        // No mutex: called during service destruction when no other operations should be in flight
+        positionJob?.cancel()
+        positionJob = null
+        audioTrack?.let { track ->
+            runCatching { track.stop() }
+            runCatching { track.release() }
+        }
+        audioTrack = null
+        playbackJob?.cancel()
+        playbackJob = null
+        _state.update { it.copy(status = NarrationStatus.IDLE) }
+    }
+
     fun release() {
         scope.launch {
             controlMutex.withLock { teardownPlayback() }
@@ -319,30 +334,59 @@ class NarrationPlayer(
             // Most reported "narration just stops" cases are one transient
             // engine hiccup (thread contention, a momentary native error),
             // not a permanently broken sentence — retry a couple of times
-            // before surfacing ERROR. Does not roll back samples a failed
-            // attempt already wrote (rare: most failures happen before any
-            // PCM is produced); ponytail: revisit if partial-attempt replay
-            // turns out to be audible in practice.
+            // before surfacing ERROR. AudioTrack failures are not retried,
+            // because the track may already contain a prefix of the sentence.
             var result: Result<Unit>
             var attempt = 0
             while (true) {
                 android.util.Log.i("SkaldPlay", "render i=$i attempt=$attempt voice=${request.voiceId} text=${utterance.text.take(30)}")
+                var writeFailure: Throwable? = null
                 result = engine.synthesize(request) { samples ->
                     // Blocking write into (possibly paused) track — this is the
                     // backpressure and the pause mechanism in one. Returning false
                     // aborts a sentence the user has seeked past.
                     if (!job.isActive) return@synthesize false
-                    val written = runCatching {
-                        track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                    var offset = 0
+                    while (offset < samples.size && job.isActive) {
+                        val written = runCatching {
+                            track.write(
+                                samples,
+                                offset,
+                                samples.size - offset,
+                                AudioTrack.WRITE_BLOCKING
+                            )
+                        }.getOrElse {
+                            writeFailure = it
+                            return@synthesize false
+                        }
+                        // AudioTrack may legally accept fewer samples than were
+                        // offered even in blocking mode. Counting/dropping the
+                        // unwritten tail caused clicks, missing words and wrong
+                        // sentence offsets when a fast provider filled the
+                        // lookahead buffer. Zero or a negative error cannot make
+                        // progress, so abort this callback rather than spin.
+                        if (written <= 0) {
+                            writeFailure = IllegalStateException(
+                                "AudioTrack write failed with code $written"
+                            )
+                            return@synthesize false
+                        }
+                        offset += written
+                        framesWritten += written
                     }
-                    // A write can throw if a racing teardown released the track
-                    // under us; aborting the sentence is correct in that case too.
-                    if (written.isFailure) return@synthesize false
-                    framesWritten += samples.size
                     job.isActive
                 }
+                // Returning false is the native cancellation contract and thus
+                // yields Result.success. Convert an AudioTrack failure back into
+                // a failure so retry/error handling does not silently skip the
+                // sentence; a user seek/stop still has no writeFailure and exits
+                // through the job cancellation checks below.
+                writeFailure?.let { result = Result.failure(it) }
                 if (!job.isActive) return
-                if (result.isSuccess || attempt >= MAX_SYNTH_RETRIES) break
+                // Retrying after AudioTrack accepted a partial chunk would
+                // replay that prefix. Native synthesis failures normally happen
+                // before PCM and remain safe to retry.
+                if (result.isSuccess || writeFailure != null || attempt >= MAX_SYNTH_RETRIES) break
                 attempt++
                 android.util.Log.w("SkaldPlay", "render retry i=$i attempt=$attempt", result.exceptionOrNull())
                 delay(SYNTH_RETRY_DELAY_MS)
@@ -357,6 +401,9 @@ class NarrationPlayer(
                 android.util.Log.e("SkaldPlay", "render failed i=$i after $attempt retries", error)
                 if (job.isActive) {
                     runCatching { track.pause() }
+                    runCatching { track.flush() }
+                    positionJob?.cancel()
+                    positionJob = null
                     _state.update {
                         it.copy(
                             status = NarrationStatus.ERROR,
@@ -464,6 +511,7 @@ class NarrationPlayer(
             runCatching {
                 track.pause()
                 track.flush()
+                track.stop()
             }
         }
         playbackJob?.cancelAndJoin()

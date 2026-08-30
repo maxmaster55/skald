@@ -33,17 +33,20 @@ class Application : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         Thread.setDefaultUncaughtExceptionHandler(CrashHandler(this))
-        // Fire-and-forget, as early as possible: by the time anything asks
-        // LlamaJni.workingAccelerators() the answer is normally already
-        // cached. See the doc comment on warmUpAccelerators for why this
-        // cannot happen lazily on whichever thread asks first any more.
-        applicationScope.launch {
-            LlamaJni.warmUpAccelerators(this@Application, TtsPreferences(this@Application))
-        }
-        // Keep the living launcher icon cycling (wink/open hourly). Only the
-        // main process schedules it — auxiliary processes share onCreate but
-        // must not touch WorkManager.
+        // Auxiliary processes share Application.onCreate(). In particular the
+        // :llamavk process must not try to bind and probe itself: doing so adds
+        // duplicate startup work and defeats the process boundary that contains
+        // broken Vulkan drivers. Warm the cache only in the process that reads
+        // it, and start early enough that settings/model loading usually find a
+        // ready answer.
         if (isMainProcess()) {
+            applicationScope.launch {
+                LlamaJni.warmUpAccelerators(
+                    this@Application,
+                    TtsPreferences(this@Application)
+                )
+            }
+            // Keep the living launcher icon cycling (wink/open hourly).
             BotIconManager.schedule(this)
         }
     }

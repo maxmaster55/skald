@@ -601,10 +601,6 @@
     <string name="tts_compute">Compute</string>
     <string name="tts_nnapi">Use the NPU (NNAPI)</string>
     <string name="tts_nnapi_desc">Runs synthesis through the device\'s neural accelerator. Live narration is already faster than playback, so this mainly speeds up audiobook generation. Falls back to CPU if the driver refuses.</string>
-    <string name="tts_xnnpack">Use XNNPACK (optimized CPU)</string>
-    <string name="tts_xnnpack_desc">Optimized CPU execution via XNNPACK. Often faster than plain CPU on mobile without driver dependency. Recommended default for most devices.</string>
-    <string name="tts_cpu">Plain CPU</string>
-    <string name="tts_cpu_desc">Standard CPU execution. Compatible everywhere but slower than XNNPACK on most devices.</string>
     <string name="tts_provider">Speech execution provider</string>
     <string name="tts_provider_desc">Choose the ONNX Runtime backend for neural TTS. Auto uses the fastest from the last hardware test.</string>
     <string name="tts_change_voice">Change</string>
@@ -710,10 +706,10 @@
     <string name="ai_tts_provider">Speech execution provider</string>
     <string name="ai_tts_provider_desc">Choose the ONNX Runtime backend for neural TTS. Auto uses the fastest from the last hardware test.</string>
     <string name="ai_tts_provider_cpu">CPU</string>
-    <string name="ai_tts_provider_xnnpack">XNNPACK</string>
     <string name="ai_tts_provider_nnapi">NNAPI</string>
+    <string name="ai_tts_provider_nnapi_desc">Falls back to CPU on most devices — unsupported operators in TTS models.</string>
     <string name="ai_tts_provider_auto">Auto</string>
-    <string name="ai_tts_provider_auto_desc">Use whichever ran faster in the last hardware test — CPU, XNNPACK, or NNAPI. Only affects execution speed, not voice quality.</string>
+    <string name="ai_tts_provider_auto_desc">CPU or NNAPI, based on which ran meaningfully faster in the last hardware test. NNAPI can move unsupported operators back to CPU, so measured speed—not the provider label—decides. Only affects execution speed, not voice quality.</string>
 
     <!-- Novel analysis -->
     <string name="analysis_notification_channel">Novel analysis</string>

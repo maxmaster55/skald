@@ -187,34 +187,33 @@ class AndroidSystemTtsEngine @Inject constructor(
             val engine = tts ?: error("System TTS is not loaded")
             if (request.text.isBlank()) return@runCatching
 
-            // Some system engines (seen on Huawei HiAI) hang when handed an
-            // explicit Voice, so only override for a non-default selection and
-            // never let it break synthesis. engine.voice is sticky, so once a
-            // character voice has been applied the narrator (voiceId <= 0)
-            // gets the engine's own default back — otherwise every later
-            // narration line stays in the last character's voice.
-            if (request.voiceId > 0) {
+            val isCharacterVoice = request.voiceId > 0
+
+            // Voice management: Huawei HiAI and some OEM engines hang when
+            // handed an explicit Voice. Only override when a character voice
+            // is explicitly requested, and never let voice switching break synthesis.
+            if (isCharacterVoice) {
                 runCatching {
-                    availableVoices.getOrNull(request.voiceId)?.let {
-                        if (engine.setVoice(it) == TextToSpeech.SUCCESS) {
+                    availableVoices.getOrNull(request.voiceId)?.let { voice ->
+                        if (engine.setVoice(voice) == TextToSpeech.SUCCESS) {
                             voiceOverrideActive = true
                         }
                     }
                 }
             } else {
-                // Narrator line: never trust stickiness. Voice previews,
-                // alternate-API retries or a mid-override teardown can leave
-                // any voice applied; re-pin the captured default whenever it
-                // differs so narration stays ONE voice even with character
-                // voices disabled (the diff-check keeps HiAI hangs away).
+                // Narrator line: restore the captured default voice.
+                // HiAI engines can leave any voice applied after previews/retries,
+                // so always re-pin the default when it differs.
                 voiceOverrideActive = false
                 runCatching {
                     val want = defaultVoice ?: return@runCatching
-                    if (runCatching { engine.voice }.getOrNull() != want) {
+                    val current = runCatching { engine.voice }.getOrNull()
+                    if (current != want) {
                         engine.voice = want
                     }
                 }
             }
+
             // Android's rate is a multiplier where 1.0 is normal, matching ours.
             engine.setSpeechRate(request.speed)
             // Same for pitch — this is the one engine of the three that can
@@ -760,9 +759,9 @@ class AndroidSystemTtsEngine @Inject constructor(
             downloadBytes = 0L,
             installedBytes = 0L,
             license = "System",
-            // Local synthesis-to-file is fast; the real cost is per-sentence
-            // latency, not throughput. Comfortably ahead of playback.
-            realTimeFactor = 0.5f
+            // Measured at runtime via TtsEngineProvider.probeSystemEngines()
+            // and stored in preferences. Fallback to conservative estimate.
+            realTimeFactor = 3.0f
         )
     }
 }

@@ -8,7 +8,7 @@
 package com.skald.data.compute
 
 /** A piece of hardware an inference stack can be asked to run on. */
-enum class Backend { CPU, NNAPI, GPU }
+enum class Backend { CPU, NNAPI, GPU, XNNPACK }
 
 /**
  * What happened when one backend was actually tried.
@@ -52,8 +52,11 @@ data class ComputeReport(
 ) {
     val winner: BackendTrial? get() = trials.firstOrNull { it.status == TrialStatus.WON }
 
-    /** True only when something other than the CPU actually won on time. */
-    val accelerated: Boolean get() = chosen != Backend.CPU
+    /** True only when dedicated GPU/NPU hardware actually won on time. */
+    val accelerated: Boolean get() = chosen == Backend.GPU || chosen == Backend.NNAPI
+
+    /** Includes optimized CPU providers such as XNNPACK. */
+    val optimized: Boolean get() = chosen != Backend.CPU
 
     /**
      * How much the winner beat the CPU by. Null when the CPU won, or when it was
@@ -63,7 +66,7 @@ data class ComputeReport(
         get() {
             val cpu = trials.firstOrNull { it.backend == Backend.CPU }?.msPerOp ?: return null
             val best = winner?.msPerOp ?: return null
-            return if (accelerated && best > 0) cpu / best else null
+            return if (optimized && best > 0) cpu / best else null
         }
 }
 

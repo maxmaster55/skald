@@ -22,6 +22,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +52,8 @@ fun VoiceSettingsLayout(
     onPitchChange: (Float) -> Unit,
     onSleepTimerChange: (Int) -> Unit,
     onSkipIntervalChange: (Int) -> Unit,
-    onCharacterVoicesChange: (Boolean) -> Unit
+    onCharacterVoicesChange: (Boolean) -> Unit,
+    onImportPocketVoice: () -> Unit
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -105,6 +107,28 @@ fun VoiceSettingsLayout(
                         TextButton(onClick = onOpenVoicePicker) {
                             StyledText(stringResource(id = R.string.tts_change_voice))
                         }
+                    }
+                }
+            }
+        }
+
+        if (state.models.firstOrNull { it.selected }?.model?.engineId == TtsEngineId.POCKET) {
+            item {
+                SectionHeader("Your cloned voices")
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    StyledText(
+                        "Add a clear 1–15 second WAV clip. Pocket TTS copies the speaker’s voice; it does not upload the file.",
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    )
+                    Button(onClick = onImportPocketVoice, modifier = Modifier.padding(top = 8.dp)) {
+                        StyledText("Add voice sample")
+                    }
+                    state.pocketImportError?.let { error ->
+                        StyledText(
+                            error,
+                            modifier = Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.error)
+                        )
                     }
                 }
             }

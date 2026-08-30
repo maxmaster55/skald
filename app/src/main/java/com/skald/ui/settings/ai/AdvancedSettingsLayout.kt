@@ -116,11 +116,6 @@ fun AdvancedSettingsLayout(
                             selected = ttsProvider == TtsPreferences.PROVIDER_CPU
                         ),
                         ListItem(
-                            item = TtsPreferences.PROVIDER_XNNPACK,
-                            title = stringResource(R.string.ai_tts_provider_xnnpack),
-                            selected = ttsProvider == TtsPreferences.PROVIDER_XNNPACK
-                        ),
-                        ListItem(
                             item = TtsPreferences.PROVIDER_NNAPI,
                             title = stringResource(R.string.ai_tts_provider_nnapi),
                             selected = ttsProvider == TtsPreferences.PROVIDER_NNAPI
@@ -139,6 +134,13 @@ fun AdvancedSettingsLayout(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
+                )
+                StyledText(
+                    text = stringResource(R.string.ai_tts_provider_nnapi_desc),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
+                    ),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)
                 )
             }
         }

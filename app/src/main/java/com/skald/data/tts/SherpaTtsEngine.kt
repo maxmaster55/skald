@@ -48,25 +48,23 @@ abstract class SherpaTtsEngine : TtsEngine() {
     /**
      * ONNX Runtime execution provider, applied at load time like [threadCount].
      *
-     * The bundled native runtime has no accelerator attach path compiled in:
-     * sherpa-onnx was built with the NNAPI provider guarded behind an API level
-     * this AAR does not meet, so "nnapi" silently fell back to CPU — any number
-     * reported under that label was CPU — and there is no GPU provider for
-     * Android. "xnnpack" is the one genuinely functional alternative to plain
-     * CPU in this build. The hardware test races the providers directly rather
-     * than trusting what a provider string claims.
+     * NNAPI is available but problematic for TTS: vendor drivers frequently
+     * reject operator graphs (attention, layer norm, GELU), silently falling back
+     * to CPU. The hardware test races actual synthesis times and requires a
+     * meaningful win before selecting NNAPI.
+     *
+     * There is no GPU provider for Android in this sherpa-onnx build.
      */
     @Volatile
     var provider: String = PROVIDER_CPU
 
     /**
-     * Provider that successfully created the current native session. This is
-     * intentionally separate from [provider]: a requested NNAPI session can be
-     * rejected by a vendor driver, in which case [onLoad] retries with CPU
-     * and leaves this value as the truthful backend description.
+     * Provider request used for the current session. A Java-visible creation
+     * failure is retried on CPU; native NNAPI graph partitioning is not exposed,
+     * which is why benchmark timing—not this label—decides acceleration.
      */
     @Volatile
-    var activeProvider: String? = null
+    var sessionProvider: String? = null
         private set
 
     /**
@@ -78,7 +76,7 @@ abstract class SherpaTtsEngine : TtsEngine() {
      * the execution provider in settings releases the engine to force a reload,
      * and the voice list on that same screen may still be loading it.
      */
-    private val nativeLock = Mutex()
+    protected val nativeLock = Mutex()
 
     override val sampleRate: Int
         get() = tts?.sampleRate() ?: FALLBACK_SAMPLE_RATE
@@ -124,7 +122,7 @@ abstract class SherpaTtsEngine : TtsEngine() {
 
             runCatching {
                 tts = createSession()
-                activeProvider = requested
+                sessionProvider = requested
             }.recoverCatching { failure ->
                 // ONNX Runtime can accept NNAPI during session setup and only
                 // reject an operator while compiling the graph. Retry the same
@@ -139,7 +137,7 @@ abstract class SherpaTtsEngine : TtsEngine() {
                 )
                 provider = PROVIDER_CPU
                 tts = createSession()
-                activeProvider = PROVIDER_CPU
+                sessionProvider = PROVIDER_CPU
                 Unit
             }
         }
@@ -191,7 +189,7 @@ abstract class SherpaTtsEngine : TtsEngine() {
             if (audioMs > 0) {
                 android.util.Log.i(
                     "SkaldTtsPerf",
-                    "provider=${activeProvider ?: provider} requested=$provider " +
+                    "provider=${sessionProvider ?: provider} requested=$provider " +
                         "rtf=%.3f synth=%.0fms audio=%.0fms chars=%d"
                         .format(elapsedMs / audioMs, elapsedMs, audioMs, request.text.length)
                 )
@@ -208,7 +206,7 @@ abstract class SherpaTtsEngine : TtsEngine() {
             tts?.release()
             tts = null
             voiceNames = emptyList()
-            activeProvider = null
+            sessionProvider = null
         }
     }
 
@@ -281,11 +279,12 @@ abstract class SherpaTtsEngine : TtsEngine() {
     companion object {
         const val PROVIDER_CPU = "cpu"
         const val PROVIDER_NNAPI = "nnapi"
+        /** Legacy preference value; this sherpa wrapper does not attach that EP. */
         const val PROVIDER_XNNPACK = "xnnpack"
         const val AUTO_THREADS = 0
 
-        private const val CONTINUE = 1
-        private const val STOP = 0
+        internal const val CONTINUE = 1
+        internal const val STOP = 0
         private const val FALLBACK_SAMPLE_RATE = 22_050
     }
 }

@@ -8,6 +8,8 @@
 package com.skald.data.compute
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ComputeReportsTest {
@@ -60,5 +62,40 @@ class ComputeReportsTest {
         val gpuTrial = report.trials.first { it.backend == Backend.GPU }
         assertEquals(TrialStatus.WON, gpuTrial.status)
         assertEquals(107.0, gpuTrial.msPerOp)
+        assertTrue(report.accelerated)
+    }
+
+    @Test
+    fun `xnnpack speedup is optimization but not hardware acceleration`() {
+        val report = ComputeReports.from(
+            job = ComputeJob.SPEECH,
+            engineId = "Piper",
+            runtime = "ONNX Runtime",
+            timings = mapOf(
+                Backend.CPU to Result.success(100.0),
+                Backend.XNNPACK to Result.success(70.0)
+            )
+        )
+
+        assertEquals(Backend.XNNPACK, report.chosen)
+        assertFalse(report.accelerated)
+        assertTrue(report.optimized)
+        assertEquals(100.0 / 70.0, report.speedup!!, 0.0001)
+    }
+
+    @Test
+    fun `noise does not select a silently falling back accelerator`() {
+        val report = ComputeReports.from(
+            job = ComputeJob.SPEECH,
+            engineId = "Matcha",
+            runtime = "ONNX Runtime",
+            timings = mapOf(
+                Backend.CPU to Result.success(100.0),
+                Backend.NNAPI to Result.success(97.0)
+            )
+        )
+
+        assertEquals(Backend.CPU, report.chosen)
+        assertFalse(report.accelerated)
     }
 }

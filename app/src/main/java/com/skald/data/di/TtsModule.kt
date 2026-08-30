@@ -11,7 +11,9 @@ import com.skald.data.tts.AndroidSystemTtsEngine
 import com.skald.data.tts.KittenTtsEngine
 import com.skald.data.tts.KokoroTtsEngine
 import com.skald.data.tts.MatchaTtsEngine
+import com.skald.data.tts.PocketTtsEngine
 import com.skald.data.tts.PiperTtsEngine
+import com.skald.data.tts.VendorTtsEngine
 import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsEngineId
 import dagger.Module
@@ -41,12 +43,16 @@ object TtsModule {
         matcha: MatchaTtsEngine,
         piper: PiperTtsEngine,
         kitten: KittenTtsEngine,
-        system: AndroidSystemTtsEngine
+        pocket: PocketTtsEngine,
+        system: AndroidSystemTtsEngine,
+        vendor: VendorTtsEngine
     ): Map<TtsEngineId, TtsEngine> = mapOf(
         TtsEngineId.SYSTEM to system,
+        TtsEngineId.VENDOR to vendor,
         TtsEngineId.KOKORO to kokoro,
         TtsEngineId.MATCHA to matcha,
         TtsEngineId.PIPER to piper,
-        TtsEngineId.KITTEN to kitten
+        TtsEngineId.KITTEN to kitten,
+        TtsEngineId.POCKET to pocket
     )
 }

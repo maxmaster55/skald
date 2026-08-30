@@ -174,7 +174,8 @@ class AudiobookRepositoryImpl @Inject constructor(
             .filter { engines.isInstalled(it) }
             .map { id ->
                 val model = engines.engine(id).model
-                val conversionMs = (audioSeconds * model.realTimeFactor * 1000).toLong().coerceAtLeast(0)
+                val rtf = engines.effectiveRealTimeFactor(id)
+                val conversionMs = (audioSeconds * rtf * 1000).toLong().coerceAtLeast(0)
                 Triple(id, model, conversionMs)
             }
             .sortedBy { it.third }

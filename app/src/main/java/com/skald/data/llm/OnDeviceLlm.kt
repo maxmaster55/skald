@@ -18,7 +18,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -149,12 +148,15 @@ class OnDeviceLlm @Inject constructor(
     }
 
     private suspend fun ensureLoaded(modelFile: File): Long = withContext(Dispatchers.IO) {
+        // DataStore is asynchronous. Read it before entering the JVM monitor
+        // instead of runBlocking while holding the model-load path.
+        val layers = gpuLayers()
         synchronized(this@OnDeviceLlm) {
             if (handle != 0L) return@withContext handle
             val created = LlamaJni.nativeInit(
                 modelPath = modelFile.absolutePath,
                 nCtx = N_CTX,
-                nGpuLayers = gpuLayers(),
+                nGpuLayers = layers,
                 nThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
                 seed = 0
             )
@@ -165,8 +167,8 @@ class OnDeviceLlm @Inject constructor(
     }
 
     /** Layers to offload; zero is CPU-only, which is what the setting toggles. */
-    private fun gpuLayers(): Int {
-        val wanted = runCatching { runBlocking { preferences.gpuAcceleration.first() } }
+    private suspend fun gpuLayers(): Int {
+        val wanted = runCatching { preferences.gpuAcceleration.first() }
             .getOrDefault(true)
         val accelerators = LlamaJni.workingAccelerators()
         // Offloading to a device that registered but cannot allocate is what

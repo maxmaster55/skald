@@ -40,6 +40,13 @@
          NovelAnalysisService.openOemAutostartSettings() cannot even see
          whether an OEM autostart screen exists, let alone open it. -->
     <queries>
+        <!-- Required on Android 11+ for VendorTtsEngine to discover installed
+             Samsung/Google/Xiaomi/Huawei speech services. Without this query,
+             PackageManager.resolveService() returns null for otherwise usable
+             engines and the vendor/NPU tier is permanently hidden. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <package android:name="com.huawei.systemmanager" />
         <package android:name="com.miui.securitycenter" />
         <package android:name="com.coloros.safecenter" />

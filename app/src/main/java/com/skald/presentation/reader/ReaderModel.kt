@@ -136,7 +136,11 @@ class ReaderModel @Inject constructor(
                             if (!restored) {
                                 val requested = _state.value.startReaderIndex
                                     .takeIf { it >= 0 }
+                                // Use scrollIndex as the true target; don't filter by current chunk.
+                                // If it's not yet parsed, we'll wait for it to appear rather than
+                                // guessing from percentage (which is wrong for partially parsed books).
                                 val savedIndex = _state.value.book.scrollIndex
+                                    .takeIf { it > 0 }
                                     .takeIf { it in chunk.indices }
 
                                 when {
@@ -183,15 +187,18 @@ class ReaderModel @Inject constructor(
                                         restored = true
                                     }
 
-                                    // Continue-reading deep into the book: do not
-                                    // wait for every preceding chapter to parse.
-                                    // Land on the saved PERCENTAGE of whatever
-                                    // prefix exists and start reading instantly;
-                                    // the exact paragraph snap follows once its
-                                    // chunk arrives (and only if the user has not
-                                    // already scrolled away). Never taken while an
-                                    // explicit jump target is still pending — that
-                                    // keeps its gated, exact-landing behavior.
+                                    // Have a saved scrollIndex (>0) but it's not yet parsed.
+                                    // Don't guess from percentage — wait for the exact index to appear.
+                                    requested == null && _state.value.book.scrollIndex > 0 && savedIndex == null -> {
+                                        restored = false
+                                    }
+
+                                    // Continue-reading deep into the book with NO saved position
+                                    // (first time opening, or progress was reset): land on the
+                                    // saved PERCENTAGE of whatever prefix exists and start
+                                    // reading instantly; the exact paragraph snap follows once
+                                    // its chunk arrives. Never taken while an explicit jump
+                                    // target is still pending — that keeps its gated, exact-landing behavior.
                                     requested == null -> {
                                         val progress = _state.value.book.progress
                                             .takeUnless { it.isNaN() }
@@ -222,17 +229,17 @@ class ReaderModel @Inject constructor(
                                         restored = true
                                     }
                                 }
-                            } else if (provisionalIndex != -1 &&
+                            } else if ((provisionalIndex != -1 || _state.value.book.scrollIndex > 0) &&
                                 _state.value.book.scrollIndex in chunk.indices
                             ) {
                                 // Exact paragraph finally available. Re-snap only
                                 // while the user still sits at the provisional
                                 // spot; any manual scroll cancels the correction.
-                                val stillThere =
+                                val stillThere = provisionalIndex != -1 &&
                                     _state.value.listState.firstVisibleItemIndex == provisionalIndex &&
                                         _state.value.listState.firstVisibleItemScrollOffset == 0
                                 val exact = _state.value.book.scrollIndex
-                                if (stillThere && exact != provisionalIndex) {
+                                if ((stillThere || provisionalIndex == -1) && exact != provisionalIndex) {
                                     _state.value.listState.requestScrollToItem(
                                         index = exact,
                                         scrollOffset = _state.value.book.scrollOffset
@@ -246,7 +253,7 @@ class ReaderModel @Inject constructor(
                                         )
                                     }
                                 }
-                                if (stillThere || exact == provisionalIndex) {
+                                if (stillThere || exact == provisionalIndex || provisionalIndex == -1) {
                                     provisionalIndex = -1
                                     restoreUnsettled = false
                                 }

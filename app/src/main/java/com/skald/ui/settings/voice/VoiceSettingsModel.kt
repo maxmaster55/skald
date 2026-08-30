@@ -8,11 +8,14 @@
 package com.skald.ui.settings.voice
 
 import androidx.lifecycle.ViewModel
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.skald.data.tts.CharacterAnalyzerProvider
 import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsModelInstaller
 import com.skald.data.tts.TtsPreferences
+import com.skald.data.tts.PocketVoiceStore
 import com.skald.data.tts.playback.VoicePreviewPlayer
 import com.skald.data.tts.service.ModelDownloadService
 import com.skald.domain.tts.TtsEngineId
@@ -52,7 +55,8 @@ data class VoiceSettingsState(
     /** "cpu" or "nnapi" — the ONNX Runtime execution provider for synthesis. */
     val ttsProvider: String = "cpu",
     /** How many seconds to skip with rewind/fast-forward controls. */
-    val skipIntervalSeconds: Int = 10
+    val skipIntervalSeconds: Int = 10,
+    val pocketImportError: String? = null
 )
 
 @HiltViewModel
@@ -61,7 +65,8 @@ class VoiceSettingsModel @Inject constructor(
     private val installer: TtsModelInstaller,
     private val preferences: TtsPreferences,
     private val analyzers: CharacterAnalyzerProvider,
-    private val previewPlayer: VoicePreviewPlayer
+    private val previewPlayer: VoicePreviewPlayer,
+    private val pocketVoiceStore: PocketVoiceStore
 ) : ViewModel() {
 
     private val refresh = MutableStateFlow(0)
@@ -162,15 +167,22 @@ class VoiceSettingsModel @Inject constructor(
 
     fun setTtsProvider(provider: String) = viewModelScope.launch {
         preferences.setTtsProvider(provider)
-        // The provider is fixed when the ONNX session is created, so the loaded
-        // engine has to be dropped for the change to take effect. release() now
-        // waits on the engine's own lock, so this can no longer free the handle
-        // while the voice list on this same screen is still loading it.
-        runCatching { engines.engine(preferences.engineId.first()).release() }
+        // Reload the engine that is actually active, which can differ from the
+        // preference when an undownloaded neural voice fell back to system TTS.
+        // Releasing only the preferred engine left the real session untouched;
+        // releasing without reloading also broke the next narration sentence.
+        engines.reloadLoaded()
         refresh.update { it + 1 }
     }
 
     fun setVoice(id: Int) = viewModelScope.launch { preferences.setVoice(id) }
+
+    fun importPocketVoice(resolver: ContentResolver, uri: Uri, displayName: String?) = viewModelScope.launch {
+        local.update { it.copy(pocketImportError = null) }
+        pocketVoiceStore.import(resolver, uri, displayName)
+            .onSuccess { engines.reloadLoaded(); loadVoices(TtsEngineId.POCKET) }
+            .onFailure { error -> local.update { it.copy(pocketImportError = error.message ?: "Unable to import voice sample") } }
+    }
 
     fun setSpeed(value: Float) = viewModelScope.launch { preferences.setSpeed(value) }
 

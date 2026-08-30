@@ -15,10 +15,12 @@ package com.skald.domain.tts
  */
 enum class TtsEngineId {
     SYSTEM,
+    VENDOR,
     KOKORO,
     MATCHA,
     PIPER,
-    KITTEN
+    KITTEN,
+    POCKET
 }
 
 /** A single file fetched alongside the main archive. */

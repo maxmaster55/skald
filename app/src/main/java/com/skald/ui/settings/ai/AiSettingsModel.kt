@@ -67,8 +67,8 @@ data class AiSettingsState(
     val gpuEnabled: Boolean = true,
     /** "manual" (default), "speed" or "quality" — see [com.skald.data.tts.TtsPreferences.modelPriority]. */
     val modelPriority: String = com.skald.data.tts.TtsPreferences.PRIORITY_MANUAL,
-    /** "cpu", "xnnpack", "nnapi", or "auto" — see [com.skald.data.tts.TtsPreferences]. */
-    val ttsProvider: String = com.skald.data.tts.TtsPreferences.PROVIDER_CPU,
+    /** "cpu", "nnapi", or "auto" — see [com.skald.data.tts.TtsPreferences]. */
+    val ttsProvider: String = com.skald.data.tts.TtsPreferences.PROVIDER_AUTO,
     val wifiOnlyDownloads: Boolean = false,
 
     val llmModels: List<LlmModelUi> = emptyList(),
@@ -421,6 +421,11 @@ class AiSettingsModel @Inject constructor(
 
     fun setTtsProvider(provider: String) = viewModelScope.launch {
         preferences.setTtsProvider(provider)
+        // Provider choice is fixed into the native ONNX session at load time.
+        // Recreate the effective loaded engine (which may be a fallback voice),
+        // rather than merely changing a preference that has no effect until the
+        // next app/session start.
+        ttsEngines.reloadLoaded()
     }
 
     fun refreshModels() = refresh.update { it + 1 }

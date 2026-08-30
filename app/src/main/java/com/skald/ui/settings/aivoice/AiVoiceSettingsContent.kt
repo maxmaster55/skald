@@ -7,6 +7,8 @@
 
 package com.skald.ui.settings.aivoice
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -222,6 +224,11 @@ private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSett
     val previewingVoiceId by model.previewingVoiceId.collectAsStateWithLifecycle()
 
     var showVoicePicker by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val importVoice = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        voiceModel.importPocketVoice(context.contentResolver, uri, uri.lastPathSegment)
+    }
 
     val selected = state.models.firstOrNull { it.selected }
 
@@ -244,7 +251,8 @@ private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSett
         onPitchChange = model::setPitch,
         onSleepTimerChange = model::setSleepTimer,
         onSkipIntervalChange = model::setSkipIntervalSeconds,
-        onCharacterVoicesChange = model::setCharacterVoices
+        onCharacterVoicesChange = model::setCharacterVoices,
+        onImportPocketVoice = { importVoice.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }
     )
 
     if (showVoicePicker) {
