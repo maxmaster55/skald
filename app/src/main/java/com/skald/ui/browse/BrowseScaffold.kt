@@ -7,6 +7,7 @@
 package com.skald.ui.browse
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -87,72 +88,72 @@ fun BrowseScaffold(
             )
         }
     ) { padding ->
-        Box(
+        Column(
             Modifier
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding())
         ) {
-            DefaultTransition(visible = !isLoading) {
-                BrowseLayout(
-                    files = files,
-                    pinnedPaths = pinnedPaths,
-                    layout = layout,
-                    gridSize = gridSize,
-                    autoGridSize = autoGridSize,
-                    listState = listState,
-                    gridState = gridState,
-                    headerContent = { header, pinned ->
-                        BrowseLayoutHeader(
-                            header = header,
-                            pinned = pinned,
-                            pin = {
-                                updatePinnedPaths(
-                                    BrowseEvent.OnUpdatePinnedPaths(
-                                        path = header
-                                    )
-                                )
-                            }
-                        )
-                    },
-                    itemContent = { file, groupFiles ->
-                        BrowseItem(
-                            file = file,
-                            layout = layout,
-                            hasSelectedItems = hasSelectedItems,
-                            onLongClick = {
-                                selectFiles(
-                                    BrowseEvent.OnSelectFiles(
-                                        files = groupFiles
-                                    )
-                                )
-                            },
-                            onClick = {
-                                selectFiles(
-                                    BrowseEvent.OnSelectFiles(
-                                        files = listOf(file)
-                                    )
-                                )
-                            }
-                        )
-                    }
-                )
-            }
+            if (!hasSelectedItems && !showSearch) BrowseDiscoveryHeader()
 
-            BrowseEmptyPlaceholder(
-                filesEmpty = filesEmpty,
-                dialogHidden = dialogHidden,
-                isLoading = isLoading,
-                isRefreshing = isRefreshing,
-                navigateToBrowseSettings = navigateToBrowseSettings
-            )
+            Box(Modifier.weight(1f)) {
+                DefaultTransition(visible = !isLoading) {
+                    BrowseLayout(
+                        files = files,
+                        pinnedPaths = pinnedPaths,
+                        layout = layout,
+                        gridSize = gridSize,
+                        autoGridSize = autoGridSize,
+                        listState = listState,
+                        gridState = gridState,
+                        headerContent = { header, pinned ->
+                            BrowseLayoutHeader(
+                                header = header,
+                                pinned = pinned,
+                                pin = {
+                                    updatePinnedPaths(
+                                        BrowseEvent.OnUpdatePinnedPaths(
+                                            path = header
+                                        )
+                                    )
+                                }
+                            )
+                        },
+                        itemContent = { file, groupFiles ->
+                            BrowseItem(
+                                file = file,
+                                layout = layout,
+                                hasSelectedItems = hasSelectedItems,
+                                onLongClick = {
+                                    selectFiles(
+                                        BrowseEvent.OnSelectFiles(files = groupFiles)
+                                    )
+                                },
+                                onClick = {
+                                    selectFiles(
+                                        BrowseEvent.OnSelectFiles(files = listOf(file))
+                                    )
+                                }
+                            )
+                        }
+                    )
+                }
 
-            // Empty-state companion already turns into its working animation
-            // while refreshing — do not stack a second mascot over it.
-            if (!filesEmpty) {
-                BotRefreshIndicator(
+                BrowseEmptyPlaceholder(
+                    filesEmpty = filesEmpty,
+                    dialogHidden = dialogHidden,
+                    isLoading = isLoading,
                     isRefreshing = isRefreshing,
-                    refreshState = refreshState
+                    navigateToBrowseSettings = navigateToBrowseSettings
                 )
+
+                // Empty-state companion already turns into its working animation
+                // while refreshing — do not stack a second mascot over it.
+                if (!filesEmpty) {
+                    BotRefreshIndicator(
+                        isRefreshing = isRefreshing,
+                        refreshState = refreshState
+                    )
+                }
             }
         }
     }
