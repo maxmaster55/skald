@@ -71,14 +71,15 @@ Keep four bottom destinations so existing concepts remain easy to find:
 1. **Listen** — current book, queue, recent listening, downloaded audio.
 2. **Library** — the complete collection, shelves, filters, and book management.
 3. **Browse** — online sources, discovery, and search.
-4. **Settings** — reading, narration, appearance, sources, and model controls.
+4. **Audiobooks** — generated audio, active conversion progress, and offline playback.
 
 History becomes part of Listen and Library rather than a full top-level
 destination. Chat is not a permanent destination: tapping the companion opens
 the book-aware assistant from anywhere, while a screen may temporarily replace
 that action with something more relevant (for example, searching online from an
 empty local result). This keeps the shell centered on reading and listening
-without making the assistant difficult to reach.
+without making the assistant difficult to reach. Settings remains a secondary
+destination behind the gear in Listen and Audiobooks.
 
 When narration exists, a persistent Now Listening dock sits immediately above
 the navigation bar. It contains cover, book/chapter, play/pause, and progress.

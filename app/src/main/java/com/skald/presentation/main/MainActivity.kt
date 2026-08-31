@@ -63,9 +63,9 @@ import com.skald.ui.main.MascotStatusHost
 import com.skald.presentation.player.PlayerScreen
 import com.skald.presentation.reader.ReaderScreen
 import com.skald.presentation.settings.MascotSettingsScreen
-import com.skald.presentation.settings.SettingsTabScreen
 import com.skald.presentation.settings.SettingsModel
 import com.skald.presentation.start.StartScreen
+import com.skald.presentation.audiobooks.AudiobooksScreen
 import com.skald.ui.common.components.navigation_bar.NavigationBar
 import com.skald.ui.common.components.navigation_rail.NavigationRail
 import com.skald.ui.common.helpers.ProvideSettings
@@ -197,11 +197,11 @@ class MainActivity : AppCompatActivity() {
                         unselectedIcon = R.drawable.browse_screen_outlined
                     ),
                     NavigatorItem(
-                        screen = SettingsTabScreen,
-                        title = R.string.settings_screen,
-                        tooltip = R.string.settings_screen,
-                        selectedIcon = R.drawable.settings_screen_filled,
-                        unselectedIcon = R.drawable.settings_screen_outlined
+                        screen = AudiobooksScreen,
+                        title = R.string.audiobooks_screen,
+                        tooltip = R.string.audiobooks_content_desc,
+                        selectedIcon = R.drawable.audiobooks_screen_filled,
+                        unselectedIcon = R.drawable.audiobooks_screen_outlined
                     )
                 )
 
@@ -232,7 +232,7 @@ class MainActivity : AppCompatActivity() {
                             },
                             contentKey = {
                                 when (it) {
-                                    is LibraryScreen, is HistoryScreen, is BrowseScreen, is SettingsTabScreen -> "tabs"
+                                    is LibraryScreen, is HistoryScreen, is BrowseScreen, is AudiobooksScreen -> "tabs"
                                     else -> it
                                 }
                             },
@@ -257,7 +257,7 @@ class MainActivity : AppCompatActivity() {
                             }
 
                             when (screen) {
-                                is LibraryScreen, is HistoryScreen, is BrowseScreen, is SettingsTabScreen -> {
+                                is LibraryScreen, is HistoryScreen, is BrowseScreen, is AudiobooksScreen -> {
                                     NavigatorTabs(
                                         currentTab = screen,
                                         transitionSpec = {

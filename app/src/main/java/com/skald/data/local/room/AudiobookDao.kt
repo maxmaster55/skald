@@ -29,6 +29,45 @@ interface AudiobookDao {
     @Query("SELECT * FROM AudiobookEntity WHERE bookId = :bookId")
     fun observeForBook(bookId: Int): Flow<AudiobookEntity?>
 
+    /**
+     * Every generated or partially generated audiobook with its book identity
+     * and chapter counters. Keeping the join in Room means the top-level audio
+     * shelf reacts to generation and metadata changes without N+1 queries.
+     */
+    @Query(
+        """
+        SELECT
+            audiobook.id AS audiobookId,
+            audiobook.bookId AS bookId,
+            book.title AS title,
+            book.author AS author,
+            book.image AS coverUri,
+            audiobook.status AS status,
+            audiobook.progress AS progress,
+            audiobook.durationMs AS durationMs,
+            audiobook.error AS error,
+            audiobook.updatedAt AS updatedAt,
+            COUNT(chapter.id) AS chapterCount,
+            COALESCE(SUM(CASE
+                WHEN chapter.status = 'COMPLETE' OR chapter.status = 'SKIPPED' THEN 1
+                ELSE 0
+            END), 0) AS completedChapters
+        FROM AudiobookEntity AS audiobook
+        INNER JOIN BookEntity AS book ON book.id = audiobook.bookId
+        LEFT JOIN AudiobookChapterEntity AS chapter ON chapter.audiobookId = audiobook.id
+        GROUP BY audiobook.id
+        ORDER BY
+            CASE audiobook.status
+                WHEN 'GENERATING' THEN 0
+                WHEN 'PAUSED' THEN 1
+                WHEN 'COMPLETE' THEN 2
+                ELSE 3
+            END,
+            audiobook.updatedAt DESC
+        """
+    )
+    fun observeLibrary(): Flow<List<AudiobookLibraryRow>>
+
     @Query("SELECT * FROM AudiobookEntity WHERE status = 'GENERATING' OR status = 'PAUSED'")
     suspend fun getUnfinished(): List<AudiobookEntity>
 

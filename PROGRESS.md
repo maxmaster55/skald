@@ -2,8 +2,11 @@
 
 ## Focused navigation and companion assistant
 
-- Replaced Chat as a permanent main destination with Settings. The durable
-  compact shell is now Listen, Library, Browse, Settings.
+- Replaced Chat and the temporary Settings tab with a useful Audiobooks home.
+  The durable compact shell is now Listen, Library, Browse, Audiobooks; Settings
+  remains available from the gear action.
+- Audiobooks is backed by a single reactive Room join (no per-book query loop)
+  and shows real generating, paused, complete, failed, and playback states.
 - The mascot now opens book-aware chat by default on tab and pushed screens.
   Screen-specific mascot actions still take priority when they are more useful.
 - Long operations now use playful task-specific language and a Material 3

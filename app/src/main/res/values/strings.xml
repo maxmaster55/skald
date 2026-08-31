@@ -751,6 +751,16 @@
 
     <!-- Audiobook generation -->
     <string name="audiobook_title">Audiobook</string>
+    <string name="audiobooks_screen">Audiobooks</string>
+    <string name="audiobooks_content_desc">Generated and offline audiobooks</string>
+    <string name="audiobook_shelf_yours">Your audiobooks</string>
+    <string name="audiobook_shelf_now_playing">Now playing</string>
+    <string name="audiobook_shelf_empty_title">Your audio shelf is waiting</string>
+    <string name="audiobook_shelf_empty_body">Open any book and generate an audiobook. Finished chapters stay here, ready to play offline.</string>
+    <string name="audiobook_shelf_open_library">Choose from Library</string>
+    <string name="audiobook_shelf_browse">Find a book online</string>
+    <string name="audiobook_shelf_generating">Generating · %1$d%%</string>
+    <string name="audiobook_shelf_chapters_ready">Paused · %1$d of %2$d chapters ready</string>
     <string name="audiobook_generate">Generate audiobook</string>
     <string name="audiobook_estimating">Measuring book…</string>
     <string name="audiobook_estimate_title">Generate an audiobook?</string>
