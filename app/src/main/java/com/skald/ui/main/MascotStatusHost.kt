@@ -11,11 +11,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +41,7 @@ import com.skald.R
 import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.ui.MaterialBot
 import com.skald.presentation.mascot.MascotStatus
+import com.skald.presentation.mascot.MascotOperation
 import com.skald.presentation.mascot.MascotStatusController
 import com.skald.presentation.mascot.mascotExpression
 import com.skald.presentation.widget.NarrationPlaybackBridge
@@ -48,6 +55,11 @@ import com.skald.presentation.mascot.LocalMascotActionSink
 import com.skald.presentation.mascot.mascotColor
 import com.skald.presentation.mascot.eyeColorFor
 import com.skald.presentation.mascot.MascotPaletteEasing
+import com.skald.presentation.mascot.MascotAction
+import com.skald.data.analysis.service.NovelAnalysisService
+import com.skald.data.audiobook.AudiobookGenerationService
+import com.skald.data.tts.TtsInstallState
+import com.skald.data.tts.service.ModelDownloadService
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import kotlin.math.abs
@@ -57,10 +69,12 @@ import kotlin.math.abs
  * operations into an eye-only status language. The compact idle state stays
  * out of the way; active states expand briefly so their meaning is obvious.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MascotStatusHost(
     controller: MascotStatusController,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    defaultAction: MascotAction? = null
 ) {
     val state = controller.state.collectAsStateWithLifecycle().value
     val settings = LocalSettings.current
@@ -126,12 +140,44 @@ fun MascotStatusHost(
     val description = when (state.status) {
         MascotStatus.IDLE -> R.string.mascot_status_idle
         MascotStatus.WORKING -> R.string.mascot_status_working
-        MascotStatus.SLOW -> R.string.mascot_status_slow
+        MascotStatus.SLOW -> R.string.mascot_status_slow_cute
         MascotStatus.SUCCESS -> R.string.mascot_status_success
         MascotStatus.ERROR -> R.string.mascot_status_error
     }
-    val action = LocalMascotActionSink.current?.value
+    val action = LocalMascotActionSink.current?.value ?: defaultAction
     val active = reactsToStatus && state.status != MascotStatus.IDLE
+    val analysisProgress = NovelAnalysisService.active.collectAsStateWithLifecycle().value
+    val audiobookProgress = AudiobookGenerationService.active.collectAsStateWithLifecycle().value
+    val voiceDownload = ModelDownloadService.state.collectAsStateWithLifecycle().value?.install
+    val modelDownload = ModelDownloadService.deepScanState.collectAsStateWithLifecycle().value?.second
+    val searchDownload = ModelDownloadService.searchModelState.collectAsStateWithLifecycle().value
+    val installProgress = sequenceOf(voiceDownload, modelDownload, searchDownload)
+        .filterIsInstance<TtsInstallState.Downloading>()
+        .firstOrNull()
+        ?.fraction
+    val progress = when (state.operation) {
+        MascotOperation.ANALYSIS -> analysisProgress?.fraction
+        MascotOperation.AUDIOBOOK -> audiobookProgress?.fraction
+        MascotOperation.MODEL_DOWNLOAD -> installProgress
+        else -> null
+    }?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+    val isBusy = state.status == MascotStatus.WORKING || state.status == MascotStatus.SLOW
+    val taskLabel = when (state.operation) {
+        MascotOperation.ANALYSIS -> R.string.mascot_task_analysis
+        MascotOperation.AUDIOBOOK -> R.string.mascot_task_audiobook
+        MascotOperation.MODEL_DOWNLOAD -> R.string.mascot_task_download
+        MascotOperation.NARRATION -> R.string.mascot_task_narration
+        MascotOperation.CHAT -> R.string.mascot_task_chat
+        MascotOperation.HARDWARE_TEST -> R.string.mascot_task_hardware
+        MascotOperation.IMPORT, MascotOperation.SCAN -> R.string.mascot_task_library
+        null -> description
+    }
+    val taskProgressLabel = when (state.operation) {
+        MascotOperation.ANALYSIS -> R.string.mascot_progress_analysis
+        MascotOperation.AUDIOBOOK -> R.string.mascot_progress_audiobook
+        MascotOperation.MODEL_DOWNLOAD -> R.string.mascot_progress_download
+        else -> R.string.mascot_status_progress
+    }
     // A running task's status pill is useful until it happens to sit above the
     // exact button somebody needs. A side-swipe tucks it back into the compact
     // companion; the next task expands it again, so it never feels "lost".
@@ -195,12 +241,37 @@ fun MascotStatusHost(
                 onClick = action?.onClick
             )
             if (showStatusPill) {
-                Text(
-                    text = stringResource(description),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.widthIn(max = 260.dp)
-                )
+                Column(Modifier.widthIn(min = 118.dp, max = 220.dp)) {
+                    Text(
+                        text = when {
+                            isBusy && progress != null -> stringResource(
+                                taskProgressLabel,
+                                (progress * 100).toInt()
+                            )
+                            isBusy -> stringResource(taskLabel)
+                            else -> stringResource(description)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    if (isBusy) {
+                        Spacer(Modifier.height(6.dp))
+                        if (progress != null) {
+                            LinearWavyProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth().height(5.dp),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
+                            )
+                        } else {
+                            LinearWavyProgressIndicator(
+                                modifier = Modifier.fillMaxWidth().height(5.dp),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

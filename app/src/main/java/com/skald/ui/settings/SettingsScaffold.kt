@@ -33,7 +33,8 @@ fun SettingsScaffold(
     navigateToBrowseSettings: () -> Unit,
     navigateToAbout: () -> Unit,
     navigateToStart: () -> Unit,
-    navigateBack: () -> Unit
+    navigateBack: () -> Unit,
+    showBack: Boolean = true
 ) {
     Scaffold(
         Modifier
@@ -45,7 +46,8 @@ fun SettingsScaffold(
             SettingsTopBar(
                 scrollBehavior = scrollBehavior,
                 navigateToStart = navigateToStart,
-                navigateBack = navigateBack
+                navigateBack = navigateBack,
+                showBack = showBack
             )
         }
     ) { paddingValues ->

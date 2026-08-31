@@ -6,6 +6,8 @@
 
 package com.skald.ui.navigator
 
+import com.skald.R
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -127,7 +129,10 @@ fun NavigatorTabs(
                         controller = mascotStatusController,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(12.dp)
+                            .padding(12.dp),
+                        defaultAction = MascotAction(R.string.mascot_action_chat) {
+                            navigator.push(ChatScreen())
+                        }
                     )
                 }
             }

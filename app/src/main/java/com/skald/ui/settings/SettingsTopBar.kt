@@ -25,16 +25,15 @@ import com.skald.ui.navigator.NavigatorBackIconButton
 fun SettingsTopBar(
     scrollBehavior: TopAppBarScrollBehavior,
     navigateToStart: () -> Unit,
-    navigateBack: () -> Unit
+    navigateBack: () -> Unit,
+    showBack: Boolean = true
 ) {
     LargeTopAppBar(
         title = {
             StyledText(stringResource(id = R.string.settings_screen))
         },
         navigationIcon = {
-            NavigatorBackIconButton(
-                navigateBack = navigateBack
-            )
+            if (showBack) NavigatorBackIconButton(navigateBack = navigateBack)
         },
         actions = {
             IconButton(

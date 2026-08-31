@@ -25,6 +25,7 @@ import com.skald.presentation.navigator.NavigatorItem
 import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.main.CompanionBot
 import com.skald.ui.navigator.LocalNavigator
+import com.skald.presentation.chat.ChatScreen
 
 @Composable
 fun NavigationBar(tabs: List<NavigatorItem>, showLabels: Boolean) {
@@ -85,6 +86,7 @@ private fun RowScope.Tab(
 @Composable
 private fun RowScope.NavBarCompanion() {
     val action = LocalMascotActionSink.current?.value
+    val navigator = LocalNavigator.current
     Box(
         modifier = Modifier.weight(1f),
         contentAlignment = Alignment.Center
@@ -92,8 +94,8 @@ private fun RowScope.NavBarCompanion() {
         if (!BotStage.bigCompanionOnStage) {
             CompanionBot(
                 size = 40.dp,
-                contentDescription = stringResource(action?.label ?: R.string.mascot_status_idle),
-                onClick = action?.onClick
+                contentDescription = stringResource(action?.label ?: R.string.mascot_action_chat),
+                onClick = action?.onClick ?: { navigator.push(ChatScreen()) }
             )
         }
     }

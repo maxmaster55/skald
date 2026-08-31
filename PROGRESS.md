@@ -1,4 +1,26 @@
-# Skald — session progress (stopped early, 2026-08-20)
+# Skald — current checkpoint (2026-08-31)
+
+## Focused navigation and companion assistant
+
+- Replaced Chat as a permanent main destination with Settings. The durable
+  compact shell is now Listen, Library, Browse, Settings.
+- The mascot now opens book-aware chat by default on tab and pushed screens.
+  Screen-specific mascot actions still take priority when they are more useful.
+- Long operations now use playful task-specific language and a Material 3
+  Expressive wavy progress indicator. Analysis, audiobook generation, and model
+  downloads expose their real percentage; genuinely indeterminate work gets a
+  visible activity meter instead of “This is taking longer than usual.”
+- Root Settings no longer shows a misleading back arrow.
+- Debug APK builds successfully; 175 app unit tests pass with zero failures.
+- On-device install and compact-phone visual/accessibility smoke testing remain
+  in the backlog because no ADB device was connected at the end of this pass.
+- Android lint reaches the report stage but the repository has no baseline and
+  currently reports 879 existing errors (mostly untranslated newer strings;
+  the first code finding is notification-permission analysis). Touched Kotlin
+  files introduced no lint diagnostics; localization and a clean lint baseline
+  remain project-wide backlog work.
+
+## Older session record (2026-08-20)
 
 Work was interrupted mid-task (usage limit) after launching two parallel
 implementation agents. This is the honest state of everything as of stopping.

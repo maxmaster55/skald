@@ -25,7 +25,8 @@ fun SettingsContent(
     navigateToBrowseSettings: () -> Unit,
     navigateToAbout: () -> Unit,
     navigateToStart: () -> Unit,
-    navigateBack: () -> Unit
+    navigateBack: () -> Unit,
+    showBack: Boolean = true
 ) {
     SettingsScaffold(
         listState = listState,
@@ -39,6 +40,7 @@ fun SettingsContent(
         navigateToBrowseSettings = navigateToBrowseSettings,
         navigateToAbout = navigateToAbout,
         navigateToStart = navigateToStart,
-        navigateBack = navigateBack
+        navigateBack = navigateBack,
+        showBack = showBack
     )
 }

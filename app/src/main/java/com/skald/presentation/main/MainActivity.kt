@@ -63,6 +63,7 @@ import com.skald.ui.main.MascotStatusHost
 import com.skald.presentation.player.PlayerScreen
 import com.skald.presentation.reader.ReaderScreen
 import com.skald.presentation.settings.MascotSettingsScreen
+import com.skald.presentation.settings.SettingsTabScreen
 import com.skald.presentation.settings.SettingsModel
 import com.skald.presentation.start.StartScreen
 import com.skald.ui.common.components.navigation_bar.NavigationBar
@@ -196,11 +197,11 @@ class MainActivity : AppCompatActivity() {
                         unselectedIcon = R.drawable.browse_screen_outlined
                     ),
                     NavigatorItem(
-                        screen = ChatScreen(),
-                        title = R.string.chat_screen,
-                        tooltip = R.string.chat_content_desc,
-                        selectedIcon = R.drawable.chat_screen_filled,
-                        unselectedIcon = R.drawable.chat_screen_outlined
+                        screen = SettingsTabScreen,
+                        title = R.string.settings_screen,
+                        tooltip = R.string.settings_screen,
+                        selectedIcon = R.drawable.settings_screen_filled,
+                        unselectedIcon = R.drawable.settings_screen_outlined
                     )
                 )
 
@@ -231,7 +232,7 @@ class MainActivity : AppCompatActivity() {
                             },
                             contentKey = {
                                 when (it) {
-                                    is LibraryScreen, is HistoryScreen, is ChatScreen, is BrowseScreen -> "tabs"
+                                    is LibraryScreen, is HistoryScreen, is BrowseScreen, is SettingsTabScreen -> "tabs"
                                     else -> it
                                 }
                             },
@@ -256,7 +257,7 @@ class MainActivity : AppCompatActivity() {
                             }
 
                             when (screen) {
-                                is LibraryScreen, is HistoryScreen, is ChatScreen, is BrowseScreen -> {
+                                is LibraryScreen, is HistoryScreen, is BrowseScreen, is SettingsTabScreen -> {
                                     NavigatorTabs(
                                         currentTab = screen,
                                         transitionSpec = {
@@ -276,7 +277,7 @@ class MainActivity : AppCompatActivity() {
                                             )
                                         },
                                         mascotStatusController = mascotStatusController,
-                                        showMascot = screen !is ChatScreen
+                                        showMascot = true
                                     ) { tab ->
                                         tab.Content()
                                     }
@@ -291,6 +292,7 @@ class MainActivity : AppCompatActivity() {
                                         // non-tab screen was a silent no-op and the bot
                                         // was decoration everywhere outside the tab bar.
                                         val mascotAction = remember { mutableStateOf<MascotAction?>(null) }
+                                        val screenNavigator = LocalNavigator.current
                                         CompositionLocalProvider(LocalMascotActionSink provides mascotAction) {
                                             screen.Content()
                                             // Reading is an immersive surface and the
@@ -301,7 +303,10 @@ class MainActivity : AppCompatActivity() {
                                             if (screen !is MascotSettingsScreen) {
                                                 MascotStatusHost(
                                                     mascotStatusController,
-                                                    Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                                                    Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                                                    defaultAction = MascotAction(R.string.mascot_action_chat) {
+                                                        screenNavigator.push(ChatScreen())
+                                                    }
                                                 )
                                             }
                                         }

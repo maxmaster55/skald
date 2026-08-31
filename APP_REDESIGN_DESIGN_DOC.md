@@ -70,12 +70,15 @@ Keep four bottom destinations so existing concepts remain easy to find:
 
 1. **Listen** — current book, queue, recent listening, downloaded audio.
 2. **Library** — the complete collection, shelves, filters, and book management.
-3. **Discover** — online sources and search.
-4. **Assistant** — book-aware chat, characters, quotes, and analysis.
+3. **Browse** — online sources, discovery, and search.
+4. **Settings** — reading, narration, appearance, sources, and model controls.
 
 History becomes part of Listen and Library rather than a full top-level
-destination. Settings opens from the top-right account/settings action and is
-not a fifth tab.
+destination. Chat is not a permanent destination: tapping the companion opens
+the book-aware assistant from anywhere, while a screen may temporarily replace
+that action with something more relevant (for example, searching online from an
+empty local result). This keeps the shell centered on reading and listening
+without making the assistant difficult to reach.
 
 When narration exists, a persistent Now Listening dock sits immediately above
 the navigation bar. It contains cover, book/chapter, play/pause, and progress.
@@ -164,6 +167,10 @@ Use a 4 dp base grid with primary steps of 8, 12, 16, 24, and 32 dp.
 - Covers are the dominant imagery. Do not add generic illustrations when real covers exist.
 - Empty states use the existing mascot sparingly with a direct next action.
 - The mascot is a companion and status messenger, not a substitute for buttons or error text.
+- The idle mascot opens the assistant; contextual screens may give it a more useful local action.
+- Long-running work uses a task-specific phrase and visible determinate progress when available.
+  Indeterminate work uses the same compact wavy meter instead of alarming “taking too long” copy.
+- The active status capsule can be swiped sideways into the compact mascot when it obstructs content.
 
 ## 7. Motion and sound behavior
 
@@ -406,4 +413,3 @@ Approve or revise these three foundation choices before implementation:
 1. Listening becomes the first destination and History moves into Listen/Library.
 2. “The living bookmark” becomes the single cross-app visual signature.
 3. Settings changes from AI/Voice/Advanced tabs to task-based destinations.
-
