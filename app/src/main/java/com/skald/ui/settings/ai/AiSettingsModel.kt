@@ -18,15 +18,19 @@ import com.skald.data.llm.workingAccelerators
 import com.skald.data.models.LlmModel
 import com.skald.presentation.mascot.MascotOperation
 import com.skald.presentation.mascot.MascotStatusController
+import com.skald.data.audiobook.ConversionServerPreferences
 import com.skald.data.tts.CharacterAnalyzerProvider
 import com.skald.data.tts.SherpaTtsEngine
 import com.skald.data.tts.TtsPreferences
+import com.skald.data.tts.remote.RemoteTtsClient
+import com.skald.data.tts.remote.ServerBackend
 import com.skald.data.tts.service.ModelDownloadService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -50,6 +54,20 @@ data class EmbeddingModelUi(
     val installed: Boolean,
     val bytesOnDisk: Long
 )
+
+/** Local-vs-server audiobook rendering settings, see [ConversionServerPreferences]. */
+data class ConversionServerState(
+    val enabled: Boolean = false,
+    val url: String = "",
+    val apiKey: String = "",
+    val wholeBookMode: Boolean = false
+)
+
+/** Outcome of tapping "Test connection" against the conversion server. */
+sealed interface ServerTestResult {
+    data object Success : ServerTestResult
+    data class Failure(val message: String) : ServerTestResult
+}
 
 /**
  * Which job a picker is choosing a model for.
@@ -138,7 +156,9 @@ class AiSettingsModel @Inject constructor(
     private val computeReports: com.skald.data.compute.ComputeReports,
     private val ttsEngines: com.skald.data.tts.TtsEngineProvider,
     private val mascotStatus: MascotStatusController,
-    private val audiobookRepository: com.skald.domain.audiobook.AudiobookRepository
+    private val audiobookRepository: com.skald.domain.audiobook.AudiobookRepository,
+    private val conversionServerPreferences: ConversionServerPreferences,
+    private val remoteTtsClient: RemoteTtsClient
 ) : ViewModel() {
 
     private val benchmarking = MutableStateFlow(false)
@@ -149,6 +169,54 @@ class AiSettingsModel @Inject constructor(
 
     fun setDefaultBufferChapters(count: Int) = viewModelScope.launch {
         audiobookRepository.setDefaultBufferChapters(count)
+    }
+
+    val conversionServerState: StateFlow<ConversionServerState> = combine(
+        conversionServerPreferences.serverEnabled,
+        conversionServerPreferences.serverUrl,
+        conversionServerPreferences.serverApiKey,
+        conversionServerPreferences.serverWholeBookMode
+    ) { enabled, url, apiKey, wholeBook ->
+        ConversionServerState(enabled, url, apiKey, wholeBook)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConversionServerState())
+
+    fun setServerEnabled(enabled: Boolean) = viewModelScope.launch {
+        conversionServerPreferences.setServerEnabled(enabled)
+    }
+
+    fun setServerUrl(url: String) = viewModelScope.launch {
+        conversionServerPreferences.setServerUrl(url)
+    }
+
+    fun setServerApiKey(key: String) = viewModelScope.launch {
+        conversionServerPreferences.setServerApiKey(key)
+    }
+
+    fun setServerWholeBookMode(enabled: Boolean) = viewModelScope.launch {
+        conversionServerPreferences.setServerWholeBookMode(enabled)
+    }
+
+    /**
+     * The backend ([RemoteTtsClient.lastBackend]) a server call most recently
+     * observed — from an explicit test here, or from a real audiobook
+     * conversion having gone through the server. One surface, reused by both.
+     */
+    val lastServerBackend: StateFlow<ServerBackend?> = remoteTtsClient.lastBackend
+
+    private val _testingServer = MutableStateFlow(false)
+    val testingServer: StateFlow<Boolean> = _testingServer.asStateFlow()
+
+    private val _serverTestResult = MutableStateFlow<ServerTestResult?>(null)
+    val serverTestResult: StateFlow<ServerTestResult?> = _serverTestResult.asStateFlow()
+
+    fun testServerConnection() = viewModelScope.launch {
+        _testingServer.value = true
+        _serverTestResult.value = null
+        _serverTestResult.value = remoteTtsClient.health().fold(
+            onSuccess = { ServerTestResult.Success },
+            onFailure = { ServerTestResult.Failure(it.message ?: "Connection failed") }
+        )
+        _testingServer.value = false
     }
 
     /**

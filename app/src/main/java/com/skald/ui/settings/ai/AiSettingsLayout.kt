@@ -81,7 +81,9 @@ fun AiSettingsLayout(
     onDownloadNarrationModel: (com.skald.domain.tts.TtsEngineId) -> Unit,
     onCancelNarrationDownload: () -> Unit,
     onDeleteNarrationModel: (com.skald.domain.tts.TtsEngineId) -> Unit,
-    computeReports: Map<String, ComputeReport>
+    computeReports: Map<String, ComputeReport>,
+    /** Per-character voices don't reach the server — see [ConversionServerState]. */
+    serverModeEnabled: Boolean = false
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -97,7 +99,11 @@ fun AiSettingsLayout(
         item(key = "job-characters") {
             JobCard(
                 title = stringResource(R.string.ai_job_characters),
-                description = stringResource(R.string.ai_job_characters_desc),
+                description = if (serverModeEnabled) {
+                    stringResource(R.string.conversion_server_character_voices_disabled)
+                } else {
+                    stringResource(R.string.ai_job_characters_desc)
+                },
                 modelName = state.characterModel?.model?.displayName,
                 installed = state.characterModel?.installed == true,
                 bytes = state.characterModel?.model?.bytes ?: 0,
@@ -105,7 +111,8 @@ fun AiSettingsLayout(
                 download = characterModelDownload,
                 report = computeReports[state.characterModel?.model?.id],
                 onChange = { onOpenPicker(AiJob.CHARACTERS) },
-                onDownload = onDownloadCharacterModel
+                onDownload = onDownloadCharacterModel,
+                enabled = !serverModeEnabled
             )
         }
 
@@ -204,13 +211,13 @@ fun AiSettingsLayout(
 
             SettingRow(
                 title = stringResource(R.string.tts_deep_scan),
-                subtitle = if (state.characterModelInstalled) {
-                    stringResource(R.string.tts_deep_scan_desc)
-                } else {
-                    stringResource(R.string.ai_deep_scan_requires)
+                subtitle = when {
+                    serverModeEnabled -> stringResource(R.string.conversion_server_deep_scan_disabled)
+                    state.characterModelInstalled -> stringResource(R.string.tts_deep_scan_desc)
+                    else -> stringResource(R.string.ai_deep_scan_requires)
                 },
-                checked = state.deepScanEnabled && state.characterModelInstalled,
-                enabled = state.characterModelInstalled,
+                checked = state.deepScanEnabled && state.characterModelInstalled && !serverModeEnabled,
+                enabled = state.characterModelInstalled && !serverModeEnabled,
                 onChange = onDeepScanChange
             )
 
@@ -258,14 +265,16 @@ private fun JobCard(
     download: TtsInstallState?,
     report: ComputeReport?,
     onChange: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
+    enabled: Boolean = true
 ) {
     var expanded by remember { mutableStateOf(false) }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f },
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         )
@@ -284,7 +293,7 @@ private fun JobCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onChange),
+                    .clickable(enabled = enabled, onClick = onChange),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
@@ -312,7 +321,7 @@ private fun JobCard(
                         maxLines = 1
                     )
                 }
-                TextButton(onClick = onChange) {
+                TextButton(onClick = onChange, enabled = enabled) {
                     StyledText(stringResource(R.string.tts_change_voice))
                 }
             }
@@ -331,7 +340,7 @@ private fun JobCard(
                 )
             } else if (!installed) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDownload) {
+                    TextButton(onClick = onDownload, enabled = enabled) {
                         StyledText(stringResource(R.string.ai_download))
                     }
                 }

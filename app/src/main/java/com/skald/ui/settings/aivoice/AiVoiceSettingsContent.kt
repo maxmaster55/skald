@@ -93,7 +93,7 @@ fun AiVoiceSettingsContent(
     ) { paddingValues ->
         when (tab) {
             TAB_AI -> AiSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel, model = aiModel)
-            TAB_VOICE -> VoiceSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel)
+            TAB_VOICE -> VoiceSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel, model = aiModel)
             else -> AdvancedSettingsTab(paddingValues = paddingValues, voiceModel = voiceModel, model = aiModel)
         }
     }
@@ -151,6 +151,7 @@ private fun AiSettingsTab(
     val searchModelDownload by model.searchModelDownload.collectAsStateWithLifecycle()
     val narrationState by voiceModel.state.collectAsStateWithLifecycle()
     val narrationDownload by voiceModel.download.collectAsStateWithLifecycle()
+    val conversionServer by model.conversionServerState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var picker by remember { mutableStateOf<AiJob?>(null) }
@@ -192,7 +193,8 @@ private fun AiSettingsTab(
         onSelectNarrationEngine = voiceModel::selectEngine,
         onDownloadNarrationModel = { ModelDownloadService.start(context, it) },
         onCancelNarrationDownload = { ModelDownloadService.cancel(context) },
-        onDeleteNarrationModel = voiceModel::deleteModel
+        onDeleteNarrationModel = voiceModel::deleteModel,
+        serverModeEnabled = conversionServer.enabled
     )
 
     picker?.let { job ->
@@ -216,12 +218,12 @@ private fun AiSettingsTab(
 }
 
 @Composable
-private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSettingsModel) {
+private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSettingsModel, model: AiSettingsModel) {
     val listState = rememberLazyListState()
-    val model = voiceModel
-    val state by model.state.collectAsStateWithLifecycle()
-    val download by model.download.collectAsStateWithLifecycle()
-    val previewingVoiceId by model.previewingVoiceId.collectAsStateWithLifecycle()
+    val state by voiceModel.state.collectAsStateWithLifecycle()
+    val download by voiceModel.download.collectAsStateWithLifecycle()
+    val previewingVoiceId by voiceModel.previewingVoiceId.collectAsStateWithLifecycle()
+    val conversionServer by model.conversionServerState.collectAsStateWithLifecycle()
 
     var showVoicePicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -234,26 +236,27 @@ private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSett
 
     LaunchedEffect(selected?.model?.engineId, selected?.installed) {
         val row = selected ?: return@LaunchedEffect
-        if (row.installed) model.loadVoices(row.model.engineId)
+        if (row.installed) voiceModel.loadVoices(row.model.engineId)
     }
 
     LaunchedEffect(download?.install) {
-        if (download?.install is TtsInstallState.Installed) model.onInstallFinished()
+        if (download?.install is TtsInstallState.Installed) voiceModel.onInstallFinished()
     }
 
     VoiceSettingsLayout(
         listState = listState,
         paddingValues = paddingValues,
         state = state,
-        onSelectVoice = model::setVoice,
+        onSelectVoice = voiceModel::setVoice,
         onOpenVoicePicker = { showVoicePicker = true },
-        onSpeedChange = model::setSpeed,
-        onPitchChange = model::setPitch,
-        onSleepTimerChange = model::setSleepTimer,
-        onSkipIntervalChange = model::setSkipIntervalSeconds,
-        onToneBufferChaptersChange = model::setToneBufferChapters,
-        onCharacterVoicesChange = model::setCharacterVoices,
-        onImportPocketVoice = { importVoice.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }
+        onSpeedChange = voiceModel::setSpeed,
+        onPitchChange = voiceModel::setPitch,
+        onSleepTimerChange = voiceModel::setSleepTimer,
+        onSkipIntervalChange = voiceModel::setSkipIntervalSeconds,
+        onToneBufferChaptersChange = voiceModel::setToneBufferChapters,
+        onCharacterVoicesChange = voiceModel::setCharacterVoices,
+        onImportPocketVoice = { importVoice.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) },
+        serverModeEnabled = conversionServer.enabled
     )
 
     if (showVoicePicker) {
@@ -261,14 +264,14 @@ private fun VoiceSettingsTab(paddingValues: PaddingValues, voiceModel: VoiceSett
         VoicePickerSheet(
             voices = state.voices,
             selectedVoiceId = state.selectedVoiceId,
-            onSelect = model::setVoice,
+            onSelect = voiceModel::setVoice,
             onDismiss = {
-                model.stopPreview()
+                voiceModel.stopPreview()
                 showVoicePicker = false
             },
             previewingVoiceId = previewingVoiceId,
-            onPreview = { model.previewVoice(it, sampleText) },
-            onStopPreview = model::stopPreview
+            onPreview = { voiceModel.previewVoice(it, sampleText) },
+            onStopPreview = voiceModel::stopPreview
         )
     }
 }
@@ -289,6 +292,10 @@ private fun AdvancedSettingsTab(
     val state by model.state.collectAsStateWithLifecycle()
     val narrationState by voiceModel.state.collectAsStateWithLifecycle()
     val defaultBufferChapters by model.defaultBufferChapters.collectAsStateWithLifecycle()
+    val conversionServer by model.conversionServerState.collectAsStateWithLifecycle()
+    val testingServer by model.testingServer.collectAsStateWithLifecycle()
+    val serverTestResult by model.serverTestResult.collectAsStateWithLifecycle()
+    val lastServerBackend by model.lastServerBackend.collectAsStateWithLifecycle()
 
     val accelerator = state.accelerator
     val gpuSubtitle = when {
@@ -320,6 +327,15 @@ private fun AdvancedSettingsTab(
         onRunBenchmark = model::runBenchmark,
         onOpenRanking = { navigator.push(com.skald.presentation.hardware_ranking.HardwareRankingScreen) },
         defaultBufferChapters = defaultBufferChapters,
-        onDefaultBufferChaptersChange = model::setDefaultBufferChapters
+        onDefaultBufferChaptersChange = model::setDefaultBufferChapters,
+        conversionServer = conversionServer,
+        onServerEnabledChange = model::setServerEnabled,
+        onServerUrlChange = model::setServerUrl,
+        onServerApiKeyChange = model::setServerApiKey,
+        onServerWholeBookModeChange = model::setServerWholeBookMode,
+        testingServer = testingServer,
+        serverTestResult = serverTestResult,
+        lastServerBackend = lastServerBackend,
+        onTestServerConnection = model::testServerConnection
     )
 }

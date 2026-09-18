@@ -54,7 +54,9 @@ fun VoiceSettingsLayout(
     onSkipIntervalChange: (Int) -> Unit,
     onToneBufferChaptersChange: (Int) -> Unit,
     onCharacterVoicesChange: (Boolean) -> Unit,
-    onImportPocketVoice: () -> Unit
+    onImportPocketVoice: () -> Unit,
+    /** Character voices need on-device rendering — irrelevant while a remote server converts. */
+    serverModeEnabled: Boolean = false
 ) {
     LazyColumnWithScrollbar(
         Modifier
@@ -182,7 +184,9 @@ fun VoiceSettingsLayout(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { onCharacterVoicesChange(!state.characterVoices) }
+                    .clickable(enabled = !serverModeEnabled) {
+                        onCharacterVoicesChange(!state.characterVoices)
+                    }
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -192,13 +196,18 @@ fun VoiceSettingsLayout(
                         style = MaterialTheme.typography.bodyLarge
                     )
                     StyledText(
-                        text = stringResource(id = R.string.tts_character_voices_desc),
+                        text = if (serverModeEnabled) {
+                            stringResource(id = R.string.conversion_server_character_voices_disabled)
+                        } else {
+                            stringResource(id = R.string.tts_character_voices_desc)
+                        },
                         style = MaterialTheme.typography.bodySmall
                             .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                     )
                 }
                 androidx.compose.material3.Switch(
-                    checked = state.characterVoices,
+                    checked = state.characterVoices && !serverModeEnabled,
+                    enabled = !serverModeEnabled,
                     onCheckedChange = onCharacterVoicesChange
                 )
             }
