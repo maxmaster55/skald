@@ -99,10 +99,10 @@ class AudiobookModel @Inject constructor(
         }
     }
 
-    /** The user picked a voice/engine (and a start chapter/buffer) in the sheet. */
-    fun selectVoice(engineId: TtsEngineId, startChapterIndex: Int = 0, bufferChapters: Int = 0) {
+    /** The user picked a voice/engine (and a start/end chapter/buffer) in the sheet. */
+    fun selectVoice(engineId: TtsEngineId, startChapterIndex: Int = 0, endChapterIndex: Int = -1, bufferChapters: Int = 0) {
         if (bookId == -1) return
-        repository.requestGeneration(bookId, engineId, startChapterIndex, bufferChapters)
+        repository.requestGeneration(bookId, engineId, startChapterIndex, endChapterIndex, bufferChapters)
         _pickingVoice.value = false
     }
 

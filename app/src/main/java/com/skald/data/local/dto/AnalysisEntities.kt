@@ -174,7 +174,9 @@ data class AudiobookEntity(
     /** Chapter (0-based) generation was asked to start from; earlier ones are SKIPPED. */
     @ColumnInfo(defaultValue = "0") val startChapterIndex: Int = 0,
     /** How many chapters generation stays ahead of playback before pausing. 0 = whole book. */
-    @ColumnInfo(defaultValue = "0") val bufferChapters: Int = 0
+    @ColumnInfo(defaultValue = "0") val bufferChapters: Int = 0,
+    /** Chapter (0-based) generation was asked to end at (inclusive); later ones are SKIPPED. -1 = no cap, render to the end. */
+    @ColumnInfo(defaultValue = "-1") val endChapterIndex: Int = -1
 )
 
 /**

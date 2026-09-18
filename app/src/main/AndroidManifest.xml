@@ -193,5 +193,18 @@
                 android:name="autoStoreLocales"
                 android:value="true" />
         </service>
+
+        <!-- Grants other apps (share sheet, Bluetooth, file managers) read
+             access to exported book text and audiobook files without opening
+             up the whole app-private storage. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

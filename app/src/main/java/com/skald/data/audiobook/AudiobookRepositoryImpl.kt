@@ -91,11 +91,12 @@ class AudiobookRepositoryImpl @Inject constructor(
         bookId: Int,
         engineId: TtsEngineId?,
         startChapterIndex: Int,
+        endChapterIndex: Int,
         bufferChapters: Int,
         force: Boolean
     ) {
         AudiobookGenerationService.generate(
-            application, bookId, engineId, startChapterIndex, bufferChapters
+            application, bookId, engineId, startChapterIndex, endChapterIndex, bufferChapters
         )
     }
 
@@ -195,6 +196,14 @@ class AudiobookRepositoryImpl @Inject constructor(
     override suspend fun isAvailable(bookId: Int): Boolean = withContext(Dispatchers.IO) {
         val row = database.audiobookDao.getForBook(bookId) ?: return@withContext false
         row.status == COMPLETE_STATUS && storage.sizeBytes(bookId) > 0
+    }
+
+    override suspend fun completedChapterFiles(bookId: Int): List<java.io.File> = withContext(Dispatchers.IO) {
+        val row = database.audiobookDao.getForBook(bookId) ?: return@withContext emptyList()
+        database.audiobookDao.getChapters(row.id)
+            .filter { it.status == CHAPTER_COMPLETE && it.outputUri != null }
+            .sortedBy { it.chapterIndex }
+            .map { java.io.File(it.outputUri!!) }
     }
 
     /* ---- playback ---- */

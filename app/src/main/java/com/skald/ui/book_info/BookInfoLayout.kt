@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.MoveUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import com.skald.R
 import com.skald.domain.model.library.Book
 import com.skald.presentation.analysis.NovelAnalysisModel
 import com.skald.presentation.book_info.BookInfoEvent
+import com.skald.presentation.book_info.ExportModel
 import com.skald.presentation.chapters.ChaptersScreen
 import com.skald.presentation.mascot.SetMascotAction
 import com.skald.presentation.novel_search.NovelSearchScreen
@@ -57,7 +60,11 @@ import com.skald.ui.audiobook.AudiobookCard
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.data.ScrollbarData
+import com.skald.ui.common.helpers.LocalActivity
+import com.skald.ui.common.helpers.launchActivity
+import com.skald.ui.common.helpers.showToast
 import com.skald.ui.navigator.LocalNavigator
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -174,6 +181,10 @@ private fun BookInfoActionsGridHost(
     val navigator = LocalNavigator.current
     val analysisModel = hiltViewModel<NovelAnalysisModel>()
     val analysisLoaded by analysisModel.loaded.collectAsStateWithLifecycle()
+    val exportModel = hiltViewModel<ExportModel>()
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    val exportNothingText = stringResource(R.string.export_nothing)
     // This grid sits above BookInfoLayoutNovelActions in the lazy list, so it
     // cannot rely on that item's own init() call having run yet — a LazyColumn
     // only composes items once they are visible.
@@ -208,6 +219,22 @@ private fun BookInfoActionsGridHost(
                 icon = Icons.Default.Public,
                 label = stringResource(R.string.search_metadata_title),
                 onClick = { showMetadataSearchBottomSheet(BookInfoEvent.OnShowMetadataSearchBottomSheet) }
+            )
+        )
+        add(
+            BookInfoAction(
+                icon = Icons.Default.Share,
+                label = stringResource(R.string.export),
+                onClick = {
+                    scope.launch {
+                        val intent = exportModel.buildExportIntent(bookId)
+                        if (intent == null) {
+                            exportNothingText.showToast(context = activity, longToast = false)
+                        } else {
+                            intent.launchActivity(activity = activity, createChooser = true)
+                        }
+                    }
+                }
             )
         )
         add(

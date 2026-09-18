@@ -14,6 +14,8 @@ import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsModelNotInstalled
 import com.skald.data.tts.TtsPreferences
 import com.skald.data.tts.playback.NarrationSession
+import com.skald.data.tts.remote.RemoteTtsClient
+import com.skald.data.tts.remote.ServerChapter
 import kotlinx.coroutines.delay
 import com.skald.data.tts.playback.VoiceGenderPools
 import com.skald.domain.audiobook.AudiobookMath
@@ -80,7 +82,9 @@ class AudiobookGenerator @Inject constructor(
     private val storage: AudiobookStorage,
     private val narration: NarrationSession,
     private val player: AudiobookPlayer,
-    private val analysisRepository: com.skald.domain.repository.AnalysisRepository
+    private val analysisRepository: com.skald.domain.repository.AnalysisRepository,
+    private val conversionServerPreferences: ConversionServerPreferences,
+    private val remoteClient: RemoteTtsClient
 ) {
 
     private val planner = ChapterPlanner()
@@ -102,6 +106,8 @@ class AudiobookGenerator @Inject constructor(
      * the first time this book is generated — a resume or retry ignores it and
      * keeps whatever the run already started at, the same way [engineId]'s
      * pin survives a resume regardless of what is passed here.
+     * @param endChapterIndex Chapter to end rendering at (inclusive); -1 means no cap,
+     * render to the end. Also only applied on first creation.
      * @param bufferChapters How many chapters generation is allowed to stay
      * ahead of playback before pausing to wait; 0 means no cap. Also only
      * applied on first creation — change it afterwards through
@@ -112,6 +118,7 @@ class AudiobookGenerator @Inject constructor(
         bookId: Int,
         engineId: TtsEngineId? = null,
         startChapterIndex: Int = 0,
+        endChapterIndex: Int = -1,
         bufferChapters: Int = 0
     ) {
         val book = bookRepository.getBook(bookId).getOrThrow()
@@ -126,8 +133,17 @@ class AudiobookGenerator @Inject constructor(
             return
         }
 
-        val audiobookId = ensureRows(bookId, plans, startChapterIndex, bufferChapters)
+        val audiobookId = ensureRows(bookId, plans, startChapterIndex, endChapterIndex, bufferChapters)
         val totalChars = plans.sumOf { it.charCount }
+        val requestedEngineId = engineId ?: preferences.engineId.first()
+
+        // A deliberate choice, not a fallback: if the server is unreachable
+        // this run fails loudly rather than silently rendering locally, since
+        // the whole point of picking Server is knowing which one actually ran.
+        if (conversionServerPreferences.serverEnabled.first()) {
+            generateViaServer(bookId, book, plans, audiobookId, totalChars, requestedEngineId)
+            return
+        }
 
         // Load the engine up front so a missing model fails before any chapter
         // state is touched, landing in a consistent FAILED row.
@@ -135,7 +151,6 @@ class AudiobookGenerator @Inject constructor(
         // engine defaulting to a model that ships undownloaded (MATCHA) meant
         // "Generate audiobook" failed outright on a fresh install, where it
         // used to work on the built-in OS voice.
-        val requestedEngineId = engineId ?: preferences.engineId.first()
         val engine = engines.loaded(requestedEngineId)
             .recoverCatching { failure ->
                 val alternative = engines.bestInstalledAlternative(requestedEngineId)
@@ -334,6 +349,188 @@ class AudiobookGenerator @Inject constructor(
     }
 
     /**
+     * Same resumability contract as the local path above, but chapters are
+     * rendered by the conversion server instead of the on-device engine: no
+     * local model is loaded, and a downloaded WAV is written straight to the
+     * chapter file rather than assembled utterance-by-utterance through
+     * [WavWriter]. Character voices are a local-engine feature — the server
+     * API takes one voice per job, so every chapter here uses the narrator
+     * voice only, same as this run would with character voices off.
+     */
+    private suspend fun generateViaServer(
+        bookId: Int,
+        book: Book,
+        plans: List<ChapterPlan>,
+        audiobookId: Long,
+        totalChars: Long,
+        engineId: TtsEngineId
+    ) {
+        val narratorVoiceId = preferences.voiceId.first()
+        val wholeBook = conversionServerPreferences.serverWholeBookMode.first()
+        val estimatedDurationMs = plans.sumOf { AudiobookMath.estimateDurationMs(it.charCount) }
+        val estimatedBytes = AudiobookMath.estimateBytes(estimatedDurationMs, SERVER_ESTIMATED_SAMPLE_RATE)
+
+        val chapterRows = database.audiobookDao.getChapters(audiobookId)
+        var completedChars = chapterRows
+            .filter { it.status == CHAPTER_COMPLETE || it.status == CHAPTER_SKIPPED }
+            .sumOf { plans.getOrNull(it.chapterIndex)?.charCount ?: 0L }
+        var durationMs = chapterRows.filter { it.status == CHAPTER_COMPLETE }.sumOf { it.durationMs }
+        var completedChapters = chapterRows.count {
+            it.status == CHAPTER_COMPLETE || it.status == CHAPTER_SKIPPED
+        }
+
+        val pending = plans.filter { plan ->
+            val status = chapterRows.firstOrNull { it.chapterIndex == plan.index }?.status
+            status != CHAPTER_COMPLETE && status != CHAPTER_SKIPPED
+        }
+
+        // Whole-book mode has nothing to pace against — every pending chapter
+        // is submitted in one job before this loop even starts.
+        var jobId: String? = if (wholeBook && pending.isNotEmpty()) {
+            remoteClient.createJob(
+                engineId,
+                narratorVoiceId,
+                1f,
+                pending.map { plan -> ServerChapter(plan.index, plan.chapterText()) }
+            ).getOrElse { failure ->
+                markFailed(bookId, serverFriendly(failure))
+                return
+            }
+        } else null
+
+        for (plan in pending) {
+            currentCoroutineContext().ensureActive()
+
+            if (!wholeBook) {
+                // Same pacing local generation uses, so "chapters ahead" means
+                // the same thing regardless of which backend is rendering.
+                awaitBufferRoom(bookId, audiobookId, plan.index)
+                currentCoroutineContext().ensureActive()
+            }
+
+            markChapterGenerating(audiobookId, plan.index)
+            publish(
+                book = book,
+                plans = plans,
+                sampleRate = SERVER_ESTIMATED_SAMPLE_RATE,
+                completedChars = completedChars,
+                totalChars = totalChars,
+                completedChapters = completedChapters,
+                currentChapter = plan.index,
+                durationMs = durationMs,
+                estimatedBytes = estimatedBytes,
+                status = AudiobookStatus.GENERATING
+            )
+
+            if (!wholeBook) {
+                val chapter = ServerChapter(plan.index, plan.chapterText())
+                val submission = jobId?.let { remoteClient.appendChapters(it, listOf(chapter)) }
+                    ?: remoteClient.createJob(engineId, narratorVoiceId, 1f, listOf(chapter))
+                        .onSuccess { id -> jobId = id }
+                        .map { }
+                submission.getOrElse { failure ->
+                    markFailed(bookId, serverFriendly(failure))
+                    return
+                }
+            }
+            val currentJobId = jobId ?: run {
+                markFailed(bookId, serverFriendly(IOException("No server job to poll")))
+                return
+            }
+
+            val chapterDurationMs = awaitServerChapter(currentJobId, plan.index).getOrElse { failure ->
+                markFailed(bookId, serverFriendly(failure))
+                return
+            }
+            val audio = remoteClient.downloadChapterAudio(currentJobId, plan.index).getOrElse { failure ->
+                markFailed(bookId, serverFriendly(failure))
+                return
+            }
+            currentCoroutineContext().ensureActive()
+
+            val tmp = storage.tmpFile(bookId, plan.index)
+            tmp.writeBytes(audio)
+            val finalFile = storage.chapterFile(bookId, plan.index)
+            finalFile.delete()
+            if (!tmp.renameTo(finalFile)) {
+                markFailed(bookId, serverFriendly(IOException("Could not publish ${finalFile.name}")))
+                return
+            }
+
+            markChapterComplete(audiobookId, plan.index, chapterDurationMs, finalFile.absolutePath)
+            completedChars += plan.charCount
+            durationMs += chapterDurationMs
+            completedChapters++
+            publish(
+                book = book,
+                plans = plans,
+                sampleRate = SERVER_ESTIMATED_SAMPLE_RATE,
+                completedChars = completedChars,
+                totalChars = totalChars,
+                completedChapters = completedChapters,
+                currentChapter = -1,
+                durationMs = durationMs,
+                estimatedBytes = estimatedBytes,
+                status = AudiobookStatus.GENERATING
+            )
+        }
+
+        database.audiobookDao.upsert(
+            AudiobookEntity(
+                id = audiobookId,
+                bookId = bookId,
+                status = COMPLETE,
+                progress = 1f,
+                outputUri = storage.bookDir(bookId).absolutePath,
+                durationMs = durationMs,
+                error = null,
+                createdAt = existingRow(audiobookId)?.createdAt ?: now(),
+                updatedAt = now()
+            )
+        )
+        _progress.value = AudiobookProgress(
+            bookId = bookId,
+            status = AudiobookStatus.COMPLETE,
+            completedChapters = plans.size,
+            chapterCount = plans.size,
+            currentChapter = -1,
+            fraction = 1f,
+            durationMs = durationMs,
+            estimatedDurationMs = estimatedDurationMs,
+            writtenBytes = storage.sizeBytes(bookId),
+            estimatedBytes = estimatedBytes,
+            updatedAt = now()
+        )
+    }
+
+    /** The utterances of a chapter, flattened back to plain text for the server API. */
+    private fun ChapterPlan.chapterText(): String = utterances.joinToString(" ") { it.text }
+
+    /**
+     * Polls a server job until [chapterIndex] is complete or failed. A simple
+     * poll for the same reason [awaitBufferRoom] is: this paces a background
+     * render, not anything latency-sensitive.
+     */
+    private suspend fun awaitServerChapter(jobId: String, chapterIndex: Int): Result<Long> {
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val status = remoteClient.jobStatus(jobId).getOrElse { return Result.failure(it) }
+            val chapter = status.chapters.firstOrNull { it.index == chapterIndex }
+            when {
+                chapter?.status == "complete" -> return Result.success(chapter.durationMs ?: 0L)
+                chapter?.status == "failed" ->
+                    return Result.failure(IOException(chapter.error ?: "Chapter failed on the server"))
+                status.status == "failed" || status.status == "cancelled" ->
+                    return Result.failure(IOException("Server job $jobId ${status.status}"))
+            }
+            delay(SERVER_POLL_MS)
+        }
+    }
+
+    /** Prefixed so a server failure is never mistaken for a local synthesis one. */
+    private fun serverFriendly(t: Throwable): String = "$SERVER_ERROR_PREFIX${t.message ?: GENERIC_ERROR}"
+
+    /**
      * Create the audiobook row (if absent) and reconcile chapter rows with the
      * freshly-planned chapter list. Chapters already COMPLETE or SKIPPED are
      * kept; anything else is reset to PENDING so a resume re-renders it rather
@@ -347,6 +544,7 @@ class AudiobookGenerator @Inject constructor(
         bookId: Int,
         plans: List<ChapterPlan>,
         startChapterIndex: Int,
+        endChapterIndex: Int,
         bufferChapters: Int
     ): Long {
         val existing = database.audiobookDao.getForBook(bookId)
@@ -361,6 +559,7 @@ class AudiobookGenerator @Inject constructor(
                 createdAt = now(),
                 updatedAt = now(),
                 startChapterIndex = startChapterIndex,
+                endChapterIndex = endChapterIndex,
                 bufferChapters = bufferChapters
             )
         )
@@ -370,9 +569,10 @@ class AudiobookGenerator @Inject constructor(
         // Only meaningful for a row just created above; an existing row's own
         // stored value is what every chapter below actually gets checked against.
         val effectiveStart = existing?.startChapterIndex ?: startChapterIndex
+        val effectiveEnd = existing?.endChapterIndex ?: endChapterIndex
         plans.forEach { plan ->
             val row = byIndex[plan.index]
-            val skip = plan.index < effectiveStart
+            val skip = plan.index < effectiveStart || (effectiveEnd >= 0 && plan.index > effectiveEnd)
             when {
                 row == null -> database.audiobookDao.upsertChapter(
                     AudiobookChapterEntity(
@@ -580,6 +780,18 @@ class AudiobookGenerator @Inject constructor(
 
         /** How often [awaitBufferRoom] rechecks playback position and the buffer size. */
         private const val BUFFER_POLL_MS = 2_000L
+
+        /** How often [awaitServerChapter] re-polls job status. */
+        private const val SERVER_POLL_MS = 2_000L
+
+        /**
+         * Server audio arrives as a finished WAV, so no real sample rate is ever
+         * read locally — this only feeds the cosmetic byte-size progress estimate.
+         */
+        private const val SERVER_ESTIMATED_SAMPLE_RATE = 24_000
+
+        /** Keeps a server failure from ever being read as a local synthesis one. */
+        private const val SERVER_ERROR_PREFIX = "Server: "
 
         const val NO_MODEL_ERROR = "No voice model installed. Download one in Voice settings first."
         const val DISK_FULL_ERROR = "Not enough storage space to finish this audiobook."

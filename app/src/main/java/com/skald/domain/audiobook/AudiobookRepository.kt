@@ -32,13 +32,14 @@ interface AudiobookRepository {
      * [engineId] pins this run to one voice/engine, as chosen in
      * [AudiobookVoiceOption] picker; null falls back to the user's globally
      * active voice (e.g. resuming a paused run keeps whatever it started with).
-     * [startChapterIndex] and [bufferChapters] only matter the first time a
+     * [startChapterIndex], [endChapterIndex], and [bufferChapters] only matter the first time a
      * book is generated — see [com.skald.data.audiobook.AudiobookGenerator.generate].
      */
     fun requestGeneration(
         bookId: Int,
         engineId: TtsEngineId? = null,
         startChapterIndex: Int = 0,
+        endChapterIndex: Int = -1,
         bufferChapters: Int = 0,
         force: Boolean = false
     )
@@ -78,6 +79,9 @@ interface AudiobookRepository {
 
     /** True when this book's audio is gone or was never generated. */
     suspend fun isAvailable(bookId: Int): Boolean
+
+    /** Finished chapter WAV files in chapter order, for export/sharing. */
+    suspend fun completedChapterFiles(bookId: Int): List<java.io.File>
 
     /* ---- playback of a generated audiobook ---- */
 
