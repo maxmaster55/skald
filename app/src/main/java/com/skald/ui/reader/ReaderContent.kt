@@ -103,6 +103,7 @@ fun ReaderContent(
     highlights: List<com.skald.domain.model.analysis.Highlight>,
     activeHighlight: com.skald.domain.model.analysis.Highlight?,
     askAi: com.skald.presentation.reader.AskAiState?,
+    recap: com.skald.presentation.reader.RecapState?,
     switchColorPreset: (SettingsEvent.OnSwitchColorPreset) -> Unit,
     menuVisibility: (ReaderEvent.OnMenuVisibility) -> Unit,
     leave: (ReaderEvent.OnLeave) -> Unit,
@@ -117,6 +118,8 @@ fun ReaderContent(
     askAiAboutSelection: (ReaderEvent.OnAskAiAboutSelection) -> Unit,
     askAiQuestion: (ReaderEvent.OnAskAiQuestion) -> Unit,
     dismissAskAi: (ReaderEvent.OnDismissAskAi) -> Unit,
+    showRecap: (ReaderEvent.OnShowRecap) -> Unit,
+    dismissRecap: (ReaderEvent.OnDismissRecap) -> Unit,
     searchSelection: (ReaderEvent.OnSearchSelection) -> Unit,
     showHighlight: (ReaderEvent.OnShowHighlight) -> Unit,
     dismissHighlight: (ReaderEvent.OnDismissHighlight) -> Unit,
@@ -219,6 +222,7 @@ fun ReaderContent(
             openDictionary = openDictionary,
             highlightSelection = highlightSelection,
             askAiAboutSelection = askAiAboutSelection,
+            showRecap = showRecap,
             searchSelection = searchSelection,
             showHighlight = showHighlight,
             showSettingsBottomSheet = showSettingsBottomSheet,
@@ -251,6 +255,12 @@ fun ReaderContent(
         state = askAi,
         ask = askAiQuestion,
         dismiss = dismissAskAi
+    )
+
+    ReaderRecapSheet(
+        state = recap,
+        bookTitle = book.title,
+        dismiss = dismissRecap
     )
 
     ReaderBackHandler(

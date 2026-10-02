@@ -189,6 +189,7 @@ private fun AiSettingsTab(
         onDownloadSearchModel = { ModelDownloadService.downloadSearchModel(context) },
         onDeepScanChange = model::setDeepScan,
         onOnlineMetadataChange = model::setOnlineMetadata,
+        onOfferRecapChange = model::setOfferRecap,
         onFastDecisionsChange = model::setFastDecisions,
         onWifiOnlyDownloadsChange = model::setWifiOnlyDownloads,
         onBrowseModels = { navigator.push(ModelBrowserScreen) },

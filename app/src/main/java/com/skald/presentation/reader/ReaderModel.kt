@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -33,7 +34,9 @@ import kotlinx.coroutines.withContext
 import com.skald.R
 import com.skald.core.helpers.coerceAndPreventNaN
 import com.skald.core.ui.UIText
+import com.skald.data.recap.RecapGenerator
 import com.skald.data.search.NovelRagService
+import com.skald.data.tts.TtsPreferences
 import com.skald.domain.model.analysis.Highlight
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.model.reader.ReaderText.Chapter
@@ -59,8 +62,13 @@ class ReaderModel @Inject constructor(
     private val getHistoryForBookUseCase: GetHistoryForBookUseCase,
     private val getChapterProgressUseCase: GetChapterProgressUseCase,
     private val analysisRepository: AnalysisRepository,
-    private val ragService: NovelRagService
+    private val ragService: NovelRagService,
+    private val recapGenerator: RecapGenerator,
+    private val ttsPreferences: TtsPreferences
 ) : ViewModel() {
+
+    /** The recap being written, so dismissing the sheet stops the model. */
+    private var recapJob: Job? = null
 
     private val mutex = Mutex()
 
@@ -328,6 +336,8 @@ class ReaderModel @Inject constructor(
 
                         LibraryScreen.refreshListChannel.trySend(0)
                         HistoryScreen.refreshListChannel.trySend(0)
+
+                        offerRecapIfReturning()
                     }
                 }
 
@@ -508,6 +518,7 @@ class ReaderModel @Inject constructor(
                             lockMenu = true
                         )
                     }
+                    recapGenerator.markRead(_state.value.book.id)
 
                     // Was `!= null`, which meant the final position was saved
                     // only when the book had *failed* to load — i.e. never for a
@@ -678,6 +689,15 @@ class ReaderModel @Inject constructor(
                     _state.update { it.copy(askAi = null) }
                 }
 
+                is ReaderEvent.OnShowRecap -> {
+                    startRecap(event.position, daysAway = null)
+                }
+
+                is ReaderEvent.OnDismissRecap -> {
+                    recapJob?.cancel()
+                    _state.update { it.copy(recap = null) }
+                }
+
                 is ReaderEvent.OnSearchSelection -> {
                     _effects.emit(ReaderEffect.OnNavigateToNovelSearch(event.selectedText))
                 }
@@ -703,6 +723,43 @@ class ReaderModel @Inject constructor(
         }.also { job ->
             eventStack.add(job)
             job.invokeOnCompletion { eventStack.remove(job) }
+        }
+    }
+
+    /**
+     * Opens the "Previously on…" sheet when the reader comes back to this book
+     * after [RECAP_AWAY_MS] or more, and records this visit either way. Only
+     * offered past the opening pages — there is nothing to recap at the start.
+     */
+    private suspend fun offerRecapIfReturning() {
+        val bookId = _state.value.book.id
+        val lastRead = recapGenerator.lastReadAt(bookId)
+        val now = System.currentTimeMillis()
+        recapGenerator.markRead(bookId, now)
+
+        val away = lastRead?.let { now - it } ?: return
+        if (away < RECAP_AWAY_MS) return
+        if (!ttsPreferences.offerRecap.first()) return
+        val position = _state.value.book.scrollIndex
+        if (position < RECAP_MIN_POSITION) return
+
+        startRecap(position, daysAway = (away / DAY_MS).toInt())
+    }
+
+    private suspend fun startRecap(position: Int, daysAway: Int?) {
+        recapJob?.cancel()
+        _state.update { it.copy(recap = RecapState(position = position, daysAway = daysAway)) }
+        recapJob = viewModelScope.launch {
+            val book = _state.value.book
+            val recap = runCatching {
+                recapGenerator.recap(book.id, book.title, _state.value.text, position)
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            _state.update { state ->
+                // The sheet may have been dismissed, or reopened elsewhere,
+                // while the model was writing.
+                if (state.recap?.position != position) state
+                else state.copy(recap = state.recap.copy(loading = false, recap = recap))
+            }
         }
     }
 
@@ -939,3 +996,11 @@ class ReaderModel @Inject constructor(
         }
     }
 }
+
+private const val DAY_MS = 24L * 60 * 60 * 1000
+
+/** Away this long and the reader is welcomed back with a recap. */
+private const val RECAP_AWAY_MS = 2 * DAY_MS
+
+/** Before this reader index there is too little read to recap. */
+private const val RECAP_MIN_POSITION = 10

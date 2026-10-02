@@ -1089,4 +1089,18 @@
     <string name="setup_voice_desc">The voice that reads your books aloud. You can change it later.</string>
     <string name="setup_voice_system">Phone\'s built-in voice (no download)</string>
     <string name="setup_voice_neural">Download a natural voice (%1$s, %2$d MB)</string>
+    <!-- Previously on… recap -->
+    <string name="recap_title">Previously on…</string>
+    <plurals name="recap_welcome_back">
+        <item quantity="one">Welcome back! It\'s been a day.</item>
+        <item quantity="other">Welcome back! It\'s been %1$d days.</item>
+    </plurals>
+    <string name="recap_writing">Writing your recap…</string>
+    <string name="recap_nothing_yet">You\'re near the start of the book, so there\'s nothing to recap yet.</string>
+    <string name="recap_no_model">Download a Questions model in Settings → AI to get a written summary. Here\'s where you left off:</string>
+    <string name="recap_left_off">Where you left off</string>
+    <string name="recap_characters">Characters so far</string>
+    <string name="recap_continue">Continue reading</string>
+    <string name="ai_offer_recap">Previously on… recaps</string>
+    <string name="ai_offer_recap_desc">When you come back to a book after 2 or more days, show a short recap of what you last read. Never mentions anything past where you stopped. Tap the reader\'s companion for a recap any time.</string>
 </resources>

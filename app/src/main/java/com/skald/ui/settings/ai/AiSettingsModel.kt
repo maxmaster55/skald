@@ -37,6 +37,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+/** The on/off AI preferences, carried together through the state combine. */
+private data class AiToggles(
+    val onlineMetadata: Boolean,
+    val gpu: Boolean,
+    val fastDecisions: Boolean,
+    val offerRecap: Boolean
+)
+
 /** One generation model — built in or added from the Hub. */
 data class LlmModelUi(
     val model: LlmModel,
@@ -66,6 +74,7 @@ data class AiSettingsState(
     val onlineMetadataEnabled: Boolean = true,
     val gpuEnabled: Boolean = true,
     val fastDecisionsEnabled: Boolean = true,
+    val offerRecapEnabled: Boolean = true,
     /** "manual" (default), "speed" or "quality" — see [com.skald.data.tts.TtsPreferences.modelPriority]. */
     val modelPriority: String = com.skald.data.tts.TtsPreferences.PRIORITY_MANUAL,
     /** "cpu", "xnnpack", "nnapi", or "auto" — see [com.skald.data.tts.TtsPreferences]. */
@@ -290,8 +299,9 @@ class AiSettingsModel @Inject constructor(
         combine(
             preferences.onlineMetadata,
             preferences.gpuAcceleration,
-            preferences.fastDecisions
-        ) { metadata, gpu, fast -> Triple(metadata, gpu, fast) },
+            preferences.fastDecisions,
+            preferences.offerRecap
+        ) { metadata, gpu, fast, recap -> AiToggles(metadata, gpu, fast, recap) },
         combine(
             preferences.qaModelId,
             preferences.modelPriority,
@@ -302,7 +312,7 @@ class AiSettingsModel @Inject constructor(
         ) { qaModelId, priority, ttsProvider, _ -> Triple(qaModelId, priority, ttsProvider) },
         combine(refresh, computeReports.reports, benchmarking) { _, reports, busy -> reports to busy }
     ) { deepScan, characterModelId, toggles, qaJoint, compute ->
-        val (onlineMetadata, gpu, fastDecisions) = toggles
+        val (onlineMetadata, gpu, fastDecisions, offerRecap) = toggles
         val (qaModelId, priority, ttsProvider) = qaJoint
         val (reports, busy) = compute
         val ttsProviderAuto = ttsProvider == com.skald.data.tts.TtsPreferences.PROVIDER_AUTO
@@ -312,6 +322,7 @@ class AiSettingsModel @Inject constructor(
             onlineMetadataEnabled = onlineMetadata,
             gpuEnabled = gpu,
             fastDecisionsEnabled = fastDecisions,
+            offerRecapEnabled = offerRecap,
             computeReports = reports,
             benchmarking = busy,
             modelPriority = priority,
@@ -387,6 +398,10 @@ class AiSettingsModel @Inject constructor(
 
     fun setOnlineMetadata(enabled: Boolean) = viewModelScope.launch {
         preferences.setOnlineMetadata(enabled)
+    }
+
+    fun setOfferRecap(enabled: Boolean) = viewModelScope.launch {
+        preferences.setOfferRecap(enabled)
     }
 
     fun setFastDecisions(enabled: Boolean) = viewModelScope.launch {

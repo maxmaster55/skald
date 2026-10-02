@@ -146,6 +146,15 @@ class TtsPreferences @Inject constructor(
     suspend fun setFastDecisions(enabled: Boolean) =
         store.edit { it[FAST_DECISIONS] = enabled }
 
+    /**
+     * Whether coming back to a book after a few days opens a "Previously on…"
+     * recap. On by default; the recap is also always one tap away from the
+     * reader's companion.
+     */
+    val offerRecap: Flow<Boolean> = store.data.map { it[OFFER_RECAP] ?: true }
+
+    suspend fun setOfferRecap(enabled: Boolean) = store.edit { it[OFFER_RECAP] = enabled }
+
     suspend fun setQaModelId(id: String) = store.edit { it[QA_MODEL_ID] = id }
 
     /**
@@ -267,6 +276,7 @@ class TtsPreferences @Inject constructor(
         val AI_SETUP_DONE = booleanPreferencesKey("ai_setup_done")
         val GPU_ACCELERATION = booleanPreferencesKey("gpu_acceleration")
         val FAST_DECISIONS = booleanPreferencesKey("fast_decisions")
+        val OFFER_RECAP = booleanPreferencesKey("offer_recap")
         val TTS_PROVIDER = stringPreferencesKey("tts_provider")
         val TTS_THREAD_COUNT = intPreferencesKey("tts_thread_count")
         val MODEL_PRIORITY = stringPreferencesKey("model_priority")

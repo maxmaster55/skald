@@ -76,6 +76,7 @@ fun AiSettingsLayout(
     onDownloadSearchModel: () -> Unit,
     onDeepScanChange: (Boolean) -> Unit,
     onOnlineMetadataChange: (Boolean) -> Unit,
+    onOfferRecapChange: (Boolean) -> Unit,
     onFastDecisionsChange: (Boolean) -> Unit,
     onWifiOnlyDownloadsChange: (Boolean) -> Unit,
     onBrowseModels: () -> Unit,
@@ -261,6 +262,13 @@ fun AiSettingsLayout(
                     subtitle = stringResource(R.string.ai_online_metadata_desc),
                     checked = state.onlineMetadataEnabled,
                     onChange = onOnlineMetadataChange
+                )
+
+                SettingRow(
+                    title = stringResource(R.string.ai_offer_recap),
+                    subtitle = stringResource(R.string.ai_offer_recap_desc),
+                    checked = state.offerRecapEnabled,
+                    onChange = onOfferRecapChange
                 )
 
                 SettingsSectionHeader(stringResource(R.string.ai_section_downloads))

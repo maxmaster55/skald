@@ -41,9 +41,25 @@ data class ReaderState(
     /** The highlight whose sheet is open, if any. */
     val activeHighlight: Highlight? = null,
     val askAi: AskAiState? = null,
+    /** The "Previously on…" sheet, when open. */
+    val recap: RecapState? = null,
 
     val bottomSheet: BottomSheet? = null,
     val drawer: Drawer? = null
+)
+
+/**
+ * A "Previously on…" recap being shown.
+ *
+ * [daysAway] is set when the sheet opened by itself because the reader came
+ * back after a break, and null when they asked for it.
+ */
+@Immutable
+data class RecapState(
+    val position: Int,
+    val daysAway: Int? = null,
+    val loading: Boolean = true,
+    val recap: com.skald.data.recap.Recap? = null
 )
 
 /** A question about a selected passage, and the model's answer to it. */
