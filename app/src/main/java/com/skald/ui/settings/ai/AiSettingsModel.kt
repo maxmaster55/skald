@@ -59,7 +59,7 @@ data class EmbeddingModelUi(
  * and "what answers my questions" are, and those happen to be answerable by the
  * same catalogue.
  */
-enum class AiJob { CHARACTERS, QUESTIONS, SEARCH, NARRATION }
+enum class AiJob { CHARACTERS, DECISIONS, QUESTIONS, SEARCH, NARRATION }
 
 data class AiSettingsState(
     val deepScanEnabled: Boolean = false,
@@ -78,6 +78,10 @@ data class AiSettingsState(
     val characterModelId: String = "",
     val qaModelId: String = "",
     val searchModelId: String = "",
+    /** The model quick decisions actually use, already resolved through "same as Characters". */
+    val decisionModelId: String = "",
+    /** True while quick decisions simply reuse the Characters model. */
+    val decisionFollowsCharacters: Boolean = true,
 
     /** What each model was actually measured doing, keyed by engine id. Empty means untested. */
     val computeReports: Map<String, com.skald.data.compute.ComputeReport> = emptyMap(),
@@ -116,6 +120,7 @@ data class AiSettingsState(
 
     val characterModel: LlmModelUi? get() = llm(characterModelId)
     val qaModel: LlmModelUi? get() = llm(qaModelId)
+    val decisionModel: LlmModelUi? get() = llm(decisionModelId)
     val searchModel: EmbeddingModelUi? get() = embedder(searchModelId)
 
     /** The deep scan is only usable once the model behind it is on disk. */
@@ -225,7 +230,12 @@ class AiSettingsModel @Inject constructor(
 
         val llms = analyzers.availableModels().filter { analyzers.isInstalled(it) }
         llms.bestFor(priority, key = { it.id }, quality = { modelFileFor(it).length() }, reports = reports)
-            ?.let { selectModel(AiJob.CHARACTERS, it) }
+            ?.let {
+                selectModel(AiJob.CHARACTERS, it)
+                // Only touch the decision model if the user chose one of their
+                // own; otherwise it keeps following Characters.
+                if (!analyzers.decisionModelFollowsCharacters) selectModel(AiJob.DECISIONS, it)
+            }
         llms.bestFor(priority, key = { it.id }, quality = { modelFileFor(it).length() }, reports = reports)
             ?.let { selectModel(AiJob.QUESTIONS, it) }
     }
@@ -282,9 +292,14 @@ class AiSettingsModel @Inject constructor(
             preferences.gpuAcceleration,
             preferences.fastDecisions
         ) { metadata, gpu, fast -> Triple(metadata, gpu, fast) },
-        combine(preferences.qaModelId, preferences.modelPriority, preferences.ttsProvider) {
-            qaModelId, priority, ttsProvider -> Triple(qaModelId, priority, ttsProvider)
-        },
+        combine(
+            preferences.qaModelId,
+            preferences.modelPriority,
+            preferences.ttsProvider,
+            // Not read for its value: the resolved model comes from the provider
+            // below. It is here so a change re-runs this block.
+            preferences.decisionModelId
+        ) { qaModelId, priority, ttsProvider, _ -> Triple(qaModelId, priority, ttsProvider) },
         combine(refresh, computeReports.reports, benchmarking) { _, reports, busy -> reports to busy }
     ) { deepScan, characterModelId, toggles, qaJoint, compute ->
         val (onlineMetadata, gpu, fastDecisions) = toggles
@@ -325,6 +340,8 @@ class AiSettingsModel @Inject constructor(
             // UI never has to know about that fallback.
             qaModelId = qaModelId.ifBlank { analyzers.qaModel.id },
             searchModelId = embeddings.selectedModel.id,
+            decisionModelId = analyzers.decisionModel.id,
+            decisionFollowsCharacters = analyzers.decisionModelFollowsCharacters,
 
             computeDevices = LlamaJni.computeDevices(),
             workingAccelerators = LlamaJni.workingAccelerators(),
@@ -357,6 +374,11 @@ class AiSettingsModel @Inject constructor(
     ) { s, download -> download?.takeIf { it.first == s.qaModelId }?.second }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val decisionModelDownload: StateFlow<com.skald.data.tts.TtsInstallState?> = combine(
+        state, ModelDownloadService.deepScanState
+    ) { s, download -> download?.takeIf { it.first == s.decisionModelId }?.second }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val searchModelDownload = ModelDownloadService.searchModelState
 
     fun setDeepScan(enabled: Boolean) = viewModelScope.launch {
@@ -382,8 +404,15 @@ class AiSettingsModel @Inject constructor(
         when (job) {
             AiJob.CHARACTERS -> analyzers.selectModel(model)
             AiJob.QUESTIONS -> analyzers.selectQaModel(model)
+            AiJob.DECISIONS -> analyzers.selectDecisionModel(model)
             AiJob.SEARCH, AiJob.NARRATION -> Unit
         }
+        refreshModels()
+    }
+
+    /** Quick decisions go back to reusing whichever model Characters uses. */
+    fun resetDecisionModel() {
+        analyzers.selectDecisionModel(null)
         refreshModels()
     }
 

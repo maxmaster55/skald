@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -66,10 +67,12 @@ fun AiSettingsLayout(
     state: AiSettingsState,
     characterModelDownload: TtsInstallState?,
     qaModelDownload: TtsInstallState?,
+    decisionModelDownload: TtsInstallState?,
     searchModelDownload: TtsInstallState?,
     onOpenPicker: (AiJob) -> Unit,
     onDownloadCharacterModel: () -> Unit,
     onDownloadQaModel: () -> Unit,
+    onDownloadDecisionModel: () -> Unit,
     onDownloadSearchModel: () -> Unit,
     onDeepScanChange: (Boolean) -> Unit,
     onOnlineMetadataChange: (Boolean) -> Unit,
@@ -107,6 +110,43 @@ fun AiSettingsLayout(
                 report = computeReports[state.characterModel?.model?.id],
                 onChange = { onOpenPicker(AiJob.CHARACTERS) },
                 onDownload = onDownloadCharacterModel
+            )
+        }
+
+        item(key = "job-decisions") {
+            val fast = state.fastDecisionsEnabled
+            val model = state.decisionModel
+            JobCard(
+                title = stringResource(R.string.ai_job_decisions),
+                description = stringResource(R.string.ai_job_decisions_desc),
+                modelName = model?.model?.displayName?.let {
+                    if (state.decisionFollowsCharacters) {
+                        stringResource(R.string.ai_model_same_as_characters_now, it)
+                    } else {
+                        it
+                    }
+                },
+                installed = model?.installed == true,
+                bytes = model?.model?.bytes ?: 0,
+                bytesOnDisk = model?.bytesOnDisk ?: 0,
+                download = decisionModelDownload,
+                report = computeReports[model?.model?.id],
+                onChange = { onOpenPicker(AiJob.DECISIONS) },
+                onDownload = onDownloadDecisionModel,
+                active = fast,
+                header = {
+                    SettingRow(
+                        title = stringResource(R.string.ai_fast_decisions),
+                        subtitle = if (fast) {
+                            stringResource(R.string.ai_fast_decisions_desc)
+                        } else {
+                            stringResource(R.string.ai_job_decisions_off)
+                        },
+                        checked = fast,
+                        horizontalPadding = 0.dp,
+                        onChange = onFastDecisionsChange
+                    )
+                }
             )
         }
 
@@ -201,40 +241,37 @@ fun AiSettingsLayout(
         }
 
         item(key = "features") {
-            SettingsSectionHeader(stringResource(R.string.ai_features))
+            Column {
+                SettingsSectionHeader(stringResource(R.string.ai_features))
 
-            SettingRow(
-                title = stringResource(R.string.tts_deep_scan),
-                subtitle = if (state.characterModelInstalled) {
-                    stringResource(R.string.tts_deep_scan_desc)
-                } else {
-                    stringResource(R.string.ai_deep_scan_requires)
-                },
-                checked = state.deepScanEnabled && state.characterModelInstalled,
-                enabled = state.characterModelInstalled,
-                onChange = onDeepScanChange
-            )
+                SettingRow(
+                    title = stringResource(R.string.tts_deep_scan),
+                    subtitle = if (state.characterModelInstalled) {
+                        stringResource(R.string.tts_deep_scan_desc)
+                    } else {
+                        stringResource(R.string.ai_deep_scan_requires)
+                    },
+                    checked = state.deepScanEnabled && state.characterModelInstalled,
+                    enabled = state.characterModelInstalled,
+                    onChange = onDeepScanChange
+                )
 
-            SettingRow(
-                title = stringResource(R.string.ai_online_metadata),
-                subtitle = stringResource(R.string.ai_online_metadata_desc),
-                checked = state.onlineMetadataEnabled,
-                onChange = onOnlineMetadataChange
-            )
+                SettingRow(
+                    title = stringResource(R.string.ai_online_metadata),
+                    subtitle = stringResource(R.string.ai_online_metadata_desc),
+                    checked = state.onlineMetadataEnabled,
+                    onChange = onOnlineMetadataChange
+                )
 
-            SettingRow(
-                title = stringResource(R.string.ai_fast_decisions),
-                subtitle = stringResource(R.string.ai_fast_decisions_desc),
-                checked = state.fastDecisionsEnabled,
-                onChange = onFastDecisionsChange
-            )
+                SettingsSectionHeader(stringResource(R.string.ai_section_downloads))
 
-            SettingRow(
-                title = stringResource(R.string.ai_wifi_only_downloads),
-                subtitle = stringResource(R.string.ai_wifi_only_downloads_desc),
-                checked = state.wifiOnlyDownloads,
-                onChange = onWifiOnlyDownloadsChange
-            )
+                SettingRow(
+                    title = stringResource(R.string.ai_wifi_only_downloads),
+                    subtitle = stringResource(R.string.ai_wifi_only_downloads_desc),
+                    checked = state.wifiOnlyDownloads,
+                    onChange = onWifiOnlyDownloadsChange
+                )
+            }
         }
 
         item(key = "storage-note") {
@@ -266,7 +303,11 @@ private fun JobCard(
     download: TtsInstallState?,
     report: ComputeReport?,
     onChange: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
+    /** False dims the model part of the card (the job is switched off). */
+    active: Boolean = true,
+    /** Optional content between the description and the model row, e.g. a switch. */
+    header: (@Composable () -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -288,104 +329,111 @@ private fun JobCard(
                 )
             )
 
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onChange),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    StyledText(
-                        text = modelName ?: stringResource(R.string.ai_model_none),
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1
-                    )
-                    StyledText(
-                        text = when {
-                            installed && bytesOnDisk > 0 ->
-                                stringResource(R.string.ai_model_installed) +
-                                    " · ${bytesOnDisk / 1_000_000} MB"
-
-                            installed -> stringResource(R.string.ai_model_installed)
-                            bytes > 0 -> stringResource(R.string.ai_model_not_installed) +
-                                " · ${bytes / 1_000_000} MB"
-
-                            else -> stringResource(R.string.ai_model_not_installed)
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = if (installed) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        ),
-                        maxLines = 1
-                    )
-                }
-                TextButton(onClick = onChange) {
-                    StyledText(stringResource(R.string.tts_change_voice))
-                }
+            if (header != null) {
+                Spacer(Modifier.height(4.dp))
+                header()
             }
 
-            if (download is TtsInstallState.Downloading) {
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { download.fraction },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
-                StyledText(
-                    text = "${download.bytesRead / 1_000_000} / " +
-                        "${download.totalBytes / 1_000_000} MB",
-                    style = MaterialTheme.typography.labelSmall
-                )
-            } else if (!installed) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDownload) {
-                        StyledText(stringResource(R.string.ai_download))
+            Column(Modifier.alpha(if (active) 1f else 0.5f)) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onChange),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        StyledText(
+                            text = modelName ?: stringResource(R.string.ai_model_none),
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1
+                        )
+                        StyledText(
+                            text = when {
+                                installed && bytesOnDisk > 0 ->
+                                    stringResource(R.string.ai_model_installed) +
+                                        " · ${bytesOnDisk / 1_000_000} MB"
+
+                                installed -> stringResource(R.string.ai_model_installed)
+                                bytes > 0 -> stringResource(R.string.ai_model_not_installed) +
+                                    " · ${bytes / 1_000_000} MB"
+
+                                else -> stringResource(R.string.ai_model_not_installed)
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = if (installed) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                    TextButton(onClick = onChange) {
+                        StyledText(stringResource(R.string.tts_change_voice))
                     }
                 }
-            }
 
-            Spacer(Modifier.height(12.dp))
-            val statusText = when {
-                report?.speedup != null ->
-                    "${report.chosen.name} · ${"%.1f".format(report.speedup)}x"
-
-                report != null -> report.chosen.name
-                else -> stringResource(R.string.ai_hardware_untested)
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StyledText(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (report?.accelerated == true) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                if (download is TtsInstallState.Downloading) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { download.fraction },
+                        modifier = Modifier.fillMaxWidth()
                     )
-                )
-                Spacer(Modifier.weight(1f))
-                Icon(
-                    imageVector = Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .graphicsLayer { rotationZ = if (expanded) 180f else 0f }
-                )
-            }
+                    Spacer(Modifier.height(4.dp))
+                    StyledText(
+                        text = "${download.bytesRead / 1_000_000} / " +
+                            "${download.totalBytes / 1_000_000} MB",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                } else if (!installed) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = onDownload) {
+                            StyledText(stringResource(R.string.ai_download))
+                        }
+                    }
+                }
 
-            if (expanded && report != null) {
-                Spacer(Modifier.height(4.dp))
-                Column(Modifier.fillMaxWidth()) {
-                    report.trials.forEach { trial ->
-                        TrialRow(trial = trial)
+                Spacer(Modifier.height(12.dp))
+                val statusText = when {
+                    report?.speedup != null ->
+                        "${report.chosen.name} · ${"%.1f".format(report.speedup)}x"
+
+                    report != null -> report.chosen.name
+                    else -> stringResource(R.string.ai_hardware_untested)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expanded = !expanded }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StyledText(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (report?.accelerated == true) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer { rotationZ = if (expanded) 180f else 0f }
+                    )
+                }
+
+                if (expanded && report != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Column(Modifier.fillMaxWidth()) {
+                        report.trials.forEach { trial ->
+                            TrialRow(trial = trial)
+                        }
                     }
                 }
             }
@@ -400,13 +448,14 @@ private fun SettingRow(
     subtitle: String,
     checked: Boolean,
     enabled: Boolean = true,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 20.dp,
     onChange: (Boolean) -> Unit
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled) { onChange(!checked) }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
