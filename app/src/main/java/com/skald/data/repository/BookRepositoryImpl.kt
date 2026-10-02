@@ -99,6 +99,26 @@ class BookRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun updateProgress(
+        bookId: Int,
+        progress: Float,
+        scrollIndex: Int,
+        scrollOffset: Int
+    ): Result<Unit> = runCatching {
+        withContext(Dispatchers.IO) {
+            database.bookDao.updateProgress(bookId, progress, scrollIndex, scrollOffset).also {
+                if (it == 0) throw Exception("Could not update progress in database.")
+            }
+        }
+        Unit
+    }
+
+    override suspend fun existsByFilePath(filePath: String): Result<Boolean> = runCatching {
+        withContext(Dispatchers.IO) {
+            database.bookDao.countByFilePath(filePath) > 0
+        }
+    }
+
     override suspend fun deleteBook(book: Book): Result<Unit> = runCatching {
         withContext(Dispatchers.IO) {
             database.bookDao.deleteBook(bookMapper.toBookEntity(book)).also {

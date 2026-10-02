@@ -28,19 +28,20 @@ class UpdateCoverImageUseCase @Inject constructor(
         bookRepository.getBook(bookId).mapCatching { book ->
             if (book.coverImage == coverImage) return
 
-            // Deleting old cover
-            book.coverImage?.let { coverImageHandler.deleteCover(it) }?.onFailure {
-                logW(TAG, "Could not delete old cover image with error: ${it.message}")
-            }
-
-            // Saving new cover
+            // Saving new cover first: if this fails, the book still points
+            // at its old (existing) cover file.
             val newCoverImage = coverImage?.let {
                 coverImageHandler.saveCover(it).getOrThrow()
             }
 
-            book.copy(coverImage = newCoverImage?.toUri())
-        }.mapCatching { newBook ->
+            book to book.copy(coverImage = newCoverImage?.toUri())
+        }.mapCatching { (oldBook, newBook) ->
             bookRepository.updateBook(newBook).getOrThrow()
+
+            // Old cover is deleted only once nothing references it anymore.
+            oldBook.coverImage?.let { coverImageHandler.deleteCover(it) }?.onFailure {
+                logW(TAG, "Could not delete old cover image with error: ${it.message}")
+            }
         }.fold(
             onSuccess = {
                 logI(TAG, "Successfully updated cover image of [$bookId].")

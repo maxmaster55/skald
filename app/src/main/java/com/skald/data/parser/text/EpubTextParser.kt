@@ -9,6 +9,7 @@
 package com.skald.data.parser.text
 
 import androidx.core.net.toUri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -88,15 +89,25 @@ class EpubTextParser @Inject constructor(
                     val deferredChapters = chapterEntries.mapIndexed { index, entry ->
                         async(dispatcher) {
                             yield()
-                            val queue = ConcurrentLinkedQueue<Pair<Int, List<ReaderText>>>()
-                            queue.parseZipEntry(
-                                zip = zip,
-                                index = index,
-                                entry = entry,
-                                imageEntries = imageEntries,
-                                chapterTitleMap = chapterTitleEntries
-                            )
-                            queue.toList().firstOrNull()?.second.orEmpty()
+                            // A broken chapter must only lose itself: an exception
+                            // escaping an async child would cancel the whole
+                            // coroutineScope and silently end the book early.
+                            try {
+                                val queue = ConcurrentLinkedQueue<Pair<Int, List<ReaderText>>>()
+                                queue.parseZipEntry(
+                                    zip = zip,
+                                    index = index,
+                                    entry = entry,
+                                    imageEntries = imageEntries,
+                                    chapterTitleMap = chapterTitleEntries
+                                )
+                                queue.toList().firstOrNull()?.second.orEmpty()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                logW(TAG, "Skipping chapter [${entry.name}]: ${e.message}.")
+                                emptyList()
+                            }
                         }
                     }
 
@@ -127,6 +138,9 @@ class EpubTextParser @Inject constructor(
             }
 
             logI(TAG, "Successfully finished streaming EPUB parsing.")
+        } catch (e: CancellationException) {
+            // Must reach the collector as cancellation, not a finished parse.
+            throw e
         } catch (e: Exception) {
             logE(TAG, "Could not stream-parse text with message: ${e.message}.")
         }
@@ -192,6 +206,8 @@ class EpubTextParser @Inject constructor(
 
             logI(TAG, "Successfully finished EPUB parsing.")
             readerText
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logE(TAG, "Could not parse text with message: ${e.message}.")
             emptyList()
@@ -222,13 +238,20 @@ class EpubTextParser @Inject constructor(
                 async(dispatcher) {
                     yield()
 
-                    unformattedText.parseZipEntry(
-                        zip = this@parseEpub,
-                        index = index,
-                        entry = entry,
-                        imageEntries = imageEntries,
-                        chapterTitleMap = chapterTitleEntries
-                    )
+                    // Same as in parseStream: one bad chapter must not cancel the rest.
+                    try {
+                        unformattedText.parseZipEntry(
+                            zip = this@parseEpub,
+                            index = index,
+                            entry = entry,
+                            imageEntries = imageEntries,
+                            chapterTitleMap = chapterTitleEntries
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logW(TAG, "Skipping chapter [${entry.name}]: ${e.message}.")
+                    }
 
                     yield()
                 }

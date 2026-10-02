@@ -42,4 +42,26 @@ interface BookDao {
     /** Genres as a JSON string array, matching StringListConverter's format. */
     @Query("UPDATE bookentity SET genres = :genres WHERE id = :bookId")
     suspend fun updateGenres(bookId: Int, genres: String): Int
+
+    /**
+     * Writes only the reading position. Whole-row updates from a stale Book
+     * snapshot would overwrite columns written concurrently by other
+     * features (genres from analysis, cover image).
+     */
+    @Query(
+        """
+        UPDATE bookentity
+        SET progress = :progress, scrollIndex = :scrollIndex, scrollOffset = :scrollOffset
+        WHERE id = :bookId
+    """
+    )
+    suspend fun updateProgress(
+        bookId: Int,
+        progress: Float,
+        scrollIndex: Int,
+        scrollOffset: Int
+    ): Int
+
+    @Query("SELECT COUNT(*) FROM bookentity WHERE filePath = :filePath")
+    suspend fun countByFilePath(filePath: String): Int
 }

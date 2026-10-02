@@ -50,6 +50,22 @@ interface BookRepository {
         book: Book
     ): Result<Unit>
 
+    /**
+     * Persists only the reading position, leaving every other column as it
+     * is in the database (unlike [updateBook], which rewrites the whole row
+     * from the given snapshot).
+     */
+    suspend fun updateProgress(
+        bookId: Int,
+        progress: Float,
+        scrollIndex: Int,
+        scrollOffset: Int
+    ): Result<Unit>
+
+    suspend fun existsByFilePath(
+        filePath: String
+    ): Result<Boolean>
+
     suspend fun deleteBook(
         book: Book
     ): Result<Unit>

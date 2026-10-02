@@ -26,6 +26,14 @@ class AddBookUseCase @Inject constructor(
 ) {
 
     suspend operator fun invoke(book: Book, coverImage: CoverImage?) {
+        // The same file can be queued twice (double tap, overlapping imports);
+        // a second row would show up as a duplicate in the library. A failed
+        // lookup is treated as "not present" so a DB hiccup can't block imports.
+        if (bookRepository.existsByFilePath(book.filePath).getOrDefault(false)) {
+            logW(TAG, "Skipping [${book.title}], a book with the same file path already exists.")
+            return
+        }
+
         logI(TAG, "Inserting [${book.title}].")
 
         val coverImageUri = coverImage?.let { coverImage ->

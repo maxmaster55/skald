@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,18 +41,19 @@ import com.skald.domain.repository.AnalysisRepository
 import com.skald.domain.use_case.book.GetBookUseCase
 import com.skald.domain.use_case.book.GetChapterProgressUseCase
 import com.skald.domain.use_case.book.GetTextUseCase
-import com.skald.domain.use_case.book.UpdateBookUseCase
+import com.skald.domain.use_case.book.UpdateBookProgressUseCase
 import com.skald.domain.use_case.history.GetHistoryForBookUseCase
 import com.skald.presentation.history.HistoryScreen
 import com.skald.presentation.library.LibraryScreen
 import com.skald.presentation.reader.model.Checkpoint
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
 @HiltViewModel
 class ReaderModel @Inject constructor(
-    private val updateBookUseCase: UpdateBookUseCase,
+    private val updateBookProgressUseCase: UpdateBookProgressUseCase,
     private val getTextUseCase: GetTextUseCase,
     private val getBookUseCase: GetBookUseCase,
     private val getHistoryForBookUseCase: GetHistoryForBookUseCase,
@@ -81,6 +83,16 @@ class ReaderModel @Inject constructor(
     @Volatile
     private var restoreUnsettled = false
 
+    /**
+     * True while the text is still being streamed in. Progress is a fraction
+     * of the text's length, so against a partial prefix it is wrong, and
+     * reaching the end of the prefix would be saved as 1.0 (finished).
+     * [calculateProgress] therefore keeps the stored value until the whole
+     * book has arrived.
+     */
+    @Volatile
+    private var textStreaming = false
+
     private val _state = MutableStateFlow(ReaderState())
     val state = _state.asStateFlow()
 
@@ -89,7 +101,12 @@ class ReaderModel @Inject constructor(
 
     private var scrollJob: Job? = null
     private var highlightsJob: Job? = null
-    private val eventStack = mutableListOf<Job>()
+
+    // Appended to on Main (onEvent) but iterated from Dispatchers.Default
+    // (init/clear), so it must tolerate concurrent modification; a
+    // copy-on-write list iterates over a snapshot. Finished jobs remove
+    // themselves so it doesn't grow for the lifetime of the screen.
+    private val eventStack = CopyOnWriteArrayList<Job>()
 
     fun onEvent(event: ReaderEvent) {
         viewModelScope.launch {
@@ -111,8 +128,12 @@ class ReaderModel @Inject constructor(
                         // later exact re-snap only happens if the user hasn't moved.
                         var provisionalIndex = -1
                         restoreUnsettled = false
+                        textStreaming = true
 
-                        getTextUseCase.stream(_state.value.book.id).collect { chunk ->
+                        // onCompletion also runs on cancellation, so the flag can't stay stuck.
+                        getTextUseCase.stream(_state.value.book.id).onCompletion {
+                            textStreaming = false
+                        }.collect { chunk ->
                             ensureActive()
                             if (chunk.isEmpty()) return@collect
                             receivedAny = true
@@ -303,7 +324,7 @@ class ReaderModel @Inject constructor(
                             }
                         }
 
-                        updateBookUseCase(_state.value.book)
+                        saveProgress()
 
                         LibraryScreen.refreshListChannel.trySend(0)
                         HistoryScreen.refreshListChannel.trySend(0)
@@ -376,6 +397,10 @@ class ReaderModel @Inject constructor(
 
                 is ReaderEvent.OnChangeProgress -> {
                     withContext(Dispatchers.Default) {
+                        // Same rule as commitProgress: the current position is
+                        // still a guess, so it must not replace the saved one.
+                        if (restoreUnsettled) return@withContext
+
                         _state.update {
                             it.copy(
                                 book = it.book.copy(
@@ -386,7 +411,7 @@ class ReaderModel @Inject constructor(
                             )
                         }
 
-                        updateBookUseCase(_state.value.book)
+                        saveProgress()
 
                         LibraryScreen.refreshListChannel.trySend(300)
                         HistoryScreen.refreshListChannel.trySend(300)
@@ -488,8 +513,11 @@ class ReaderModel @Inject constructor(
                     // only when the book had *failed* to load — i.e. never for a
                     // book actually being read. Leaving the reader now persists
                     // the position, as the other three guards always intended.
+                    // Backing out mid-load leaves the reader on a guessed spot
+                    // ([restoreUnsettled]); saving it would overwrite the real bookmark.
                     if (
                         !_state.value.isLoading &&
+                        !restoreUnsettled &&
                         _state.value.listState.layoutInfo.totalItemsCount > 0 &&
                         _state.value.text.isNotEmpty() &&
                         _state.value.errorMessage == null
@@ -504,7 +532,7 @@ class ReaderModel @Inject constructor(
                             )
                         }
 
-                        updateBookUseCase(_state.value.book)
+                        saveProgress()
 
                         LibraryScreen.refreshListChannel.trySend(0)
                         HistoryScreen.refreshListChannel.trySend(0)
@@ -672,7 +700,10 @@ class ReaderModel @Inject constructor(
                     _state.update { it.copy(activeHighlight = null) }
                 }
             }
-        }.also { eventStack.add(it) }
+        }.also { job ->
+            eventStack.add(job)
+            job.invokeOnCompletion { eventStack.remove(job) }
+        }
     }
 
     fun init(bookId: Int, startReaderIndex: Int = -1) {
@@ -716,11 +747,11 @@ class ReaderModel @Inject constructor(
     }
 
     suspend fun clear() {
-        eventStack.forEach { job ->
+        // Snapshot: new events may be appended while we wait on the joins.
+        eventStack.toList().forEach { job ->
             job.cancel()
             job.join()
         }
-        eventStack.clear()
         _state.update { ReaderState() }
     }
 
@@ -775,10 +806,21 @@ class ReaderModel @Inject constructor(
             )
         }
 
-        updateBookUseCase(_state.value.book)
+        saveProgress()
 
         LibraryScreen.refreshListChannel.trySend(0)
         HistoryScreen.refreshListChannel.trySend(0)
+    }
+
+    /** Writes just the position columns of the current book, see [UpdateBookProgressUseCase]. */
+    private suspend fun saveProgress() {
+        val book = _state.value.book
+        updateBookProgressUseCase(
+            bookId = book.id,
+            progress = book.progress,
+            scrollIndex = book.scrollIndex,
+            scrollOffset = book.scrollOffset
+        )
     }
 
     fun findChapterIndexAndLength(index: Int): Pair<Int, Int> {
@@ -871,6 +913,7 @@ class ReaderModel @Inject constructor(
     private fun calculateProgress(firstVisibleItemIndex: Int? = null): Float {
         if (
             _state.value.isLoading ||
+            textStreaming ||
             _state.value.listState.layoutInfo.totalItemsCount == 0 ||
             _state.value.text.isEmpty() ||
             _state.value.errorMessage != null
