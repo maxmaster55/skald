@@ -26,7 +26,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+private val importMutex = Mutex()
 
 private const val TAG = "OnlineBookImporter"
 private const val BOOKS_DIR = "books"
@@ -200,7 +204,10 @@ class OnlineBookImporter @Inject constructor(
      */
     suspend fun importMetadataOnly(book: OnlineBook, coverUrl: String?): Result<Int> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            // The exists-check and addBook must be one atomic step: two racing
+            // triggers (chapter list + download) both saw "not imported" and
+            // shelved duplicate library rows.
+            importMutex.withLock { runCatching {
                 importedBookIdFor(book.remoteId)?.let { existing ->
                     logI(TAG, "[${book.title}] is already imported as book [$existing].")
                     return@runCatching existing
@@ -247,7 +254,7 @@ class OnlineBookImporter @Inject constructor(
                 writeMeta(readMeta(book.remoteId)!!.copy(bookId = bookId))
                 logI(TAG, "Metadata-only import of [${book.title}] as book [$bookId].")
                 bookId
-            }.onFailure { logE(TAG, "Metadata import failed: ${it.message}") }
+            }.onFailure { logE(TAG, "Metadata import failed: ${it.message}") } }
         }
 
     /**

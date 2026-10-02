@@ -8,7 +8,13 @@
 
 package com.skald.ui.start
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -105,10 +111,29 @@ fun StartAiModels(
         }
     }
 
+    val finish = {
+        model.finishSetup()
+        navigateForward()
+    }
+    // POST_NOTIFICATIONS is a runtime permission on Android 13+; without it the
+    // download/analysis/narration foreground notifications are all hidden. Asked
+    // here, once setup is done and the user is about to start those jobs. The
+    // answer never blocks setup: it continues whether granted or denied.
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { finish() }
+
     StartSettingsScaffold(
         navigateForward = {
-            model.finishSetup()
-            navigateForward()
+            val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            if (needsPermission) {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                finish()
+            }
         },
         continueEnabled = ui?.complete == true
     ) {

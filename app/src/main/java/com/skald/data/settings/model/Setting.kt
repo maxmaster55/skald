@@ -45,6 +45,14 @@ class Setting<T, P>(
             (initSetting ?: setSetting)(serialize(default))
             return
         }
-        _value.update { deserialize(value) }
+        // A stale stored value (e.g. an enum constant renamed in an update)
+        // must not crash startup: keep the in-memory default and leave the
+        // stored value untouched.
+        val parsed = try {
+            deserialize(value)
+        } catch (e: Exception) {
+            return
+        }
+        _value.update { parsed }
     }
 }

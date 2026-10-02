@@ -24,8 +24,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "OnlineSourceRepository"
+
+private const val MAX_PARALLEL_SEARCHES = 8
+private const val SEARCH_TIMEOUT_MS = 10_000L
 
 @Singleton
 class OnlineSourceRepositoryImpl @Inject constructor(
@@ -54,11 +60,23 @@ class OnlineSourceRepositoryImpl @Inject constructor(
             emit(Result.success(emptyList()))
             return@flow
         }
+        // Up to ~170 catalogs run blocking requests; unbounded they saturate
+        // Dispatchers.IO (starving every other network/disk job) and the sweep
+        // waits on the slowest site. Cap concurrency and give each its own
+        // deadline so one dead mirror can't hold the whole result back.
+        val permits = Semaphore(MAX_PARALLEL_SEARCHES)
         val perSource = coroutineScope {
             ids.map { id ->
                 async {
                     try {
-                        resolve(id).search(query).getOrThrow()
+                        permits.withPermit {
+                            withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                                resolve(id).search(query).getOrThrow()
+                            }
+                        } ?: run {
+                            logE(TAG, "Search on [$id] timed out.")
+                            null
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
