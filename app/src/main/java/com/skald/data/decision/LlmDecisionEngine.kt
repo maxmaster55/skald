@@ -31,7 +31,7 @@ class LlmDecisionEngine @Inject constructor(
 
     override val id: String = "llm-logits"
 
-    override suspend fun isAvailable(): Boolean = llm.isAvailable()
+    override suspend fun isAvailable(): Boolean = llm.isDecisionModelAvailable()
 
     override suspend fun choose(
         state: String,

@@ -149,6 +149,24 @@ class TtsPreferences @Inject constructor(
     suspend fun setQaModelId(id: String) = store.edit { it[QA_MODEL_ID] = id }
 
     /**
+     * The model that makes fast decisions (genre, character checks). Empty
+     * means "same as the character model" — the small, fast one — since a
+     * decision is one forward pass and rarely benefits from a bigger model.
+     */
+    val decisionModelId: Flow<String> = store.data.map { it[DECISION_MODEL_ID] ?: "" }
+
+    suspend fun setDecisionModelId(id: String) = store.edit { it[DECISION_MODEL_ID] = id }
+
+    /**
+     * Whether the user has been through the AI part of first-run setup and
+     * made a choice for every required option. Lets the welcome flow insist on
+     * a decision once, without nagging on every launch.
+     */
+    val aiSetupDone: Flow<Boolean> = store.data.map { it[AI_SETUP_DONE] ?: false }
+
+    suspend fun setAiSetupDone(done: Boolean) = store.edit { it[AI_SETUP_DONE] = done }
+
+    /**
      * ONNX Runtime execution provider for speech synthesis: "cpu" or "nnapi".
      *
      * CPU by default. Every engine already synthesises faster than playback, so
@@ -245,6 +263,8 @@ class TtsPreferences @Inject constructor(
         val ONLINE_METADATA = booleanPreferencesKey("online_metadata")
         val EMBEDDING_MODEL_ID = stringPreferencesKey("embedding_model_id")
         val QA_MODEL_ID = stringPreferencesKey("qa_model_id")
+        val DECISION_MODEL_ID = stringPreferencesKey("decision_model_id")
+        val AI_SETUP_DONE = booleanPreferencesKey("ai_setup_done")
         val GPU_ACCELERATION = booleanPreferencesKey("gpu_acceleration")
         val FAST_DECISIONS = booleanPreferencesKey("fast_decisions")
         val TTS_PROVIDER = stringPreferencesKey("tts_provider")

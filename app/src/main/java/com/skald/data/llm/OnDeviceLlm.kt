@@ -60,6 +60,19 @@ class OnDeviceLlm @Inject constructor(
 
     private var handle: Long = 0L
 
+    /** Absolute path [handle] was loaded from; null when nothing is loaded. */
+    private var loadedPath: String? = null
+
+    /**
+     * True when the user's decision model is a GGUF llama.cpp can open. A LiteRT
+     * bundle cannot expose logits, so it counts as unavailable rather than being
+     * swapped for some other model behind the user's back.
+     */
+    fun isDecisionModelAvailable(): Boolean {
+        val file = analyzers.decisionModelFile
+        return file.exists() && !file.isLiteRtLmModel() && LlamaJni.available
+    }
+
     /** False until the user has downloaded the model in AI settings. */
     fun isAvailable(): Boolean {
         val file = analyzers.qaModelFile
@@ -123,20 +136,16 @@ class OnDeviceLlm @Inject constructor(
      * One forward pass over an already-templated [prompt] that ends where the
      * answer starts; returns the next-token log-score of each of [labels].
      *
-     * Needs llama.cpp: LiteRT-LM cannot expose logits, so a LiteRT bundle is
-     * decided by the GGUF model on disk (same fallback as [generate]) or fails.
-     * Shares [generate]'s handle, mutex and idle timer.
+     * Uses the user's decision model ([CharacterAnalyzerProvider.decisionModelFile]).
+     * LiteRT-LM cannot expose logits, so a LiteRT bundle there fails outright
+     * instead of quietly deciding with a different model. Shares [generate]'s
+     * mutex and idle timer; the native handle is swapped if the files differ.
      */
     suspend fun decide(prompt: String, labels: Array<String>): Result<FloatArray> =
         mutex.withLock {
             idleRelease?.cancel()
             val startedAt = System.currentTimeMillis()
-            val primary = analyzers.qaModelFile
-            val modelFile = if (primary.isLiteRtLmModel()) {
-                analyzers.modelFileFor(analyzers.selectedLlmModel)
-            } else {
-                primary
-            }
+            val modelFile = analyzers.decisionModelFile
             if (!LlamaJni.available || !modelFile.exists() || modelFile.isLiteRtLmModel()) {
                 return@withLock Result.failure<FloatArray>(
                     IllegalStateException("no llama.cpp model available for decisions")
@@ -188,7 +197,16 @@ class OnDeviceLlm @Inject constructor(
 
     private suspend fun ensureLoaded(modelFile: File): Long = withContext(Dispatchers.IO) {
         synchronized(this@OnDeviceLlm) {
-            if (handle != 0L) return@withContext handle
+            // generate() (QA model) and decide() (decision model) can name
+            // different files. Reusing the cached handle for the wrong one would
+            // silently answer with the other model, so a different path frees the
+            // old handle first. Callers hold [mutex], so nothing is mid-flight.
+            if (handle != 0L) {
+                if (loadedPath == modelFile.absolutePath) return@withContext handle
+                LlamaJni.nativeFree(handle)
+                handle = 0L
+                loadedPath = null
+            }
             val created = LlamaJni.nativeInit(
                 modelPath = modelFile.absolutePath,
                 nCtx = N_CTX,
@@ -198,6 +216,7 @@ class OnDeviceLlm @Inject constructor(
             )
             if (created == 0L) throw IllegalStateException("llama.cpp failed to load model")
             handle = created
+            loadedPath = modelFile.absolutePath
             created
         }
     }
@@ -230,6 +249,7 @@ class OnDeviceLlm @Inject constructor(
                 LlamaJni.nativeFree(handle)
                 handle = 0L
             }
+            loadedPath = null
         }
     }
 

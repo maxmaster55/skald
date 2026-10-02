@@ -11,6 +11,7 @@ import android.app.Application
 import com.skald.core.log.logD
 import com.skald.data.llm.IsolatedVulkanGenerator
 import com.skald.data.llm.LlamaJni
+import com.skald.data.llm.isLiteRtLmModel
 import com.skald.data.llm.workingAccelerators
 import com.skald.domain.tts.narration.analysis.CharacterAnalyzer
 import com.skald.domain.tts.narration.analysis.HeuristicCharacterAnalyzer
@@ -123,6 +124,34 @@ class CharacterAnalyzerProvider @Inject constructor(
     }
 
     /**
+     * The model behind fast (System One) decisions: genre and character checks.
+     *
+     * Its own choice, because a decision is a single forward pass and the
+     * trade-off differs from both other jobs — but it falls back to the
+     * character model, the small fast one, so nobody has to pick it.
+     */
+    val decisionModel: com.skald.data.models.LlmModel
+        get() = availableModels().firstOrNull { it.id == decisionModelId }
+            ?: selectedLlmModel
+
+    val decisionModelFile: File get() = modelFileFor(decisionModel)
+
+    /** Whether [decisionModel] follows the character model rather than being chosen. */
+    val decisionModelFollowsCharacters: Boolean
+        get() = availableModels().none { it.id == decisionModelId }
+
+    /** Null resets to "same as the character model". */
+    fun selectDecisionModel(model: com.skald.data.models.LlmModel?) {
+        decisionModelId = model?.id.orEmpty()
+        runBlocking { preferences.setDecisionModelId(decisionModelId) }
+        logD(TAG, "decision model: ${decisionModelId.ifEmpty { "(follows characters)" }}")
+    }
+
+    /** Seeded empty (follow the character model); corrected by [init]. */
+    @Volatile
+    private var decisionModelId: String = ""
+
+    /**
      * Seeded empty — meaning "no override, fall back to [selectedLlmModel]" —
      * and corrected once [init]'s collector loads the persisted value, rather
      * than a `runBlocking` DataStore read taken while Hilt builds this
@@ -168,6 +197,9 @@ class CharacterAnalyzerProvider @Inject constructor(
         scope.launch { restoreSelection() }
         scope.launch {
             qaModelId = runCatching { preferences.qaModelId.first() }.getOrDefault("")
+        }
+        scope.launch {
+            decisionModelId = runCatching { preferences.decisionModelId.first() }.getOrDefault("")
         }
     }
 
@@ -398,11 +430,18 @@ class CharacterAnalyzerProvider @Inject constructor(
         // the preference's own default, if the store cannot be read.
         val fastDecisions = runCatching { runBlocking { preferences.fastDecisions.first() } }
             .getOrDefault(true)
-        logD(TAG, "deepScanAnalyzer: llmOk=$llmOk installed=$installed layers=$layers useIsolate=$useIsolate model=${modelFile.absolutePath}")
-        return if (llmOk && installed) {
+        // With fast decisions on, verification reads logits from the user's
+        // decision model, so that is the file the analyzer must load. A LiteRT
+        // bundle can't give logits, so it keeps the character model instead.
+        val decisionFile = decisionModelFile
+        val useDecisionFile = fastDecisions && decisionFile.exists() && !decisionFile.isLiteRtLmModel()
+        val analyzerFile = if (useDecisionFile) decisionFile else modelFile
+        val analyzerReady = if (useDecisionFile) true else installed
+        logD(TAG, "deepScanAnalyzer: llmOk=$llmOk installed=$installed layers=$layers useIsolate=$useIsolate model=${analyzerFile.absolutePath} (${if (useDecisionFile) "decision" else "character"} model)")
+        return if (llmOk && analyzerReady) {
             LlamaCharacterAnalyzer(
                 application,
-                modelFile,
+                analyzerFile,
                 gpuLayers = layers,
                 isolatedVulkan = if (useIsolate) isolatedVulkan else null,
                 useDecisions = fastDecisions
