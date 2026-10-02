@@ -26,6 +26,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import javax.inject.Inject
 
 
@@ -136,10 +138,26 @@ class ChatModel @Inject constructor(
         switchBook(book.id, book.title)
     }
 
+    /**
+     * Re-reads whether a question-answering model is usable.
+     *
+     * Checked when the screen comes back into view, not only once when this
+     * model was created: picking or downloading a model in AI settings and
+     * returning here used to leave the "no model" banner up until the app was
+     * restarted, as if the choice had not taken.
+     */
+    fun refreshModelAvailability() {
+        viewModelScope.launch {
+            val available = withContext(Dispatchers.IO) { ragService.isAvailable() }
+            _state.update { it.copy(modelAvailable = available) }
+        }
+    }
+
     fun sendMessage(text: String) {
         val current = _state.value
         val bookId = current.bookId
         if (bookId == null || text.isBlank() || current.generating) return
+        refreshModelAvailability()
 
         // Claim the generating slot synchronously, before any database work is
         // launched, so rapid taps cannot enqueue duplicate questions.

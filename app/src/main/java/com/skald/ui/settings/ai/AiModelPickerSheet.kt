@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.skald.R
+import com.skald.data.llm.isLiteRtLmModel
 import com.skald.data.analysis.EmbeddingChoice
 import com.skald.data.compute.ComputeReport
 import com.skald.data.embeddings.Accelerator
@@ -149,7 +150,15 @@ fun AiModelPickerSheet(
                             )
                         }
                     }
-                    items(state.llmModels, key = { it.model.id }) { row ->
+                    // Quick decisions read per-option scores from llama.cpp. A
+                    // LiteRT bundle can only generate text, so offering one here
+                    // would let the user pick a model that silently never decides.
+                    val rows = if (job == AiJob.DECISIONS) {
+                        state.llmModels.filterNot { java.io.File(it.model.fileName).isLiteRtLmModel() }
+                    } else {
+                        state.llmModels
+                    }
+                    items(rows, key = { it.model.id }) { row ->
                         PickerRow(
                             name = row.model.displayName,
                             description = row.model.description,

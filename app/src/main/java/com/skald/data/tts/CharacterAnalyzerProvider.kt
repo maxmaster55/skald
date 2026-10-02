@@ -82,13 +82,17 @@ class CharacterAnalyzerProvider @Inject constructor(
      * Every model the picker can offer: the two that ship with the app, plus
      * whatever the user added from the Hub.
      */
-    fun availableModels(): List<com.skald.data.models.LlmModel> =
-        DeepScanModel.entries.map { it.toLlmModel() } +
+    fun availableModels(): List<com.skald.data.models.LlmModel> {
+        awaitRestored()
+        return DeepScanModel.entries.map { it.toLlmModel() } +
             cachedCustomModels.filter { it.kind == com.skald.data.models.ModelKind.GENERATION }
+    }
 
     /** Embedders added from the Hub, for the embedding picker. */
-    fun customEmbeddingModels(): List<com.skald.data.models.LlmModel> =
-        cachedCustomModels.filter { it.kind == com.skald.data.models.ModelKind.EMBEDDING }
+    fun customEmbeddingModels(): List<com.skald.data.models.LlmModel> {
+        awaitRestored()
+        return cachedCustomModels.filter { it.kind == com.skald.data.models.ModelKind.EMBEDDING }
+    }
 
     /** The selected model in uniform form, whether built-in or user-added. */
     val selectedLlmModel: com.skald.data.models.LlmModel
@@ -96,6 +100,7 @@ class CharacterAnalyzerProvider @Inject constructor(
             ?: DeepScanModel.DEFAULT.toLlmModel()
 
     fun selectModel(model: com.skald.data.models.LlmModel) {
+        awaitRestored()
         if (model.id == selectedModelId) return
         selectedModelId = model.id
         DeepScanModel.entries.firstOrNull { it.id == model.id }?.let { selectedModel = it }
@@ -119,6 +124,7 @@ class CharacterAnalyzerProvider @Inject constructor(
     val qaModelFile: File get() = modelFileFor(qaModel)
 
     fun selectQaModel(model: com.skald.data.models.LlmModel?) {
+        awaitRestored()
         qaModelId = model?.id.orEmpty()
         runBlocking { preferences.setQaModelId(qaModelId) }
     }
@@ -142,6 +148,7 @@ class CharacterAnalyzerProvider @Inject constructor(
 
     /** Null resets to "same as the character model". */
     fun selectDecisionModel(model: com.skald.data.models.LlmModel?) {
+        awaitRestored()
         decisionModelId = model?.id.orEmpty()
         runBlocking { preferences.setDecisionModelId(decisionModelId) }
         logD(TAG, "decision model: ${decisionModelId.ifEmpty { "(follows characters)" }}")
@@ -192,14 +199,39 @@ class CharacterAnalyzerProvider @Inject constructor(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
     )
 
+    /**
+     * Completes once the persisted choices and the user's added models have
+     * been read.
+     *
+     * Every model lookup waits on it. Before it existed, a lookup made in the
+     * first moments after launch — the Ask screen checking for a model, say —
+     * saw an empty list of added models, could not find the chosen id, and
+     * fell back to the default Qwen; restoring the character model did the
+     * same and then wrote that default back over the user's choice. The wait
+     * is normally already over (two small DataStore reads at startup), and is
+     * bounded so a wedged store degrades to the old behaviour, not a hang.
+     */
+    private val restored = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    private fun awaitRestored() {
+        if (restored.isCompleted) return
+        runBlocking { kotlinx.coroutines.withTimeoutOrNull(RESTORE_WAIT_MS) { restored.await() } }
+    }
+
     init {
-        scope.launch { customModels.models.collect { cachedCustomModels = it } }
-        scope.launch { restoreSelection() }
         scope.launch {
-            qaModelId = runCatching { preferences.qaModelId.first() }.getOrDefault("")
-        }
-        scope.launch {
-            decisionModelId = runCatching { preferences.decisionModelId.first() }.getOrDefault("")
+            try {
+                // Added models first: restoring a selection needs to know
+                // whether its id names one of them.
+                cachedCustomModels = runCatching { customModels.models.first() }
+                    .getOrDefault(emptyList())
+                restoreSelection()
+                qaModelId = runCatching { preferences.qaModelId.first() }.getOrDefault("")
+                decisionModelId = runCatching { preferences.decisionModelId.first() }.getOrDefault("")
+            } finally {
+                restored.complete(Unit)
+            }
+            customModels.models.collect { cachedCustomModels = it }
         }
     }
 
@@ -459,18 +491,30 @@ class CharacterAnalyzerProvider @Inject constructor(
      */
     private suspend fun restoreSelection() {
         val id = preferences.deepScanModelId.first()
-        val model = DeepScanModel.fromId(id)
-        if (model.id != id) {
-            // Persisted value pointed at a model we no longer ship; write the
-            // default back so the setting and the catalog agree again.
-            preferences.setDeepScanModelId(model.id)
+        val builtIn = DeepScanModel.entries.firstOrNull { it.id == id }
+        when {
+            builtIn != null -> {
+                selectedModel = builtIn
+                selectedModelId = id
+            }
+            // A model added from the Hub. It is not a DeepScanModel, so
+            // [selectedModel] keeps the default; everything that resolves files
+            // goes through [selectedLlmModel], which finds it by id.
+            cachedCustomModels.any { it.id == id } -> selectedModelId = id
+            else -> {
+                // Persisted value pointed at a model that no longer exists;
+                // write the default back so the setting and the catalog agree.
+                val model = DeepScanModel.DEFAULT
+                if (id.isNotEmpty()) preferences.setDeepScanModelId(model.id)
+                selectedModel = model
+                selectedModelId = model.id
+            }
         }
-        selectedModel = model
-        selectedModelId = model.id
     }
 
     private companion object {
         const val TAG = "CharacterAnalyzerProvider"
+        const val RESTORE_WAIT_MS = 2_000L
         const val BENCHMARK_CONTEXT = 512
         const val BENCHMARK_TOKENS = 8
         const val BENCHMARK_PROMPT =
