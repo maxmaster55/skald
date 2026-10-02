@@ -394,13 +394,18 @@ class CharacterAnalyzerProvider @Inject constructor(
         val vulkanOk = LlamaJni.hasWorkingVulkan() && !isolatedVulkan.vulkanIsolateFailed()
         val layers = gpuLayers(isolateAware = vulkanOk)
         val useIsolate = layers > 0 && vulkanOk
+        // Same non-suspend read pattern as gpuLayers(). Defaults to on, matching
+        // the preference's own default, if the store cannot be read.
+        val fastDecisions = runCatching { runBlocking { preferences.fastDecisions.first() } }
+            .getOrDefault(true)
         logD(TAG, "deepScanAnalyzer: llmOk=$llmOk installed=$installed layers=$layers useIsolate=$useIsolate model=${modelFile.absolutePath}")
         return if (llmOk && installed) {
             LlamaCharacterAnalyzer(
                 application,
                 modelFile,
                 gpuLayers = layers,
-                isolatedVulkan = if (useIsolate) isolatedVulkan else null
+                isolatedVulkan = if (useIsolate) isolatedVulkan else null,
+                useDecisions = fastDecisions
             )
         } else null
     }

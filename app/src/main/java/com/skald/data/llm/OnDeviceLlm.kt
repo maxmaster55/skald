@@ -120,6 +120,44 @@ class OnDeviceLlm @Inject constructor(
         }
 
     /**
+     * One forward pass over an already-templated [prompt] that ends where the
+     * answer starts; returns the next-token log-score of each of [labels].
+     *
+     * Needs llama.cpp: LiteRT-LM cannot expose logits, so a LiteRT bundle is
+     * decided by the GGUF model on disk (same fallback as [generate]) or fails.
+     * Shares [generate]'s handle, mutex and idle timer.
+     */
+    suspend fun decide(prompt: String, labels: Array<String>): Result<FloatArray> =
+        mutex.withLock {
+            idleRelease?.cancel()
+            val startedAt = System.currentTimeMillis()
+            val primary = analyzers.qaModelFile
+            val modelFile = if (primary.isLiteRtLmModel()) {
+                analyzers.modelFileFor(analyzers.selectedLlmModel)
+            } else {
+                primary
+            }
+            if (!LlamaJni.available || !modelFile.exists() || modelFile.isLiteRtLmModel()) {
+                return@withLock Result.failure<FloatArray>(
+                    IllegalStateException("no llama.cpp model available for decisions")
+                )
+            }
+            // runCatching also swallows UnsatisfiedLinkError (LinkageError) from an
+            // older libskald_llama.so without nativeDecide, turning it into failure.
+            runCatching {
+                val engine = ensureLoaded(modelFile)
+                withContext(Dispatchers.IO) {
+                    LlamaJni.nativeDecide(engine, prompt, labels)
+                        ?: error("nativeDecide returned null")
+                }
+            }.onFailure { logE(TAG, "Decision failed: ${it.message}") }
+                .also {
+                    logD(TAG, "llm: decide took ${System.currentTimeMillis() - startedAt}ms")
+                    scheduleIdleRelease()
+                }
+        }
+
+    /**
      * Give the model back after [IDLE_RELEASE_MS] of no questions, rather than
      * the instant an answer lands.
      *

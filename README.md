@@ -43,6 +43,7 @@ Until then this table renders as broken-image placeholders on purpose.
 - **Grounded Q&A about your book** — hybrid keyword + embedding search feeds retrieved passages only, and the model is told to admit when the answer is not there.
 - **Local embeddings & RAG** — semantic search runs fully offline; an optional small encoder model upgrades quality without breaking anything.
 - **Novel analysis service** — resumable staged pipeline (extraction, chapters, characters, relationships, indexing) on a foreground service.
+- **System One decisions** — fixed-shape judgements (book genre, whether a name is a character, a character's gender) are read from option probabilities in a single forward pass instead of parsing generated text, so they are faster and cannot come back garbled. Needs a `scripts/build-llama.sh` rebuild for the native `nativeDecide`; an older library falls back to normal generation. Ask still uses the full model.
 
 ### Companion Bot
 
@@ -74,6 +75,8 @@ Skald stands on two projects worth starring:
 - **[bloub](https://github.com/jeremy-prt/bloub)** by jeremy-prt (MIT) — the mascot's measured reference implementation; Skald's `material-mascot` module is a Kotlin port of its ideas.
 
 The companion bot takes inspiration from the x.ai Grok avatar; Skald is not affiliated with x.ai.
+
+The System One decision mode is inspired by TypeSafe AI's Jev, and follows the option-letter logit readout of the open re-implementation [JevK5](https://github.com/allebee/jevk5) (Apache-2.0).
 
 Speech synthesis runs on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0).
 

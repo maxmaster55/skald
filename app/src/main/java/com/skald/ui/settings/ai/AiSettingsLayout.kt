@@ -73,6 +73,7 @@ fun AiSettingsLayout(
     onDownloadSearchModel: () -> Unit,
     onDeepScanChange: (Boolean) -> Unit,
     onOnlineMetadataChange: (Boolean) -> Unit,
+    onFastDecisionsChange: (Boolean) -> Unit,
     onWifiOnlyDownloadsChange: (Boolean) -> Unit,
     onBrowseModels: () -> Unit,
     narrationModels: List<com.skald.ui.settings.voice.TtsModelRow>,
@@ -219,6 +220,13 @@ fun AiSettingsLayout(
                 subtitle = stringResource(R.string.ai_online_metadata_desc),
                 checked = state.onlineMetadataEnabled,
                 onChange = onOnlineMetadataChange
+            )
+
+            SettingRow(
+                title = stringResource(R.string.ai_fast_decisions),
+                subtitle = stringResource(R.string.ai_fast_decisions_desc),
+                checked = state.fastDecisionsEnabled,
+                onChange = onFastDecisionsChange
             )
 
             SettingRow(

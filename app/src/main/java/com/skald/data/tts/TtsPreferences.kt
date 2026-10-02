@@ -134,6 +134,18 @@ class TtsPreferences @Inject constructor(
     suspend fun setGpuAcceleration(enabled: Boolean) =
         store.edit { it[GPU_ACCELERATION] = enabled }
 
+    /**
+     * Whether fixed-shape AI judgements (genre, "is this a character",
+     * gender) are made System One style — one forward pass reading option
+     * probabilities — instead of asking the full model to write an answer and
+     * parsing it. On by default: faster, and it cannot produce unparsable
+     * output. Off restores the old generation path.
+     */
+    val fastDecisions: Flow<Boolean> = store.data.map { it[FAST_DECISIONS] ?: true }
+
+    suspend fun setFastDecisions(enabled: Boolean) =
+        store.edit { it[FAST_DECISIONS] = enabled }
+
     suspend fun setQaModelId(id: String) = store.edit { it[QA_MODEL_ID] = id }
 
     /**
@@ -234,6 +246,7 @@ class TtsPreferences @Inject constructor(
         val EMBEDDING_MODEL_ID = stringPreferencesKey("embedding_model_id")
         val QA_MODEL_ID = stringPreferencesKey("qa_model_id")
         val GPU_ACCELERATION = booleanPreferencesKey("gpu_acceleration")
+        val FAST_DECISIONS = booleanPreferencesKey("fast_decisions")
         val TTS_PROVIDER = stringPreferencesKey("tts_provider")
         val TTS_THREAD_COUNT = intPreferencesKey("tts_thread_count")
         val MODEL_PRIORITY = stringPreferencesKey("model_priority")

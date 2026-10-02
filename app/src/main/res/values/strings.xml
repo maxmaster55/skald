@@ -673,6 +673,8 @@
     <string name="ai_job_narration">Reading aloud</string>
     <string name="ai_job_narration_desc">Turns the book into spoken audio, live or as an audiobook.</string>
     <string name="ai_model_none">No model selected</string>
+    <string name="ai_fast_decisions">Fast decisions (System One)</string>
+    <string name="ai_fast_decisions_desc">Genres and character checks pick from fixed options in one pass instead of writing an answer. Faster and never garbled. Ask still uses the full model.</string>
     <string name="ai_gpu">GPU acceleration</string>
     <string name="ai_gpu_desc">Offload model layers to the GPU. Turn off if answers look wrong or playback stutters.</string>
     <string name="ai_gpu_unavailable">No GPU backend on this device; running on CPU.</string>

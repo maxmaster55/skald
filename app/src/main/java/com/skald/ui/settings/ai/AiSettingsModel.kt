@@ -65,6 +65,7 @@ data class AiSettingsState(
     val deepScanEnabled: Boolean = false,
     val onlineMetadataEnabled: Boolean = true,
     val gpuEnabled: Boolean = true,
+    val fastDecisionsEnabled: Boolean = true,
     /** "manual" (default), "speed" or "quality" — see [com.skald.data.tts.TtsPreferences.modelPriority]. */
     val modelPriority: String = com.skald.data.tts.TtsPreferences.PRIORITY_MANUAL,
     /** "cpu", "xnnpack", "nnapi", or "auto" — see [com.skald.data.tts.TtsPreferences]. */
@@ -278,14 +279,15 @@ class AiSettingsModel @Inject constructor(
         // combine() tops out at five flows, so the toggles ride together.
         combine(
             preferences.onlineMetadata,
-            preferences.gpuAcceleration
-        ) { metadata, gpu -> metadata to gpu },
+            preferences.gpuAcceleration,
+            preferences.fastDecisions
+        ) { metadata, gpu, fast -> Triple(metadata, gpu, fast) },
         combine(preferences.qaModelId, preferences.modelPriority, preferences.ttsProvider) {
             qaModelId, priority, ttsProvider -> Triple(qaModelId, priority, ttsProvider)
         },
         combine(refresh, computeReports.reports, benchmarking) { _, reports, busy -> reports to busy }
     ) { deepScan, characterModelId, toggles, qaJoint, compute ->
-        val (onlineMetadata, gpu) = toggles
+        val (onlineMetadata, gpu, fastDecisions) = toggles
         val (qaModelId, priority, ttsProvider) = qaJoint
         val (reports, busy) = compute
         val ttsProviderAuto = ttsProvider == com.skald.data.tts.TtsPreferences.PROVIDER_AUTO
@@ -294,6 +296,7 @@ class AiSettingsModel @Inject constructor(
             deepScanEnabled = deepScan,
             onlineMetadataEnabled = onlineMetadata,
             gpuEnabled = gpu,
+            fastDecisionsEnabled = fastDecisions,
             computeReports = reports,
             benchmarking = busy,
             modelPriority = priority,
@@ -362,6 +365,10 @@ class AiSettingsModel @Inject constructor(
 
     fun setOnlineMetadata(enabled: Boolean) = viewModelScope.launch {
         preferences.setOnlineMetadata(enabled)
+    }
+
+    fun setFastDecisions(enabled: Boolean) = viewModelScope.launch {
+        preferences.setFastDecisions(enabled)
     }
 
     fun setGpuAcceleration(enabled: Boolean) = viewModelScope.launch {

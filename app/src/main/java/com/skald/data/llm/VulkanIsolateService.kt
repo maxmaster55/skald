@@ -21,12 +21,14 @@ import com.skald.data.llm.VulkanIsolateIpc.MSG_FREE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE_WITH_HANDLE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_EMBED_WITH_HANDLE
+import com.skald.data.llm.VulkanIsolateIpc.MSG_DECIDE_WITH_HANDLE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_LOAD
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_BACKENDS
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_VULKAN
 import com.skald.data.llm.VulkanIsolateIpc.MSG_SHUTDOWN
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_ERROR
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_EMBED_RESULT
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_DECIDE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_FREE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_GENERATE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_LOAD_RESULT
@@ -60,6 +62,7 @@ class VulkanIsolateService : Service() {
             MSG_LOAD -> handleLoad(msg)
             MSG_GENERATE_WITH_HANDLE -> handleGenerateWithHandle(msg)
             MSG_EMBED_WITH_HANDLE -> handleEmbedWithHandle(msg)
+            MSG_DECIDE_WITH_HANDLE -> handleDecideWithHandle(msg)
             MSG_FREE -> handleFree(msg)
             MSG_SHUTDOWN -> { stopSelf(); true }
             else -> false
@@ -297,6 +300,47 @@ class VulkanIsolateService : Service() {
                 replyTo.send(reply)
             } catch (e: RemoteException) {
                 logE(TAG, "Failed to send embed reply: ${e.message}")
+            }
+        }
+        return true
+    }
+
+    private fun handleDecideWithHandle(msg: Message): Boolean {
+        val replyTo = msg.replyTo ?: return false
+        val bundle = msg.getData()
+        val handleId = bundle.getLong("handleId", -1)
+        val prompt = bundle.getString("prompt") ?: return false
+        val labels = bundle.getStringArray("labels") ?: return false
+        val nativeHandle = handleMap[handleId]
+        val lock = handleLocks[handleId]
+        if (nativeHandle == null || lock == null) {
+            sendError(replyTo, "unknown decision handle")
+            return true
+        }
+
+        scope.launch {
+            // Throwable, not Exception: an isolate running an older .so without
+            // nativeDecide throws UnsatisfiedLinkError, which is an Error. The
+            // caller treats the error reply as "no decision" and falls back.
+            val result = synchronized(lock) {
+                try {
+                    Result.success(LlamaJni.nativeDecide(nativeHandle, prompt, labels))
+                } catch (e: Throwable) {
+                    Result.failure(e)
+                }
+            }
+            val scores = result.getOrNull()
+            val reply = Message.obtain(
+                null,
+                if (scores != null) REPLY_DECIDE_RESULT else REPLY_ERROR
+            )
+            if (scores != null) {
+                reply.data = Bundle().apply { putFloatArray("scores", scores) }
+            }
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send decide reply: ${e.message}")
             }
         }
         return true
