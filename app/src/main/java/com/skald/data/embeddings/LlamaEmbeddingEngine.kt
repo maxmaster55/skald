@@ -11,8 +11,10 @@ import com.skald.core.log.logE
 import com.skald.data.llm.LlamaJni
 import com.skald.data.llm.IsolatedVulkanGenerator
 import com.skald.domain.analysis.EmbeddingEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -65,6 +67,9 @@ class LlamaEmbeddingEngine(
     private var isolatedHandle: Long = 0L
     private var isolatedDisabled = false
 
+    /** Set by [close]; guarded by [mutex]. A closed engine never reloads its model. */
+    private var closed = false
+
     override suspend fun isReady(): Boolean = modelFile.exists()
 
     override suspend fun embedQuery(text: String): FloatArray = embedText(queryPrefix() + text)
@@ -74,9 +79,15 @@ class LlamaEmbeddingEngine(
 
     override suspend fun embed(text: String): FloatArray = embedDocument(text)
 
-    private suspend fun embedText(text: String): FloatArray = withContext(Dispatchers.IO) {
+    private suspend fun embedText(rawText: String): FloatArray = withContext(Dispatchers.IO) {
+        // A chunk longer than the context window makes llama.cpp fail the whole
+        // call, and a failed call used to be stored as a zero vector. Clipping
+        // keeps the start of the passage, which is what the embedding is
+        // dominated by anyway, and the prefix (also at the start) survives.
+        val text = if (rawText.length > MAX_INPUT_CHARS) rawText.take(MAX_INPUT_CHARS) else rawText
         mutex.withLock {
-            runCatching {
+            if (closed) throw EmbeddingFailedException("Embedding engine $id was closed")
+            try {
                 val remote = if (!isolatedDisabled && isolatedVulkan != null) {
                     val remoteHandle = ensureIsolatedLoaded()
                     remoteHandle?.let { isolatedVulkan.embedWithHandle(it, text) }
@@ -108,9 +119,12 @@ class LlamaEmbeddingEngine(
                     }
                     embedCpu(text)
                 }
-            }.getOrElse {
-                logE(TAG, "Embedding failed, returning a zero vector: ${it.message}")
-                zeroVector()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                // Throw rather than return zeros: see EmbeddingFailedException.
+                logE(TAG, "Embedding failed: ${failure.message}")
+                throw EmbeddingFailedException("Embedding failed: ${failure.message}", failure)
             }
         }
     }
@@ -135,8 +149,6 @@ class LlamaEmbeddingEngine(
         if (dimension == 0) dimension = vector.size
         return vector
     }
-
-    private fun zeroVector(): FloatArray = FloatArray(dimension.coerceAtLeast(0))
 
     private fun disableIsolate() {
         isolatedDisabled = true
@@ -188,8 +200,19 @@ class LlamaEmbeddingEngine(
         }
     }
 
-    /** Hands the model's native memory back. The next embed reloads it. */
+    /**
+     * Hands the model's native memory back. The next embed reloads it.
+     *
+     * Takes the same [mutex] as [embedText]: freeing the context while
+     * nativeEmbed is still running on it is a use-after-free SIGSEGV (a GPU
+     * toggle or model switch during indexing did exactly that), so this waits
+     * for the in-flight embed. The wait is bounded by one chunk's embed.
+     */
     fun release() {
+        runBlocking { mutex.withLock { freeLocked() } }
+    }
+
+    private fun freeLocked() {
         synchronized(this) {
             val remote = isolatedHandle
             isolatedHandle = 0L
@@ -201,7 +224,19 @@ class LlamaEmbeddingEngine(
         }
     }
 
-    override fun close() = release()
+    /**
+     * Final release. Unlike [release], later embeds fail instead of quietly
+     * reloading the model, so a caller still holding a discarded engine cannot
+     * resurrect a native context nobody will ever free.
+     */
+    override fun close() {
+        runBlocking {
+            mutex.withLock {
+                closed = true
+                freeLocked()
+            }
+        }
+    }
 
     companion object {
         private const val TAG = "LlamaEmbedding"
@@ -227,5 +262,12 @@ class LlamaEmbeddingEngine(
 
         /** bge-small-en-v1.5's training context is 512 tokens; chunks fit easily. */
         const val N_CTX = 512
+
+        /**
+         * Character cap that keeps input inside [N_CTX] tokens. English averages
+         * ~4 chars per token; 3 per token leaves headroom for numerals and
+         * punctuation-heavy text without tokenising twice.
+         */
+        const val MAX_INPUT_CHARS = 1400
     }
 }

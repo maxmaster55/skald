@@ -42,6 +42,9 @@ sealed interface ChatMessage {
     ) : ChatMessage
 }
 
+/** Shown in place of a reply when answering threw; plain text like the RAG fallbacks. */
+private const val ANSWER_FAILED = "Something went wrong while answering. Please try again."
+
 /** One book the chat can be pointed at. */
 data class ChatBook(val id: Int, val title: String)
 
@@ -211,8 +214,19 @@ class ChatModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 mascotStatus.error(mascotToken)
+                // The question is already on screen and in the database; without
+                // a reply it looked ignored. Shown but not persisted, so a
+                // transient failure does not become part of the saved history.
                 _state.update { state ->
-                    if (state.bookId == bookId) state.copy(generating = false) else state
+                    if (state.bookId == bookId) {
+                        state.copy(
+                            generating = false,
+                            messages = state.messages + ChatMessage.Assistant(
+                                text = ANSWER_FAILED,
+                                answered = false
+                            )
+                        )
+                    } else state
                 }
             } finally {
                 if (generationJob === kotlinx.coroutines.currentCoroutineContext()[Job]) {

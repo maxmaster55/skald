@@ -65,8 +65,9 @@ class HashingEmbeddingEngine @Inject constructor() : EmbeddingEngine {
             }
             Vectors.normalise(vector)
         }.getOrElse { e ->
-            logE(TAG, "Hashing embedding failed, returning a zero vector: ${e.message}")
-            FloatArray(dimension)
+            // Throw rather than return zeros: see EmbeddingFailedException.
+            logE(TAG, "Hashing embedding failed: ${e.message}")
+            throw com.skald.data.embeddings.EmbeddingFailedException("Hashing embedding failed: ${e.message}", e)
         }
     }
 

@@ -17,6 +17,7 @@ import com.skald.data.compute.ComputeJob
 import com.skald.data.compute.ComputeReports
 import com.skald.domain.analysis.EmbeddingEngine
 import com.skald.domain.analysis.Vectors
+import com.skald.data.embeddings.EmbeddingFailedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -220,7 +221,7 @@ class MediaPipeEmbeddingEngine(
             check(!closing.get()) { "MediaPipe engine is closing" }
             val result = ensureLoaded().embed(text)
             val floats = result.embeddingResult().embeddings().firstOrNull()?.floatEmbedding()
-                ?: return@withContext FloatArray(dimension)
+                ?: throw EmbeddingFailedException("MediaPipe returned no embedding")
             Vectors.normalise(floats.copyOf())
         }
     }.getOrElse { throwable ->
@@ -228,14 +229,16 @@ class MediaPipeEmbeddingEngine(
         // used to keep a cancelled stage grinding through its whole batch,
         // writing zero vectors as it went, instead of stopping within one chunk.
         if (throwable is CancellationException) throw throwable
-        logE(TAG, "Embedding failed, returning a zero vector: ${throwable.message}")
-        FloatArray(dimension)
+        // Throw rather than return zeros: see EmbeddingFailedException.
+        logE(TAG, "Embedding failed: ${throwable.message}")
+        throw if (throwable is EmbeddingFailedException) throwable
+        else EmbeddingFailedException("Embedding failed: ${throwable.message}", throwable)
     }
 
     override fun close() {
         if (!closing.compareAndSet(false, true)) return
         // In-flight inference completes before teardown; queued/later calls see
-        // closing and return a zero vector instead of touching a closed task.
+        // closing and fail instead of touching a closed task.
         runCatching { inferenceThread.submit { closeLoaded() }.get() }
         inference.close()
     }

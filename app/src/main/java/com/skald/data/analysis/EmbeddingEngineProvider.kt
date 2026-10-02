@@ -68,6 +68,7 @@ class EmbeddingEngineProvider @Inject constructor(
         get() = choices().firstOrNull { it.id == selectedId }
             ?: EmbeddingChoice.of(EmbeddingModel.DEFAULT)
 
+    @Synchronized
     fun selectModel(model: EmbeddingChoice) {
         if (model.id == selectedId) return
         // Release the old native context before the id changes, or the handle
@@ -113,13 +114,19 @@ class EmbeddingEngineProvider @Inject constructor(
      *   - NnApiEmbeddingEngine (TFLite via NNAPI) for MiniLM-L6
      *   - HashingEmbeddingEngine (no model) as fallback
      */
+    // Synchronized because the indexer, the search screen and the settings
+    // screen all call this from different threads: unguarded, two callers both
+    // saw a null cache, both built an engine, and the loser's native context
+    // leaked. Creation is cheap (models load lazily on first embed), so holding
+    // the monitor across it is fine.
+    @Synchronized
     fun engine(use: Use = Use.INTERACTIVE): EmbeddingEngine {
         val model = selectedModel
         // The built-in engine is a deliberate choice, not only a fallback — and
         // a chosen model whose file is missing falls back to it rather than
         // failing, so search keeps working while a download finishes.
         if (!model.requiresDownload || !isSemanticModelInstalled()) {
-            semantic?.release()
+            semantic?.close()
             semantic = null
             nnApi?.close()
             nnApi = null
@@ -371,8 +378,13 @@ class EmbeddingEngineProvider @Inject constructor(
     }
 
     /** Frees the model's native memory; the next [engine] call reloads it. */
+    @Synchronized
     fun release() {
-        semantic?.release()
+        // close(), not release(): a caller still holding the discarded engine
+        // must fail its next embed rather than silently reload the model into a
+        // context nobody will free. LlamaEmbeddingEngine waits for any embed in
+        // flight before freeing.
+        semantic?.close()
         semantic = null
         nnApi?.close()
         nnApi = null
