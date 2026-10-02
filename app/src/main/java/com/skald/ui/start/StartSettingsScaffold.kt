@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun StartSettingsScaffold(
     navigateForward: () -> Unit,
+    continueEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     Scaffold(
@@ -49,7 +50,8 @@ fun StartSettingsScaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         bottomBar = {
             StartSettingsBottomBar(
-                navigateForward = navigateForward
+                navigateForward = navigateForward,
+                enabled = continueEnabled
             )
         }
     ) {

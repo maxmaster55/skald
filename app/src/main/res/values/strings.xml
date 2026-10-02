@@ -1068,4 +1068,25 @@
     <string name="settings_library_search_all">Search every catalog</string>
     <string name="settings_library_search_all_desc">Sweep all sources instead of only the pinned ones. Slower.</string>
     <string name="settings_online_search">Online search</string>
+
+    <!-- Setup: AI choices -->
+    <string name="setup_choose_one">Choose one</string>
+    <string name="setup_recommended">Recommended</string>
+    <string name="setup_search_title">Search model</string>
+    <string name="setup_search_desc">Lets search and Ask find passages by meaning, not only exact words.</string>
+    <string name="setup_search_download">Download (recommended, %1$d MB)</string>
+    <string name="setup_search_skip">Skip — keyword search only</string>
+    <string name="setup_llm_title">Language model</string>
+    <string name="setup_llm_desc">Works out who is speaking and answers your questions, all on your phone.</string>
+    <string name="setup_llm_none">None — turn off AI features that need it</string>
+    <string name="setup_decision_title">How the AI decides</string>
+    <string name="setup_decision_desc">For quick calls like a book\'s genre or whether a name is a real character. Ask always uses the full model.</string>
+    <string name="setup_decision_fast">Fast decisions (recommended)</string>
+    <string name="setup_decision_fast_desc">Picks from fixed options in one quick pass.</string>
+    <string name="setup_decision_full">Write full answers</string>
+    <string name="setup_decision_full_desc">The model writes out its answer, which is slower.</string>
+    <string name="setup_voice_title">Narration voice</string>
+    <string name="setup_voice_desc">The voice that reads your books aloud. You can change it later.</string>
+    <string name="setup_voice_system">Phone\'s built-in voice (no download)</string>
+    <string name="setup_voice_neural">Download a natural voice (%1$s, %2$d MB)</string>
 </resources>
