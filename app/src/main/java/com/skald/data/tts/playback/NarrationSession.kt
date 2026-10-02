@@ -21,11 +21,13 @@ import com.skald.domain.tts.narration.Utterance
 import com.skald.presentation.mascot.MascotOperation
 import com.skald.presentation.mascot.MascotStatusController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.skald.domain.tts.TtsEngine
@@ -136,7 +138,10 @@ class NarrationSession @Inject constructor(
         currentPitch = preferences.pitch.first()
         val characterVoicesOn = preferences.characterVoices.first()
 
-        val utterances = buildUtterances(readerText).also { this.utterances = it }
+        // Segmenting a whole book is CPU-heavy; this is called from the main
+        // dispatcher, where it would freeze the UI for the duration.
+        val utterances = withContext(Dispatchers.Default) { buildUtterances(readerText) }
+            .also { this.utterances = it }
         android.util.Log.i("SkaldNar", "readerText=${readerText.size} utterances=${utterances.size} engine=$engineId voices=${voices.size} narrator=$narratorVoiceId")
         val registry = CharacterVoiceRegistry(
             narratorVoiceId = narratorVoiceId,
@@ -147,7 +152,7 @@ class NarrationSession @Inject constructor(
         // Assign voices with gender in mind: a female character prefers a female
         // voice from the pool where the engine labels its voices by gender.
         if (characterVoicesOn) {
-            primeCast(utterances, registry, narratorVoiceId)
+            withContext(Dispatchers.Default) { primeCast(utterances, registry, narratorVoiceId) }
             if (preferences.deepCharacterScan.first()) {
                 startDeepScan(utterances, registry, narratorVoiceId)
             }

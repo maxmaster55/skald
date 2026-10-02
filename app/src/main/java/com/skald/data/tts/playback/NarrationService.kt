@@ -64,6 +64,18 @@ class NarrationService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private var sleepTimerJob: Job? = null
 
+    private val audioFocus by lazy {
+        PlaybackAudioFocus(
+            context = this,
+            onPause = {
+                val wasPlaying = session.state.value.status == NarrationStatus.PLAYING
+                if (wasPlaying) session.pause()
+                wasPlaying
+            },
+            onResume = { session.play() }
+        )
+    }
+
     private var artwork: Bitmap? = null
     private var artworkUri: android.net.Uri? = null
     private var lastMetadataBookId: Int = -1
@@ -120,8 +132,10 @@ class NarrationService : Service() {
                 }
                 val notification = buildNotification(state)
                 when (state.status) {
-                    NarrationStatus.PLAYING, NarrationStatus.PREPARING ->
+                    NarrationStatus.PLAYING, NarrationStatus.PREPARING -> {
+                        audioFocus.acquire()
                         startForegroundCompat(notification)
+                    }
                     NarrationStatus.PAUSED ->
                         NotificationManagerCompat.from(this@NarrationService)
                             .notifySafely(notification)
@@ -170,6 +184,7 @@ class NarrationService : Service() {
 
     override fun onDestroy() {
         sleepTimerJob?.cancel()
+        audioFocus.release()
         artwork = null
         artworkUri = null
         if (NarrationPlaybackBridge.isPlaying) {
@@ -184,6 +199,7 @@ class NarrationService : Service() {
     private fun stopPlayback() {
         session.stop()
         sleepTimerJob?.cancel()
+        audioFocus.release()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -455,7 +471,7 @@ class NarrationService : Service() {
         private const val CHANNEL_ID = "tts_playback"
         private const val ERROR_CHANNEL_ID = "tts_playback_errors"
         private const val NOTIFICATION_ID = 4022
-        private const val ERROR_NOTIFICATION_ID = 4024
+        private const val ERROR_NOTIFICATION_ID = 4031
 
         const val ACTION_TOGGLE = "com.skald.action.TOGGLE"
         const val ACTION_NEXT = "com.skald.action.NEXT"

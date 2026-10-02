@@ -219,12 +219,25 @@ class AudiobookPlayer @Inject constructor(
             )
         }
 
-        player.setDataSource(file.absolutePath)
-        player.prepare()
-        player.setOnCompletionListener { advanceOrFinish() }
-        player.setPlaybackParams(PlaybackParams().setSpeed(_state.value.speed))
-        if (startMs > 0) player.seekTo(startMs.toInt())
-        player.start()
+        // A truncated or empty chapter WAV (generation killed mid-write, disk
+        // full) makes prepare() throw; that must skip the chapter, not crash
+        // the app from a main-thread call.
+        val prepared = runCatching {
+            player.setDataSource(file.absolutePath)
+            player.prepare()
+            player.setOnCompletionListener { advanceOrFinish() }
+            player.setOnErrorListener { _, _, _ ->
+                skipBrokenChapter(index, player)
+                true
+            }
+            player.setPlaybackParams(PlaybackParams().setSpeed(_state.value.speed))
+            if (startMs > 0) player.seekTo(startMs.toInt())
+            player.start()
+        }.isSuccess
+        if (!prepared) {
+            skipBrokenChapter(index, player)
+            return
+        }
         _state.update {
             it.copy(
                 status = AudiobookPlaybackStatus.PLAYING,
@@ -234,6 +247,19 @@ class AudiobookPlayer @Inject constructor(
         }
         startPositionSaver()
         persistPosition()
+    }
+
+    /**
+     * A chapter that cannot be decoded is skipped like a missing one. Guarded
+     * on [player] still being current so a late error callback from an already
+     * replaced MediaPlayer cannot derail the chapter now playing.
+     */
+    private fun skipBrokenChapter(index: Int, player: MediaPlayer) {
+        if (mediaPlayer !== player) return
+        stopPositionSaver()
+        runCatching { player.release() }
+        mediaPlayer = null
+        if (index + 1 < chapterTitles.size) playChapter(index + 1, 0L) else stop()
     }
 
     /** Completed a chapter: play the next one, or park at the end of the book. */
@@ -253,9 +279,17 @@ class AudiobookPlayer @Inject constructor(
     private fun startPositionSaver() {
         stopPositionSaver()
         positionSaver = scope.launch {
+            var ticksSinceSave = 0
             while (true) {
-                delay(POSITION_SAVE_INTERVAL_MS)
-                persistPosition()
+                delay(POSITION_TICK_MS)
+                // MediaPlayer is the clock; mirror it into state so the seek
+                // bar moves and previousChapter()'s restart window works.
+                val position = runCatching { mediaPlayer?.currentPosition?.toLong() }.getOrNull()
+                if (position != null) _state.update { it.copy(positionMs = position) }
+                if (++ticksSinceSave >= POSITION_SAVE_INTERVAL_MS / POSITION_TICK_MS) {
+                    ticksSinceSave = 0
+                    persistPosition()
+                }
             }
         }
     }
@@ -281,6 +315,7 @@ class AudiobookPlayer @Inject constructor(
     }
 
     private companion object {
+        const val POSITION_TICK_MS = 500L
         const val POSITION_SAVE_INTERVAL_MS = 5_000L
 
         /** How long to wait for a chapter still being rendered before giving up. */

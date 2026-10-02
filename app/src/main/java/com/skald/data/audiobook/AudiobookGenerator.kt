@@ -23,6 +23,7 @@ import com.skald.domain.audiobook.ChapterPlan
 import com.skald.domain.audiobook.ChapterPlanner
 import com.skald.domain.model.library.Book
 import com.skald.domain.repository.BookRepository
+import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsRequest
 import com.skald.domain.tts.TtsVoice
@@ -136,11 +137,23 @@ class AudiobookGenerator @Inject constructor(
         // "Generate audiobook" failed outright on a fresh install, where it
         // used to work on the built-in OS voice.
         val requestedEngineId = engineId ?: preferences.engineId.first()
-        val engine = engines.loaded(requestedEngineId)
+        // Whether this run, not live narration, brought the engine up. Only
+        // then is it ours to release; releasing narration's engine on the way
+        // out would silence a book the user is listening to.
+        var ownsEngine = false
+        var activeEngineId = requestedEngineId
+        suspend fun acquire(id: TtsEngineId): Result<TtsEngine> {
+            val wasReady = engines.engine(id).isReady
+            return engines.loaded(id).onSuccess {
+                activeEngineId = id
+                if (!wasReady) ownsEngine = true
+            }
+        }
+        var engine = acquire(requestedEngineId)
             .recoverCatching { failure ->
                 val alternative = engines.bestInstalledAlternative(requestedEngineId)
                     ?: throw failure
-                engines.loaded(alternative).getOrElse { throw failure }
+                acquire(alternative).getOrElse { throw failure }
             }
             .getOrElse { failure ->
                 markFailed(bookId, friendly(failure))
@@ -223,6 +236,8 @@ class AudiobookGenerator @Inject constructor(
                 val writer = WavWriter(tmp, sampleRate)
                 var chapterCharsDone = 0L
                 try {
+                    var spokenUtterances = 0
+                    var failedUtterances = 0
                     for (utterance in plan.utterances) {
                         currentCoroutineContext().ensureActive()
                         val request = TtsRequest(
@@ -237,13 +252,28 @@ class AudiobookGenerator @Inject constructor(
                         )
                         // Returning false from the audio callback is the engine's
                         // contract for "abandon the rest of this sentence".
-                        engine.synthesize(request) { samples ->
+                        var result = engine.synthesize(request) { samples ->
                             writer.write(samples)
                             generationScope.isActive
                         }
                         currentCoroutineContext().ensureActive()
+                        if (result.isFailure) {
+                            // Narration or a voice preview may have loaded a
+                            // different engine and released ours underneath
+                            // us, which fails every sentence. Re-acquire once
+                            // and retry before counting it as a real failure.
+                            acquire(activeEngineId).onSuccess { engine = it }
+                            result = engine.synthesize(request) { samples ->
+                                writer.write(samples)
+                                generationScope.isActive
+                            }
+                            currentCoroutineContext().ensureActive()
+                        }
                         // A single sentence failing to render must not kill the
                         // book; skip it and read on, as live playback does.
+                        if (utterance.text.isNotBlank()) {
+                            if (result.isSuccess) spokenUtterances++ else failedUtterances++
+                        }
                         chapterCharsDone += utterance.text.length
                         publish(
                             book = book,
@@ -257,6 +287,13 @@ class AudiobookGenerator @Inject constructor(
                             estimatedBytes = estimatedBytes,
                             status = AudiobookStatus.GENERATING
                         )
+                    }
+
+                    // Every sentence failing means the engine is gone, not that
+                    // the text is odd; publishing that as a COMPLETE (silent)
+                    // chapter would be a lie the resume logic then trusts.
+                    if (spokenUtterances == 0 && failedUtterances > 0) {
+                        throw IOException("Speech synthesis failed for chapter ${plan.index}")
                     }
 
                     val chapterDurationMs = writer.finalize()
@@ -327,7 +364,7 @@ class AudiobookGenerator @Inject constructor(
                 updatedAt = now()
             )
         } finally {
-            engine.release()
+            if (ownsEngine) engine.release()
         }
     }
 

@@ -26,6 +26,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.media.session.MediaButtonReceiver
 import com.skald.R
+import com.skald.data.tts.playback.PlaybackAudioFocus
 import com.skald.domain.audiobook.AudiobookPlaybackState
 import com.skald.domain.audiobook.AudiobookPlaybackStatus
 import dagger.hilt.android.AndroidEntryPoint
@@ -61,6 +62,27 @@ class AudiobookPlaybackService : Service() {
     private var lastMetadataBookId: Int = -1
     private var lastMetadataChapter: Int = Int.MIN_VALUE
 
+    /**
+     * The player's initial state is STOPPED, and the collector below sees it
+     * first. Treating that as "playback ended" would stop the service before
+     * the book is even loaded, so STOPPED only counts once playback has been
+     * seen active.
+     */
+    private var seenActive = false
+    private var lastNotifiedShape: AudiobookPlaybackState? = null
+
+    private val audioFocus by lazy {
+        PlaybackAudioFocus(
+            context = this,
+            onPause = {
+                val wasPlaying = player.state.value.status == AudiobookPlaybackStatus.PLAYING
+                if (wasPlaying) player.pause()
+                wasPlaying
+            },
+            onResume = { player.play() }
+        )
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -82,14 +104,27 @@ class AudiobookPlaybackService : Service() {
             player.state.collectLatest { state ->
                 updateMetadata(state)
                 updateMediaSession(state)
+                // The player now ticks positionMs twice a second. The media
+                // session needs that (it extrapolates from it), but nothing in
+                // the notification shows position, so rebuilding and re-posting
+                // it for a pure position tick would be wasted binder traffic.
+                val shape = state.copy(positionMs = 0L)
+                if (shape == lastNotifiedShape) return@collectLatest
+                lastNotifiedShape = shape
                 val notification = buildNotification(state)
                 when (state.status) {
                     AudiobookPlaybackStatus.PLAYING,
-                    AudiobookPlaybackStatus.LOADING -> startForegroundCompat(notification)
-                    AudiobookPlaybackStatus.PAUSED ->
+                    AudiobookPlaybackStatus.LOADING -> {
+                        seenActive = true
+                        audioFocus.acquire()
+                        startForegroundCompat(notification)
+                    }
+                    AudiobookPlaybackStatus.PAUSED -> {
+                        seenActive = true
                         NotificationManagerCompat.from(this@AudiobookPlaybackService)
                             .notifySafely(notification)
-                    AudiobookPlaybackStatus.STOPPED -> stopPlayback()
+                    }
+                    AudiobookPlaybackStatus.STOPPED -> if (seenActive) stopPlayback()
                 }
             }
         }
@@ -108,6 +143,7 @@ class AudiobookPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        audioFocus.release()
         artwork = null
         artworkUri = null
         mediaSession.release()
@@ -116,6 +152,11 @@ class AudiobookPlaybackService : Service() {
     }
 
     private fun stopPlayback() {
+        // Stopping the service alone leaves the MediaPlayer running unheard
+        // of; stop() also persists the listening position. Idempotent when the
+        // player is already stopped (it just re-publishes the default state).
+        player.stop()
+        audioFocus.release()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -272,7 +313,7 @@ class AudiobookPlaybackService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "audiobook_playback"
-        private const val NOTIFICATION_ID = 4025
+        private const val NOTIFICATION_ID = 4032
 
         private const val ACTION_TOGGLE = "com.skald.action.AUDIOBOOK_TOGGLE"
         private const val ACTION_NEXT = "com.skald.action.AUDIOBOOK_NEXT"
