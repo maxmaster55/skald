@@ -7,6 +7,8 @@
 
 package com.skald.data.analysis.stages
 
+import com.skald.core.log.logE
+import com.skald.data.embeddings.EmbeddingFailedException
 import com.skald.data.analysis.AnalysisContext
 import com.skald.data.analysis.EmbeddingEngineProvider
 import com.skald.data.local.dto.EmbeddingEntity
@@ -59,15 +61,16 @@ class EmbeddingStage(
         done = min(done, total)
         report(StageProgress(done, total))
 
-        // Chunks are fetched and embedded in `index` order, so each fetch can
+        // Chunks are fetched and embedded in id order, so each fetch can
         // continue after the last batch instead of re-probing every earlier
         // chunk's LEFT JOIN miss. A resumed run starts from the beginning and
         // still skips everything already embedded, via the join itself.
-        var lastIndex = -1
+        var lastId = -1L
+        var failed = 0
         while (true) {
             coroutineContext.ensureActive()
 
-            val batch = chunkDao.getUnembeddedChunks(context.bookId, engine.id, batchSize, lastIndex)
+            val batch = chunkDao.getUnembeddedChunks(context.bookId, engine.id, batchSize, lastId)
             if (batch.isEmpty()) break
 
             // One suspend call per DB batch. Engines that can push several rows
@@ -76,7 +79,18 @@ class EmbeddingStage(
             // default. Cancellation surfaces between embeddings either way, so
             // Stop stays responsive without giving up the batching.
             val startedAt = System.currentTimeMillis()
-            val vectors = engine.embedAll(batch.map { it.text })
+            val vectors = try {
+                engine.embedAll(batch.map { it.text })
+            } catch (failure: EmbeddingFailedException) {
+                // Nothing is written for a batch the engine could not embed: an
+                // all-zero vector used to be stored instead, counted as done and
+                // never retried, and it matched every query equally. Leaving the
+                // rows unembedded means the next run picks them up again.
+                logE("EmbeddingStage", "Batch after chunk $lastId not embedded: ${failure.message}")
+                failed += batch.size
+                lastId = batch.last().id
+                continue
+            }
             if (vectors.size != batch.size) {
                 error("Embedder returned ${vectors.size} vectors for ${batch.size} chunks")
             }
@@ -104,7 +118,7 @@ class EmbeddingStage(
                 }
             )
 
-            lastIndex = batch.last().index
+            lastId = batch.last().id
             done += batch.size
             report(
                 StageProgress(
@@ -113,6 +127,13 @@ class EmbeddingStage(
                     currentItem = "Chapter ${batch.first().chapterIndex + 1}"
                 )
             )
+        }
+
+        // A stage that embedded nothing must not be recorded as done, or the
+        // book would never be retried. Partial failures still finish: their
+        // chunks stay unembedded and the next analysis pass fills them in.
+        if (failed > 0 && done == 0) {
+            error("Embedding failed for all $failed chunks")
         }
 
         report(StageProgress(total, total))

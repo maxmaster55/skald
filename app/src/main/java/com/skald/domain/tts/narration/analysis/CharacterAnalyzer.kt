@@ -17,7 +17,14 @@ enum class AnalysisSource { HEURISTIC, MODEL }
 data class CharacterProfile(
     val name: String,
     val gender: Gender,
-    val source: AnalysisSource
+    val source: AnalysisSource,
+    /**
+     * False only when a model explicitly judged the name not to be a person.
+     * Verification reports rejections as well as confirmations so the caller
+     * can tell "rejected" apart from "not answered" — the second must keep the
+     * heuristic's character, the first drops it.
+     */
+    val isCharacter: Boolean = true
 )
 
 /**

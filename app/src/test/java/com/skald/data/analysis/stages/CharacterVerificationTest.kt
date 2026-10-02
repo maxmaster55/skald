@@ -40,15 +40,44 @@ class CharacterVerificationTest {
         assertEquals(profiles, result)
     }
 
+    private fun rejected(name: String) =
+        CharacterProfile(name, Gender.UNKNOWN, AnalysisSource.MODEL, isCharacter = false)
+
     @Test
-    fun `a judged name the model did not confirm is dropped`() {
+    fun `a judged name the model rejected is dropped`() {
         val result = applyVerification(
-            profiles = listOf(heuristic("Fang Yuan"), heuristic("Gu Master")),
-            judged = setOf("Fang Yuan", "Gu Master"),
+            profiles = listOf(heuristic("Fang Yuan"), heuristic("Gu Master"), heuristic("Mo Yan")),
+            judged = setOf("Fang Yuan", "Gu Master", "Mo Yan"),
+            verified = listOf(model("Fang Yuan", Gender.MALE), rejected("Gu Master"), model("Mo Yan"))
+        )
+
+        assertEquals(listOf("Fang Yuan", "Mo Yan"), result.map { it.name })
+    }
+
+    @Test
+    fun `a judged name the model gave no answer for is kept`() {
+        // The second regression: a skipped or mis-spelled answer used to delete
+        // the character — Bingley and Mary vanished from Pride and Prejudice.
+        val result = applyVerification(
+            profiles = listOf(heuristic("Fang Yuan"), heuristic("Mo Yan", Gender.FEMALE)),
+            judged = setOf("Fang Yuan", "Mo Yan"),
             verified = listOf(model("Fang Yuan", Gender.MALE))
         )
 
-        assertEquals(listOf("Fang Yuan"), result.map { it.name })
+        assertEquals(listOf("Fang Yuan", "Mo Yan"), result.map { it.name })
+        assertEquals(Gender.FEMALE, result[1].gender)
+    }
+
+    @Test
+    fun `rejections are ignored when the model rejects most of the shortlist`() {
+        val names = listOf("Fang Yuan", "Mo Yan", "Jia Fu", "Bai Ning")
+        val result = applyVerification(
+            profiles = names.map { heuristic(it) },
+            judged = names.toSet(),
+            verified = listOf(model("Fang Yuan")) + names.drop(1).map { rejected(it) }
+        )
+
+        assertEquals(names, result.map { it.name })
     }
 
     @Test

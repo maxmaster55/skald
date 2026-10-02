@@ -17,6 +17,10 @@ plugins {
 
 android {
     namespace = "com.skald"
+    testOptions {
+        // Robolectric needs merged resources and the manifest on the classpath.
+        unitTests.isIncludeAndroidResources = true
+    }
     compileSdk = 36
 
     // Default configuration
@@ -259,6 +263,10 @@ dependencies {
 
     // Fast JVM unit tests (narration logic has no Android dependencies)
     testImplementation("junit:junit:4.13.2")
+    // Runs the analysis stages against a real in-memory Room database on the
+    // JVM, so pipeline behaviour can be tested without a device.
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("androidx.test:core:1.6.1")
 
     // On-device instrumentation (TTS has to be measured on real hardware)
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

@@ -216,12 +216,13 @@ class LlamaCharacterAnalyzer(
             }
             decided++
             val verdict = verdictFromDecision(decision)
-            if (verdict != null && verdict.isCharacter) {
+            if (verdict != null) {
                 verified.add(
                     CharacterProfile(
                         name = candidate.name,
                         gender = verdict.gender,
-                        source = AnalysisSource.MODEL
+                        source = AnalysisSource.MODEL,
+                        isCharacter = verdict.isCharacter
                     )
                 )
             }
@@ -265,16 +266,15 @@ class LlamaCharacterAnalyzer(
 
             val answers = parseCharacterVerdicts(response)
             batch.forEach { candidate ->
-                val verdict = answers[candidate.name.lowercase()] ?: return@forEach
-                if (verdict.isCharacter) {
-                    verified.add(
-                        CharacterProfile(
-                            name = candidate.name,
-                            gender = verdict.gender,
-                            source = AnalysisSource.MODEL
-                        )
+                val verdict = answers[verdictKey(candidate.name)] ?: return@forEach
+                verified.add(
+                    CharacterProfile(
+                        name = candidate.name,
+                        gender = verdict.gender,
+                        source = AnalysisSource.MODEL,
+                        isCharacter = verdict.isCharacter
                     )
-                }
+                )
             }
             onProgress((index + 1f) / batches.size)
         }
@@ -455,7 +455,7 @@ internal data class Verdict(val isCharacter: Boolean, val gender: Gender)
 internal fun parseCharacterVerdicts(response: String): Map<String, Verdict> =
     VERDICT.findAll(response).associate { match ->
         val name = match.groupValues[1].trim().trim('.', ',', '*').trim()
-        name.lowercase() to Verdict(
+        verdictKey(name) to Verdict(
             isCharacter = match.groupValues[2].startsWith("y", ignoreCase = true),
             gender = genderOf(match.groupValues[3])
         )
@@ -469,6 +469,17 @@ internal fun genderOf(raw: String): Gender = when {
 
 /** `Name | yes/no | gender`. */
 private val VERDICT = Regex(
-    "([A-Za-z][A-Za-z'\\- ]{0,40}?)\\s*[|]\\s*(yes|no)\\s*[|]\\s*(male|female|unknown)",
+    // Any letter, not just ASCII, and periods: "Zoë" and "Mr. Darcy" were
+    // unmatchable, so the model's answer for them was lost and the name read
+    // as rejected.
+    "(\\p{L}[\\p{L}'.\\- ]{0,40}?)\\s*[|]\\s*(yes|no)\\s*[|]\\s*(male|female|unknown)",
     RegexOption.IGNORE_CASE
 )
+
+/**
+ * How a name is compared between the candidate list and the model's answer:
+ * case, periods and repeated spaces ignored, since candidates are normalised
+ * ("Mr Darcy") while a model echoes the book's spelling ("Mr. Darcy").
+ */
+internal fun verdictKey(name: String): String =
+    name.lowercase().replace(".", "").replace(Regex("\\s+"), " ").trim()

@@ -468,7 +468,9 @@ class CharacterAnalyzerProvider @Inject constructor(
         val decisionFile = decisionModelFile
         val useDecisionFile = fastDecisions && decisionFile.exists() && !decisionFile.isLiteRtLmModel()
         val analyzerFile = if (useDecisionFile) decisionFile else modelFile
-        val analyzerReady = if (useDecisionFile) true else installed
+        // llama.cpp cannot open a LiteRT bundle at all; offering one here made
+        // every deep scan fail its load and quietly fall back to heuristics.
+        val analyzerReady = (if (useDecisionFile) true else installed) && !analyzerFile.isLiteRtLmModel()
         logD(TAG, "deepScanAnalyzer: llmOk=$llmOk installed=$installed layers=$layers useIsolate=$useIsolate model=${analyzerFile.absolutePath} (${if (useDecisionFile) "decision" else "character"} model)")
         return if (llmOk && analyzerReady) {
             LlamaCharacterAnalyzer(

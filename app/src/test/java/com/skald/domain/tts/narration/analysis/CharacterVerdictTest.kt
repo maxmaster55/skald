@@ -66,4 +66,12 @@ class CharacterVerdictTest {
         val verdicts = parseCharacterVerdicts("Fang Yuan | yes | male")
         assertNull(verdicts["wang er"])
     }
+
+    @Test
+    fun `names with periods and accents are read`() {
+        val verdicts = parseCharacterVerdicts("Mr. Darcy | yes | male\nZoë | yes | female")
+
+        assertEquals(Gender.MALE, verdicts[verdictKey("Mr Darcy")]?.gender)
+        assertEquals(Gender.FEMALE, verdicts[verdictKey("Zoë")]?.gender)
+    }
 }

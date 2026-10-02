@@ -53,9 +53,10 @@ class ChapterPlannerTest {
         assertEquals(2, plans.size)
         assertEquals("One", plans[0].title)
         assertEquals("Two", plans[1].title)
-        // Chapter one: its own heading plus the two prose sentences (the
-        // segmenter splits "quoted speech" from its "said X" attribution).
-        assertEquals(listOf("One", "The door opened slowly.", "\"Who is there?\"", "said Mara."),
+        // Chapter one: its own heading plus its two sentences. The question
+        // stays joined to its "said Mara." attribution, which is how the
+        // speaker is known.
+        assertEquals(listOf("One", "The door opened slowly.", "\"Who is there?\" said Mara."),
             plans[0].utterances.map { it.text })
         // Chapter two: heading plus its prose.
         assertEquals(listOf("Two", "Morning came."), plans[1].utterances.map { it.text })
