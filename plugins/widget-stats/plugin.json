@@ -6,6 +6,14 @@
   "kind": "widget",
   "description": "Progress, time, streak and pace.",
   "author": "Skald",
-  "permissions": ["book", "storage"],
-  "allowedHosts": []
+  "permissions": [
+    "book",
+    "storage"
+  ],
+  "allowedHosts": [],
+  "limits": {
+    "fuel": 200000000,
+    "timeoutMs": 15000,
+    "memoryPages": 256
+  }
 }

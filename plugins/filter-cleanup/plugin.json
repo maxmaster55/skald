@@ -7,5 +7,10 @@
   "description": "Removes ads, watermarks and zero-width junk; repairs broken spacing.",
   "author": "Skald",
   "permissions": [],
-  "allowedHosts": []
+  "allowedHosts": [],
+  "limits": {
+    "fuel": 200000000,
+    "timeoutMs": 15000,
+    "memoryPages": 256
+  }
 }

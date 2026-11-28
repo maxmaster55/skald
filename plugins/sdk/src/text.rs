@@ -121,7 +121,7 @@ fn fix_spacing(line: &str) -> String {
             out.pop();
         }
         if let Some(p) = out.chars().last() {
-            if c.is_alphabetic() && needs_space_after(&out, p, c) {
+            if matches!(p, '.' | '!' | '?' | ',' | ';') && c.is_alphabetic() && needs_space_after(&out, p, c) {
                 out.push(' ');
             }
         }

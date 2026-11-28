@@ -1,0 +1,18 @@
+{
+  "abi": 1,
+  "id": "dev.skald.filter.cleanup",
+  "name": "Web-novel cleanup",
+  "version": "1.0.0",
+  "kind": "filter",
+  "description": "Removes ads, watermarks and zero-width junk; repairs broken spacing.",
+  "author": "Skald",
+  "permissions": [],
+  "allowedHosts": [],
+  "limits": {
+    "fuel": 200000000,
+    "timeoutMs": 15000,
+    "memoryPages": 256
+  },
+  "sha256": "6174c80bbc1d02b87dacf08019526a468259d79677e3a1d9eaba60ea58600620",
+  "wasm": "plugin.wasm"
+}

@@ -1,0 +1,20 @@
+{
+  "abi": 1,
+  "id": "dev.skald.widget.recap",
+  "name": "Previously on…",
+  "version": "1.0.0",
+  "kind": "widget",
+  "description": "Recap of the last chapters and where you left off.",
+  "author": "Skald",
+  "permissions": [
+    "book"
+  ],
+  "allowedHosts": [],
+  "limits": {
+    "fuel": 400000000,
+    "timeoutMs": 20000,
+    "memoryPages": 512
+  },
+  "sha256": "c9d7701fed0bd0d41f53a0a8acf531a068307acc7bd9217de31f3e966973acb5",
+  "wasm": "plugin.wasm"
+}

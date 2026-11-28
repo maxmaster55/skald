@@ -42,7 +42,13 @@ pub fn replace_terms(text: &str, rules: &[Rule], case_insensitive: bool) -> Stri
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
+    let firsts: Vec<char> = pairs.iter().map(|(f, _)| f[0]).collect();
     'outer: while i < chars.len() {
+        if !case_insensitive && !firsts.contains(&chars[i]) {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
         if !can_start(chars[i]) {
             out.push(chars[i]);
             i += 1;

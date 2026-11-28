@@ -1,0 +1,21 @@
+{
+  "abi": 1,
+  "id": "dev.skald.widget.characters",
+  "name": "Who's who",
+  "version": "1.0.0",
+  "kind": "widget",
+  "description": "Characters seen so far, without spoilers past the current chapter.",
+  "author": "Skald",
+  "permissions": [
+    "book",
+    "storage"
+  ],
+  "allowedHosts": [],
+  "limits": {
+    "fuel": 400000000,
+    "timeoutMs": 20000,
+    "memoryPages": 512
+  },
+  "sha256": "9e507ad4c23090ec91f7ba4fdc79fa6fd568a4259f28ce7070f6bf582c04363c",
+  "wasm": "plugin.wasm"
+}

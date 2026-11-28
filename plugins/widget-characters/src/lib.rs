@@ -9,7 +9,7 @@ use skald_sdk::{json, skald_plugin, story, Host, Value};
 use std::collections::BTreeMap;
 
 /// New chapters analysed per render (keeps one call inside the fuel budget).
-const BATCH: i64 = 12;
+const BATCH: i64 = 6;
 const TOP: usize = 12;
 /// Per-chapter names kept in the cache.
 const PER_CHAPTER: usize = 60;
