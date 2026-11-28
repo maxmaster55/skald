@@ -1,0 +1,21 @@
+{
+  "abi": 1,
+  "id": "dev.skald.widget.stats",
+  "name": "Reading stats",
+  "version": "1.0.0",
+  "kind": "widget",
+  "description": "Progress, time, streak and pace.",
+  "author": "Skald",
+  "permissions": [
+    "book",
+    "storage"
+  ],
+  "allowedHosts": [],
+  "limits": {
+    "fuel": 200000000,
+    "timeoutMs": 15000,
+    "memoryPages": 256
+  },
+  "sha256": "a5c84521ff074adc482f6f39774b3de46a394e822a1ca4cec471c4794c395bd8",
+  "wasm": "plugin.wasm"
+}

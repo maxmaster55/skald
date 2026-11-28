@@ -28,3 +28,5 @@ local.properties
 # Vulkan headers fetched by the llama build script
 /third_party/vulkan-hpp/
 opencode.json
+/plugins/target/
+/plugins/dist/

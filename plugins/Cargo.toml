@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["sdk", "source-novelrest", "source-novelbuddy", "filter-cleanup", "filter-glossary", "filter-pronounce", "widget-characters", "widget-recap", "widget-stats", "runner"]
+
+[workspace.package]
+edition = "2021"
+license = "GPL-3.0-only"
+version = "0.1.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+skald-sdk = { path = "sdk" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

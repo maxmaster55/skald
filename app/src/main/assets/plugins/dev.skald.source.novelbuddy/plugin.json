@@ -1,0 +1,17 @@
+{
+  "abi": 1,
+  "id": "dev.skald.source.novelbuddy",
+  "name": "NovelBuddy",
+  "version": "1.0.0",
+  "kind": "source",
+  "description": "Catalog: NovelBuddy (search, chapters, text) over its JSON API.",
+  "author": "Skald",
+  "permissions": [
+    "http"
+  ],
+  "allowedHosts": [
+    "api.novelbuddy.me"
+  ],
+  "sha256": "975a019300011a14fcbcba881e878154a04cf6fcc6de7b3dc4cd566692edd82f",
+  "wasm": "plugin.wasm"
+}

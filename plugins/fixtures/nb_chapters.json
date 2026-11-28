@@ -1,0 +1,52 @@
+{
+ "success": true,
+ "data": {
+  "chapters": [
+   {
+    "id": "2qpPWk0D",
+    "url": "/unsheathed/chapter-4-oriole",
+    "name": "Chapter 4: Oriole",
+    "slug": "chapter-4-oriole",
+    "views": 36,
+    "comments_count": 0,
+    "updated_at": "2023-09-29T03:00:43.000Z",
+    "number": 4,
+    "cv": 1795822441930
+   },
+   {
+    "id": "DQZWyrJ2",
+    "url": "/unsheathed/chapter-3-sunrise",
+    "name": "Chapter 3: Sunrise",
+    "slug": "chapter-3-sunrise",
+    "views": 34,
+    "comments_count": 0,
+    "updated_at": "2023-09-29T03:00:43.000Z",
+    "number": 3,
+    "cv": 1795822441930
+   },
+   {
+    "id": "2K4dlmz8",
+    "url": "/unsheathed/chapter-2-open-the-door",
+    "name": "Chapter 2: Open the Door",
+    "slug": "chapter-2-open-the-door",
+    "views": 49,
+    "comments_count": 0,
+    "updated_at": "2023-09-29T03:00:43.000Z",
+    "number": 2,
+    "cv": 1795822441930
+   },
+   {
+    "id": "DwlogRj2",
+    "url": "/unsheathed/chapter-1-jingzhe",
+    "name": "Chapter 1: Jingzhe",
+    "slug": "chapter-1-jingzhe",
+    "views": 133,
+    "comments_count": 0,
+    "updated_at": "2023-09-29T03:00:43.000Z",
+    "number": 1,
+    "cv": 1795822441930
+   }
+  ]
+ },
+ "message": "Chapter list retrieved successfully"
+}

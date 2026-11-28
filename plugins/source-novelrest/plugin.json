@@ -1,0 +1,11 @@
+{
+  "abi": 1,
+  "id": "dev.skald.source.novelrest",
+  "name": "NovelRest",
+  "version": "1.0.0",
+  "kind": "source",
+  "description": "Catalog: NovelRest (search, chapters, text) over its JSON API.",
+  "author": "Skald",
+  "permissions": ["http"],
+  "allowedHosts": ["novelrest.vercel.app"]
+}
