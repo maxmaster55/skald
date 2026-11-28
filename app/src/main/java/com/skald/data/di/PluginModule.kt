@@ -6,7 +6,7 @@
 
 package com.skald.data.di
 
-import com.skald.data.plugin.FakePluginRepository
+import com.skald.data.plugin.RealPluginRepository
 import com.skald.domain.plugin.PluginRepository
 import dagger.Binds
 import dagger.Module
@@ -18,8 +18,8 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 abstract class PluginModule {
 
-    // TODO(wasm-host): bind the real wasm plugin host here once it lands.
+    /** The wasm runtime behind the UI (provided in [PluginHostModule]). */
     @Binds
     @Singleton
-    abstract fun bindPluginRepository(fake: FakePluginRepository): PluginRepository
+    abstract fun bindPluginRepository(real: RealPluginRepository): PluginRepository
 }

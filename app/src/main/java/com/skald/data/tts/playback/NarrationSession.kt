@@ -60,7 +60,8 @@ class NarrationSession @Inject constructor(
     private val engines: TtsEngineProvider,
     private val preferences: TtsPreferences,
     private val analyzers: com.skald.data.tts.CharacterAnalyzerProvider,
-    private val mascotStatus: MascotStatusController
+    private val mascotStatus: MascotStatusController,
+    private val textFilters: com.skald.domain.plugin.TextFilters
 ) {
 
     private val segmenter = NarrationSegmenter()
@@ -186,7 +187,9 @@ class NarrationSession @Inject constructor(
             },
             speed = { currentSpeed },
             pitch = { currentPitch },
-            toneSelector = { utterance -> toneByUtterance[utterance] ?: NarrationTone.NEUTRAL }
+            toneSelector = { utterance -> toneByUtterance[utterance] ?: NarrationTone.NEUTRAL },
+            // The page may still be waiting for its display filters, so run them here too.
+            speechText = { text -> textFilters.forSpeech(book.id, text, includeDisplay = true) }
         )
         // The user stopped while the engine was loading: abandon preparation.
         // Checked before touching `player` so a stale start can neither begin

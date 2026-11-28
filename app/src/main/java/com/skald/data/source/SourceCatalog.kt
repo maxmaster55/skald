@@ -38,11 +38,27 @@ object SourceCatalog {
     /** One-off ports, each site with its own layout. */
     private val bespoke: List<OnlineSource> = ENG_AB_SOURCES + ENG_NZ_SOURCES
 
-    /** All sources, by id. Gutenberg leads: it is the default pick. */
-    val byId: Map<String, OnlineSource> =
-        (listOf(GutenbergSource()) + (templated + bespoke).sortedBy { it.name.lowercase() })
-            .associateBy { it.id }
+    private val gutenberg: OnlineSource = GutenbergSource()
+    private val builtIn: List<OnlineSource> = (templated + bespoke).sortedBy { it.name.lowercase() }
 
-    /** A val, not a getter: the picker reads `all.size` on every recomposition. */
-    val all: List<OnlineSource> = byId.values.toList()
+    private class Snapshot(sources: List<OnlineSource>) {
+        val byId: Map<String, OnlineSource> = sources.associateBy { it.id }
+        val all: List<OnlineSource> = byId.values.toList()
+    }
+
+    @Volatile private var snapshot = Snapshot(listOf(gutenberg) + builtIn)
+
+    /**
+     * All sources, by id. Gutenberg leads (it is the default pick), then
+     * source plugins, then the built-in sites. A precomputed snapshot, so the
+     * picker can read `all.size` on every recomposition.
+     */
+    val byId: Map<String, OnlineSource> get() = snapshot.byId
+
+    val all: List<OnlineSource> get() = snapshot.all
+
+    /** Replaces the plugin-provided sources (enabled source plugins, see PluginRuntime). */
+    fun setPluginSources(sources: List<OnlineSource>) {
+        snapshot = Snapshot(listOf(gutenberg) + sources.sortedBy { it.name.lowercase() } + builtIn)
+    }
 }

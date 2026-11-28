@@ -11,8 +11,10 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.skald.data.llm.warmUpAccelerators
 import com.skald.data.llm.LlamaJni
+import com.skald.data.plugin.PluginRuntime
 import com.skald.data.tts.TtsPreferences
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +25,8 @@ import com.skald.core.data.BotIconManager
 
 @HiltAndroidApp
 class Application : Application(), ImageLoaderFactory {
+    @Inject lateinit var plugins: PluginRuntime
+
     /**
      * Outlives every screen, unlike a ViewModel's scope — this is for work that
      * has nothing to do with any one UI and should not stop just because the
@@ -46,6 +50,8 @@ class Application : Application(), ImageLoaderFactory {
                     TtsPreferences(this@Application)
                 )
             }
+            // Load wasm plugins and keep source plugins in the online catalog.
+            applicationScope.launch { plugins.run() }
             // Keep the living launcher icon cycling (wink/open hourly).
             BotIconManager.schedule(this)
         }

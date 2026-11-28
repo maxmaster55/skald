@@ -34,7 +34,7 @@ class RepositoryPluginBookAccess(private val books: BookRepository) : PluginBook
             val (titles, texts) = splitChapters(book.title, text)
             Parsed(
                 PluginBook(bookId, book.title, book.author.getAsString().orEmpty(),
-                    titles.mapIndexed { i, t -> PluginChapterInfo(i, t) }),
+                    titles.mapIndexed { i, t -> PluginChapterInfo(i, t) }, book.progress),
                 texts
             )
         }?.also { cache = it }

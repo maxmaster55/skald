@@ -133,15 +133,37 @@ class PluginRegistry(
         return install(url)
     }
 
-    /** Removes an installed plugin (a bundled one with the same id becomes visible again). */
+    /**
+     * Removes [id] so that [restore] can bring it back: an installed plugin is
+     * moved to the trash (one copy per id), a bundled one is hidden.
+     */
     suspend fun uninstall(id: String): Result<Unit> = mutex.withLock {
         withContext(io) {
             runCatching {
-                val dir = pluginDir(id)
-                if (!dir.isDirectory) throw PluginException.Install("$id is not an installed plugin")
-                dir.deleteRecursively()
-                writeState(readState().let { it.copy(sources = it.sources - id) })
+                val current = get(id) ?: throw PluginException.Install("unknown plugin $id")
+                when (current.origin) {
+                    PluginOrigin.INSTALLED -> {
+                        val trash = File(trashDir, id)
+                        trash.deleteRecursively()
+                        trashDir.mkdirs()
+                        if (!pluginDir(id).renameTo(trash)) throw PluginException.Install("cannot remove $id")
+                    }
+                    PluginOrigin.BUNDLED -> writeState(readState().let { it.copy(removed = it.removed + id) })
+                }
                 rescan()
+            }
+        }
+    }
+
+    /** Undoes [uninstall]. */
+    suspend fun restore(id: String): Result<Unit> = mutex.withLock {
+        withContext(io) {
+            runCatching {
+                val trash = File(trashDir, id)
+                if (trash.isDirectory) swapInto(trash, pluginDir(id))
+                writeState(readState().let { it.copy(removed = it.removed - id) })
+                rescan()
+                if (get(id) == null) throw PluginException.Install("nothing to restore for $id")
             }
         }
     }
@@ -205,7 +227,8 @@ class PluginRegistry(
         } finally {
             staging.deleteRecursively()
         }
-        writeState(readState().let { it.copy(sources = it.sources + (remote.id to manifestUrl)) })
+        File(trashDir, remote.id).deleteRecursively()
+        writeState(readState().let { it.copy(sources = it.sources + (remote.id to manifestUrl), removed = it.removed - remote.id) })
         rescan()
         return get(remote.id) ?: throw PluginException.Install("${remote.id} vanished after install")
     }
@@ -226,7 +249,7 @@ class PluginRegistry(
         val installedIds = root.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.map { it.name }.orEmpty()
         val bundledIds = runCatching { assets.ids() }.getOrDefault(emptyList())
         val found = buildMap {
-            for (id in bundledIds) put(id, read(id, PluginOrigin.BUNDLED, state))
+            for (id in bundledIds) if (id !in state.removed) put(id, read(id, PluginOrigin.BUNDLED, state))
             for (id in installedIds) put(id, read(id, PluginOrigin.INSTALLED, state))
         }
         _plugins.value = found.values.filterNotNull().sortedBy { it.manifest.name.lowercase() }
@@ -268,7 +291,14 @@ class PluginRegistry(
     }
 
     @Serializable
-    private data class RegistryState(val disabled: Set<String> = emptySet(), val sources: Map<String, String> = emptyMap())
+    private data class RegistryState(
+        val disabled: Set<String> = emptySet(),
+        val sources: Map<String, String> = emptyMap(),
+        /** Bundled plugins the user removed. */
+        val removed: Set<String> = emptySet()
+    )
+
+    private val trashDir get() = File(root, ".trash")
 
     private val stateFile get() = File(root, ".state.json")
 

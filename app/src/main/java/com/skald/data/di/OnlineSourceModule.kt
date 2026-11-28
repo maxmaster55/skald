@@ -31,10 +31,15 @@ abstract class OnlineSourceModule {
         /**
          * The catalog owns the source list. Multibindings would need one
          * @Binds method per site, which is untenable at a few hundred of them.
+         * A live view, not a copy: source plugins join and leave at runtime.
          */
         @Provides
         @Singleton
         fun provideSources(): Map<String, @JvmSuppressWildcards OnlineSource> =
-            SourceCatalog.byId
+            object : AbstractMap<String, OnlineSource>() {
+                override val entries: Set<Map.Entry<String, OnlineSource>> get() = SourceCatalog.byId.entries
+                override fun get(key: String): OnlineSource? = SourceCatalog.byId[key]
+                override fun containsKey(key: String): Boolean = key in SourceCatalog.byId
+            }
     }
 }

@@ -60,7 +60,9 @@ data class PluginBook(
     val id: Int,
     val title: String,
     val author: String,
-    val chapters: List<PluginChapterInfo>
+    val chapters: List<PluginChapterInfo>,
+    /** Reading progress through the book, 0..1. */
+    val progress: Float = 0f
 )
 
 interface PluginBookAccess {

@@ -345,6 +345,17 @@ class ReaderModel @Inject constructor(
                         HistoryScreen.refreshListChannel.trySend(0)
 
                         offerRecapIfReturning()
+
+                        // Display filter plugins (cleanup, glossary) are slow on a whole
+                        // book, so they run after the raw text is up: filtered paragraphs
+                        // swap in as they finish, nearest the reading position first. The
+                        // item count never changes, so positions and progress stay valid.
+                        val parsed = _state.value.text
+                        getTextUseCase.filterUpdates(
+                            _state.value.book.id, parsed, _state.value.listState.firstVisibleItemIndex
+                        ).collect { filtered ->
+                            _state.update { if (it.text.size == filtered.size) it.copy(text = filtered) else it }
+                        }
                     }
                 }
 

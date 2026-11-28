@@ -42,7 +42,7 @@ class OnlineSourceRepositoryImpl @Inject constructor(
     // Catalog order, not sorted: the map is built Gutenberg-first and then by
     // display name, and the UI's default pick is `sources.first()`. Sorting by
     // id here would hand a fresh reader whatever site sorts first alphabetically.
-    override val sources: List<String> = sourcesById.keys.toList()
+    override val sources: List<String> get() = sourcesById.keys.toList()
 
     override fun search(sourceId: String, query: String): Flow<Result<List<OnlineBook>>> = flow {
         emit(resolve(sourceId).search(query))

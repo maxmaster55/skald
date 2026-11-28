@@ -12,11 +12,9 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * What the UI needs from the plugin host.
  *
- * Plugins are sandboxed wasm modules (see docs/plugins.md on the wasm-host
- * branch). The UI only ever talks to this interface, so the screens can be
- * built and tested against [com.skald.data.plugin.FakePluginRepository] while
- * the host itself lands; binding the real host is a one-line change in
- * `PluginModule`.
+ * Plugins are sandboxed wasm modules (docs/plugins.md). The UI only ever
+ * talks to this interface; `PluginModule` binds it to
+ * [com.skald.data.plugin.RealPluginRepository].
  */
 interface PluginRepository {
 
