@@ -205,6 +205,23 @@ fun OnlineScreenContent(
                 onSearch = {}
             )
 
+            val widgets: com.skald.presentation.plugins.PluginWidgetsModel = hiltViewModel()
+            val sourceStatus by remember(state.value.source) { widgets.sourceHealth(state.value.source) }
+                .collectAsStateWithLifecycle(initialValue = null)
+            val updatingPlugins by widgets.updating.collectAsStateWithLifecycle()
+            // Once an update fixes the catalog, load it again rather than
+            // leaving the old error on screen.
+            LaunchedEffect(sourceStatus?.justFixed) {
+                if (sourceStatus?.justFixed == true && state.value.error) model.retry()
+            }
+            com.skald.ui.plugins.SourceStatusBanner(
+                status = sourceStatus,
+                updating = sourceStatus?.pluginId in updatingPlugins,
+                onUpdate = { sourceStatus?.let { widgets.update(it.pluginId) } },
+                onPickOther = { showSourcePicker = true },
+                modifier = Modifier.padding(top = 8.dp)
+            )
+
             GenreChipsRow(
                 genres = remember(state.value.localGenres) {
                     (state.value.localGenres.take(4) + BROWSE_GENRES).distinct().take(10)

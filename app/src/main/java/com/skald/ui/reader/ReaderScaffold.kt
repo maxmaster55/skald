@@ -11,7 +11,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Tune
@@ -149,6 +152,12 @@ fun ReaderScaffold(
     highlightSelection: (ReaderEvent.OnHighlightSelection) -> Unit,
     askAiAboutSelection: (ReaderEvent.OnAskAiAboutSelection) -> Unit,
     showRecap: (ReaderEvent.OnShowRecap) -> Unit,
+    /**
+     * A recap the reader opened by itself on coming back to the book. It shows
+     * as a card over the page; recaps asked for from the companion keep the sheet.
+     */
+    autoRecap: com.skald.presentation.reader.RecapState?,
+    dismissRecap: (ReaderEvent.OnDismissRecap) -> Unit,
     searchSelection: (ReaderEvent.OnSearchSelection) -> Unit,
     showHighlight: (ReaderEvent.OnShowHighlight) -> Unit,
     showSettingsBottomSheet: (ReaderEvent.OnShowSettingsBottomSheet) -> Unit,
@@ -236,6 +245,25 @@ fun ReaderScaffold(
     com.skald.presentation.mascot.SetMascotAction(R.string.reader_options) {
         showReaderOptions = true
     }
+
+    // The character tracker widget's output for this book: null while the
+    // widget is off or missing, which hides its row and the recap's link.
+    val widgets: com.skald.presentation.plugins.PluginWidgetsModel =
+        androidx.hilt.navigation.compose.hiltViewModel()
+    val characters by androidx.compose.runtime.remember(book.id) { widgets.characters(book.id) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    var showCharacters by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    characters?.let { tracker ->
+        if (showCharacters) {
+            com.skald.ui.plugins.CharacterTrackerSheet(
+                tracker = tracker,
+                chapterTitle = currentChapter?.title,
+                onDismiss = { showCharacters = false }
+            )
+        }
+    }
     if (showReaderOptions) {
         ReaderOptionsSheet(
             narrating = narrationState.status == com.skald.data.tts.playback.NarrationStatus.PLAYING ||
@@ -250,6 +278,7 @@ fun ReaderScaffold(
             },
             onChapters = { showChaptersDrawer(ReaderEvent.OnShowChaptersDrawer) },
             onRecap = { showRecap(ReaderEvent.OnShowRecap(currentBlockIndex())) },
+            onCharacters = characters?.let { { showCharacters = true } },
             onSettings = { showSettingsBottomSheet(ReaderEvent.OnShowSettingsBottomSheet) },
             onToggleToolbar = {
                 menuVisibility(
@@ -454,6 +483,51 @@ fun ReaderScaffold(
         if (isLoading) {
             ReaderLoadingPlaceholder()
         }
+
+        // The recap grows in place from the top of the page, then gets out of
+        // the way faster than it came.
+        val topInset = maxOf(
+            it.calculateTopPadding(),
+            androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        )
+        androidx.compose.foundation.layout.Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = topInset + 8.dp, start = 12.dp, end = 12.dp)
+        ) {
+            // Keep the last recap while the card leaves, so it has content to fade.
+            var shownRecap by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(autoRecap)
+            }
+            if (autoRecap != null) shownRecap = autoRecap
+            AnimatedVisibility(
+                visible = autoRecap != null && !isLoading,
+                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
+                    androidx.compose.animation.scaleIn(
+                        androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
+                        initialScale = 0.92f,
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                    ),
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) +
+                    androidx.compose.animation.scaleOut(
+                        androidx.compose.animation.core.tween(140),
+                        targetScale = 0.96f,
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                    )
+            ) {
+                shownRecap?.let { shown ->
+                    com.skald.ui.plugins.RecapCard(
+                        chapterTitle = shown.recap?.chapterTitle ?: currentChapter?.title,
+                        daysAway = shown.daysAway,
+                        loading = shown.loading,
+                        summary = shown.recap?.text.orEmpty(),
+                        lastLines = shown.recap?.leftOff.orEmpty(),
+                        onDismiss = { dismissRecap(ReaderEvent.OnDismissRecap) },
+                        onCharacters = characters?.let { { showCharacters = true } }
+                    )
+                }
+            }
+        }
         }
     }
 }
@@ -474,6 +548,7 @@ private fun ReaderOptionsSheet(
     onListen: () -> Unit,
     onChapters: () -> Unit,
     onRecap: () -> Unit,
+    onCharacters: (() -> Unit)?,
     onSettings: () -> Unit,
     onToggleToolbar: () -> Unit
 ) {
@@ -493,6 +568,14 @@ private fun ReaderOptionsSheet(
             label = stringResource(R.string.chapters),
             onClick = { onChapters(); onDismiss() }
         )
+        // Widget rows appear only while their widget is installed and on.
+        if (onCharacters != null) {
+            ReaderOptionRow(
+                icon = Icons.Outlined.Groups,
+                label = stringResource(R.string.reader_option_characters),
+                onClick = { onCharacters(); onDismiss() }
+            )
+        }
         ReaderOptionRow(
             icon = Icons.Outlined.History,
             label = stringResource(R.string.recap_title),

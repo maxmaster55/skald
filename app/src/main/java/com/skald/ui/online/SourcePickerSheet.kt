@@ -6,6 +6,7 @@
 
 package com.skald.ui.online
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -127,6 +128,10 @@ private fun SourceRow(
     pinned: Boolean? = null,
     onPinToggle: (() -> Unit)? = null
 ) {
+    val widgets: com.skald.presentation.plugins.PluginWidgetsModel =
+        androidx.hilt.navigation.compose.hiltViewModel()
+    val status by remember(source.id) { widgets.sourceHealth(source.id) }
+        .collectAsStateWithLifecycle(initialValue = null)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -145,7 +150,8 @@ private fun SourceRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
-            }
+            }            // Plugin-served catalogs say whether they currently load.
+            status?.let { com.skald.ui.plugins.SourceStatusMark(it) }
         }
         // Pinning is independent of selection: the radio picks the catalog the
         // screen opens with, the pin adds it to what a search covers.

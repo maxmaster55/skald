@@ -23,6 +23,7 @@ fun SettingsContent(
     navigateToAiVoiceSettings: () -> Unit,
     navigateToLibrarySettings: () -> Unit,
     navigateToBrowseSettings: () -> Unit,
+    navigateToPluginSettings: () -> Unit,
     navigateToAbout: () -> Unit,
     navigateToStart: () -> Unit,
     navigateBack: () -> Unit
@@ -37,6 +38,7 @@ fun SettingsContent(
         navigateToAiVoiceSettings = navigateToAiVoiceSettings,
         navigateToLibrarySettings = navigateToLibrarySettings,
         navigateToBrowseSettings = navigateToBrowseSettings,
+        navigateToPluginSettings = navigateToPluginSettings,
         navigateToAbout = navigateToAbout,
         navigateToStart = navigateToStart,
         navigateBack = navigateBack
