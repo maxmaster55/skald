@@ -71,7 +71,17 @@ class PluginRegistryTest {
 
         registry.uninstall("dev.test.upper").getOrThrow()
         assertEquals(PluginOrigin.BUNDLED, registry.get("dev.test.upper")!!.origin)
-        assertTrue(registry.uninstall("dev.test.upper").isFailure) // bundled ones stay
+        registry.restore("dev.test.upper").getOrThrow() // undo: the installed copy comes back
+        assertEquals(PluginOrigin.INSTALLED, registry.get("dev.test.upper")!!.origin)
+        assertEquals(JsonPrimitive("v1"), answer(registry.get("dev.test.upper")!!))
+
+        registry.uninstall("dev.test.upper").getOrThrow()
+        registry.uninstall("dev.test.upper").getOrThrow() // bundled: hidden, and stays hidden after a restart
+        assertNull(registry.get("dev.test.upper"))
+        PluginRegistry(host, assets, root, fetcher, Dispatchers.Unconfined).also { it.refresh() }
+            .let { assertNull(it.get("dev.test.upper")) }
+        registry.restore("dev.test.upper").getOrThrow()
+        assertEquals(PluginOrigin.INSTALLED, registry.get("dev.test.upper")!!.origin)
     }
 
     @Test fun `sha256 mismatch installs nothing`() = runBlocking {

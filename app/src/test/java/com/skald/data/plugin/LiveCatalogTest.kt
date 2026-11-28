@@ -42,6 +42,12 @@ class LiveCatalogTest {
                     PluginKind.FILTER -> {
                         val out = PluginTextFilter(plugin, host).apply("Hello  world.\u200B", 1, 0)
                         println("${entry.id}: filter -> ${out.take(80)}")
+                        // One display piece (PluginTextFilters.MAX_PIECE_CHARS) of novel-like prose.
+                        val piece = "Chen Ping'an looked up at the old locust tree.  \"Senior,\" he said.\n"
+                            .repeat(PluginTextFilters.MAX_PIECE_CHARS / 70)
+                        val start = System.nanoTime()
+                        PluginTextFilter(plugin, host).apply(piece, 1, 0)
+                        println("${entry.id}: ${piece.length} chars in ${(System.nanoTime() - start) / 1_000_000} ms")
                     }
                     PluginKind.WIDGET -> {
                         val card = runCatching { PluginWidget(plugin, host).render(1, 0) }

@@ -18,6 +18,13 @@ enum class PluginKind {
     @SerialName("widget") WIDGET
 }
 
+/** Where a filter plugin runs: on the text the reader shows (and TTS reads), or only on what TTS speaks. */
+@Serializable
+enum class FilterStage {
+    @SerialName("display") DISPLAY,
+    @SerialName("speech") SPEECH
+}
+
 /** A capability that links the matching `skald.*` host imports. See docs/plugins.md. */
 @Serializable
 enum class PluginPermission {
@@ -67,8 +74,12 @@ data class PluginManifest(
     val allowedHosts: List<String> = emptyList(),
     val limits: PluginLimits? = null,
     val wasm: String = DEFAULT_WASM,
-    val sha256: String? = null
+    val sha256: String? = null,
+    /** Filters only; null = [FilterStage.DISPLAY]. */
+    val stage: FilterStage? = null
 ) {
+    val filterStage: FilterStage get() = stage ?: FilterStage.DISPLAY
+
     val parsedVersion: PluginVersion get() = PluginVersion.parse(version)
 
     /** Throws [PluginException.InvalidManifest] on the first rule this manifest breaks. */
@@ -88,6 +99,7 @@ data class PluginManifest(
         if (PluginPermission.ACTIVITY in permissions && kind != PluginKind.WIDGET) {
             fail("activity is only for widget plugins")
         }
+        if (stage != null && kind != PluginKind.FILTER) fail("stage is only for filter plugins")
         if (allowedHosts.isNotEmpty() && PluginPermission.HTTP !in permissions) {
             fail("allowedHosts without the http permission")
         }

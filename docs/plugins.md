@@ -46,6 +46,7 @@ ABI version: **1**.
 | `allowedHosts` | no ([])  | hostnames `http_get` may reach; `*.example.com` matches subdomains only. Required (non-empty) iff `http` is granted |
 | `limits`       | no       | requests; the host clamps each to its own ceiling (fuel 500M, 30 s, 1024 pages = 64 MiB) |
 | `wasm`         | no       | module path or URL, resolved against the manifest's location; default `plugin.wasm` |
+| `stage`        | no (`display`) | filters only: `display` = runs on the text the reader shows (TTS reads that text too); `speech` = runs only on what TTS speaks (pronunciation respellings) |
 | `sha256`       | for URL installs | hex SHA-256 of the module; install fails on mismatch. Checked for bundled plugins too when present |
 
 Permission rules (manifest is rejected otherwise):
@@ -119,7 +120,7 @@ error — it never gets a runtime "permission denied" it could probe.
 | `http_get` | `(ptr: i32, len: i32) -> i64` | `http` | `{"url": "https://host/path", "headers": {"Accept": "..."}}` -> `{"status": 200, "url": "<final url>", "body": "<text>"}` |
 | `kv_get` | `(ptr: i32, len: i32) -> i64` | `storage` | `{"key": "k"}` -> `"value"` or `null` |
 | `kv_put` | `(ptr: i32, len: i32) -> i64` | `storage` | `{"key": "k", "value": "v"}` (`null` deletes) -> `null` |
-| `book_info` | `(ptr: i32, len: i32) -> i64` | `book` | `{"bookId": 12}` -> `{"id": 12, "title": "...", "author": "...", "chapters": [{"index": 0, "title": "..."}]}` |
+| `book_info` | `(ptr: i32, len: i32) -> i64` | `book` | `{"bookId": 12}` -> `{"id": 12, "title": "...", "author": "...", "chapters": [{"index": 0, "title": "..."}], "progress": 0.42}` |
 | `chapter_text` | `(ptr: i32, len: i32) -> i64` | `book` | `{"bookId": 12, "chapter": 0}` -> `"plain text"` |
 | `reading_stats` | `(ptr: i32, len: i32) -> i64` | `activity` | `{"days": 28}` (1..365, default 28) -> `{"now": 1764370000, "tzOffsetMinutes": 120, "events": [{"bookId": 12, "title": "...", "time": 1764300000, "progress": 0.42}]}` |
 
@@ -151,7 +152,8 @@ followed only to allowed hosts, plain `http://` is refused; `kv` keys are
 Topic search (recommendations) calls `search` with the topic as `query`.
 Whole-book text = `chapter_text` of every chapter, joined by blank lines.
 
-`filter`:
+`filter` (enabled filters of a stage run in plugin-id order; display filters get one
+call per run of paragraphs, joined by `\n`; speech filters one call per sentence):
 
 | fn | args | ok |
 |----|------|----|
@@ -229,7 +231,8 @@ class PluginRegistry {
     suspend fun availableUpdates(): Result<Map<String, PluginCatalogEntry>>  // one fetch, for badges
     suspend fun checkUpdate(id: String): Result<PluginManifest?>       // null = up to date
     suspend fun update(id: String): Result<InstalledPlugin>
-    suspend fun uninstall(id: String): Result<Unit>                    // installed ones only
+    suspend fun uninstall(id: String): Result<Unit>                    // installed -> .trash, bundled -> hidden
+    suspend fun restore(id: String): Result<Unit>                      // undo uninstall
     suspend fun setEnabled(id: String, enabled: Boolean)
 }
 data class InstalledPlugin(manifest, origin: PluginOrigin, sha256, enabled, loaded: LoadedPlugin?, error: String?,
@@ -241,6 +244,35 @@ class PluginOnlineSource(plugin, host) : OnlineSource            // id = "plugin
 class PluginTextFilter(plugin, host) { suspend fun apply(text: String, bookId: Int, chapter: Int): String }
 class PluginWidget(plugin, host, clock) { suspend fun render(bookId: Int, chapter: Int?): JsonObject }  // card with "type"; sends "now"
 ```
+
+## How the app uses plugins
+
+- `PluginRuntime.run()` (started from `Application.onCreate`) refreshes the
+  registry and keeps enabled source plugins in `SourceCatalog` (after
+  Gutenberg, before the built-in sites), with ids `plugin:<plugin id>`. The
+  online screens, search and imports see them like any other source.
+- `TextFilters` (domain, bound to `PluginTextFilters`). Filters of one stage
+  run in plugin-id order. Failures leave the text unchanged and are logged
+  under `Plugin/<id>`.
+  - Reader: once the book is parsed, `ReaderModel` collects
+    `GetTextUseCase.filterUpdates`. The raw text shows at once and `display`
+    filters swap in piece by piece, nearest the reading position first,
+    because filters cost about 0.5-1 s per 16 KB piece on a desktop JVM and
+    more on ART. Results are cached by content. Paragraph counts are kept, so
+    saved positions and progress stay valid.
+  - TTS: `NarrationPlayer` and the audiobook generator pass each utterance
+    through display and then speech filters (`forSpeech(includeDisplay =
+    true)`) just before synthesis. Highlighting still follows the page, and
+    audio is cleaned even where the page is not filtered yet. An utterance
+    that filters would blank is spoken unchanged.
+- `RealPluginRepository` (domain `PluginRepository`, bound in
+  `PluginModule`): plugin list, update badges from the catalog, source health
+  (`BROKEN` after 3 failed calls in a row or when the module failed to load),
+  and soft uninstall: installed plugins go to `.trash/` and bundled ones are
+  hidden, so `restore` can undo it. `characters(bookId)` and `readingStats()`
+  render the first enabled widget whose card `type` is `characters` or
+  `stats`. The chapter is estimated from the book's progress, and reading
+  stats use the most recently opened book.
 
 ## Writing a plugin in Rust (no SDK needed)
 

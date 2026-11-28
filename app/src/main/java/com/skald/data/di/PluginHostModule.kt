@@ -16,7 +16,11 @@ import com.skald.data.plugin.PluginLog
 import com.skald.data.plugin.PluginRegistry
 import com.skald.data.plugin.PluginServices
 import com.skald.data.plugin.RepositoryPluginActivityAccess
+import com.skald.data.plugin.PluginBookAccess
+import com.skald.data.plugin.PluginTextFilters
+import com.skald.data.plugin.RealPluginRepository
 import com.skald.data.plugin.RepositoryPluginBookAccess
+import com.skald.domain.plugin.TextFilters
 import com.skald.domain.repository.BookRepository
 import com.skald.domain.repository.HistoryRepository
 import dagger.Module
@@ -44,16 +48,20 @@ object PluginHostModule {
 
     @Provides
     @Singleton
+    fun providePluginBookAccess(books: BookRepository): PluginBookAccess = RepositoryPluginBookAccess(books)
+
+    @Provides
+    @Singleton
     fun providePluginHost(
         network: OkHttpPluginNetwork,
         kv: FilePluginKvStore,
-        books: BookRepository,
+        books: PluginBookAccess,
         history: HistoryRepository
     ): PluginHost = PluginHost(
         PluginServices(
             http = network,
             kv = kv,
-            books = RepositoryPluginBookAccess(books),
+            books = books,
             activity = RepositoryPluginActivityAccess(history),
             log = PluginLog { id, level, message ->
                 android.util.Log.println(LOG_PRIORITY.getOrElse(level) { android.util.Log.INFO }, "Plugin/$id", message)
@@ -73,6 +81,21 @@ object PluginHostModule {
         root = File(context.filesDir, "plugins"),
         fetcher = network
     )
+
+    @Provides
+    @Singleton
+    fun provideTextFilters(registry: PluginRegistry, host: PluginHost): TextFilters = PluginTextFilters(registry, host)
+
+    @Provides
+    @Singleton
+    fun provideRealPluginRepository(
+        registry: PluginRegistry,
+        host: PluginHost,
+        books: PluginBookAccess,
+        history: HistoryRepository
+    ): RealPluginRepository = RealPluginRepository(registry, host, books, lastOpenedBook = {
+        history.getHistory().getOrNull()?.maxByOrNull { it.time }?.book?.id
+    })
 
     private val LOG_PRIORITY = listOf(android.util.Log.DEBUG, android.util.Log.INFO, android.util.Log.WARN, android.util.Log.ERROR)
 }

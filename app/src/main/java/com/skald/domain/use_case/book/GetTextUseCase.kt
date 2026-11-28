@@ -8,16 +8,21 @@ package com.skald.domain.use_case.book
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import com.skald.core.log.logE
 import com.skald.core.log.logI
 import com.skald.domain.model.reader.ReaderText
+import com.skald.domain.plugin.TextFilters
 import com.skald.domain.repository.BookRepository
 import javax.inject.Inject
 
 private const val TAG = "GetText"
 
 class GetTextUseCase @Inject constructor(
-    private val bookRepository: BookRepository
+    private val bookRepository: BookRepository,
+    /** Display filter plugins (cleanup, glossary...); see docs/plugins.md. */
+    private val textFilters: TextFilters
 ) {
 
     suspend operator fun invoke(bookId: Int): List<ReaderText> {
@@ -57,4 +62,12 @@ class GetTextUseCase @Inject constructor(
 
         return bookRepository.getTextStream(bookId)
     }
+
+    /**
+     * Display filter plugins over the fully parsed [text]: emits it again with
+     * more paragraphs filtered each time, nearest [focusIndex] first. Same item
+     * count as [text]; emits nothing when no filter is enabled.
+     */
+    fun filterUpdates(bookId: Int, text: List<ReaderText>, focusIndex: Int): Flow<List<ReaderText>> =
+        textFilters.forDisplayUpdates(bookId, text, focusIndex).flowOn(Dispatchers.Default)
 }

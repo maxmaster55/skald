@@ -50,7 +50,9 @@ class NarrationPlayer(
     private val voiceSelector: (Utterance) -> Int,
     private val speed: () -> Float,
     private val pitch: () -> Float = { 1.0f },
-    private val toneSelector: (Utterance) -> NarrationTone = { NarrationTone.NEUTRAL }
+    private val toneSelector: (Utterance) -> NarrationTone = { NarrationTone.NEUTRAL },
+    /** What the engine is asked to say for an utterance (speech filter plugins); display text is untouched. */
+    private val speechText: suspend (String) -> String = { it }
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -337,7 +339,7 @@ class NarrationPlayer(
 
             val tone = toneSelector(utterance)
             val request = TtsRequest(
-                text = utterance.text,
+                text = speechText(utterance.text),
                 voiceId = voiceSelector(utterance),
                 speed = (speed() * tone.speedMultiplier).coerceIn(0.5f, 3f),
                 pitch = (pitch() * tone.pitchMultiplier).coerceIn(0.5f, 2f)

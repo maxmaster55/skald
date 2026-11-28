@@ -61,6 +61,9 @@ class PluginHost(
     private val _stats = MutableStateFlow<Map<String, PluginCallStats>>(emptyMap())
     val stats: StateFlow<Map<String, PluginCallStats>> = _stats.asStateFlow()
 
+    /** Forgets [id]'s call history, e.g. after an update replaced the module. */
+    fun resetStats(id: String) = _stats.update { it - id }
+
     private fun record(id: String, error: PluginException?) = _stats.update { all ->
         val s = all[id] ?: PluginCallStats()
         all + (id to if (error == null) {

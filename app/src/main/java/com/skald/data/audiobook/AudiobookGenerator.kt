@@ -84,6 +84,7 @@ class AudiobookGenerator @Inject constructor(
     private val narration: NarrationSession,
     private val player: AudiobookPlayer,
     private val analysisRepository: com.skald.domain.repository.AnalysisRepository,
+    private val textFilters: com.skald.domain.plugin.TextFilters,
     private val conversionServerPreferences: ConversionServerPreferences,
     private val remoteClient: RemoteTtsClient
 ) {
@@ -256,7 +257,9 @@ class AudiobookGenerator @Inject constructor(
                     for (utterance in plan.utterances) {
                         currentCoroutineContext().ensureActive()
                         val request = TtsRequest(
-                            text = utterance.text,
+                            // Display + speech filters per utterance: filtering the whole book
+                            // up front would hold back the first chapter for minutes.
+                            text = textFilters.forSpeech(bookId, utterance.text, includeDisplay = true),
                             // Named per request rather than by setting a voice on
                             // the engine: live narration shares this engine, and a
                             // speaker id left behind here is one it would pick up.
@@ -426,7 +429,7 @@ class AudiobookGenerator @Inject constructor(
                 engineId,
                 narratorVoiceId,
                 1f,
-                pending.map { plan -> ServerChapter(plan.index, plan.chapterText()) }
+                pending.map { plan -> ServerChapter(plan.index, plan.chapterText(bookId)) }
             ).getOrElse { failure ->
                 markFailed(bookId, serverFriendly(failure))
                 return
@@ -458,7 +461,7 @@ class AudiobookGenerator @Inject constructor(
             )
 
             if (!wholeBook) {
-                val chapter = ServerChapter(plan.index, plan.chapterText())
+                val chapter = ServerChapter(plan.index, plan.chapterText(bookId))
                 val submission = jobId?.let { remoteClient.appendChapters(it, listOf(chapter)) }
                     ?: remoteClient.createJob(engineId, narratorVoiceId, 1f, listOf(chapter))
                         .onSuccess { id -> jobId = id }
@@ -539,7 +542,8 @@ class AudiobookGenerator @Inject constructor(
     }
 
     /** The utterances of a chapter, flattened back to plain text for the server API. */
-    private fun ChapterPlan.chapterText(): String = utterances.joinToString(" ") { it.text }
+    private suspend fun ChapterPlan.chapterText(bookId: Int): String =
+        utterances.map { textFilters.forSpeech(bookId, it.text, includeDisplay = true) }.joinToString(" ")
 
     /**
      * Polls a server job until [chapterIndex] is complete or failed. A simple
