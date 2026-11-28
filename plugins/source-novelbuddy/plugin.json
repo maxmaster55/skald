@@ -6,6 +6,13 @@
   "kind": "source",
   "description": "Catalog: NovelBuddy (search, chapters, text) over its JSON API.",
   "author": "Skald",
-  "permissions": ["http"],
-  "allowedHosts": ["api.novelbuddy.me"]
+  "permissions": [
+    "http"
+  ],
+  "allowedHosts": [
+    "api.novelbuddy.me"
+  ],
+  "limits": {
+    "timeoutMs": 20000
+  }
 }
