@@ -2,10 +2,17 @@
   "abi": 1,
   "id": "dev.skald.source.novelrest",
   "name": "NovelRest",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "source",
   "description": "Catalog: NovelRest (search, chapters, text) over its JSON API.",
   "author": "Skald",
-  "permissions": ["http"],
-  "allowedHosts": ["novelrest.vercel.app"]
+  "permissions": [
+    "http"
+  ],
+  "allowedHosts": [
+    "novelrest.vercel.app"
+  ],
+  "limits": {
+    "timeoutMs": 20000
+  }
 }
