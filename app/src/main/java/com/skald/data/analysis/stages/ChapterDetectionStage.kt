@@ -90,6 +90,10 @@ class ChapterDetectionStage : AnalysisStageRunner<AnalysisContext> {
         val stored = dao.getChapters(context.bookId)
         logI(TAG, "Stored ${stored.size} chapters for book ${context.bookId}.")
 
+        // Book-wide, not per chapter: chunk index is the book's reading order,
+        // and restarting it in each chapter interleaved every chapter wherever
+        // chunks were sorted or paged by it.
+        var nextChunkIndex = 0
         stored.forEachIndexed { position, chapter ->
             coroutineContext.ensureActive()
 
@@ -99,12 +103,12 @@ class ChapterDetectionStage : AnalysisStageRunner<AnalysisContext> {
             val chunks = TextChunker.chunk(within)
 
             chunkDao.insertChunks(
-                chunks.mapIndexed { chunkIndex, chunk ->
+                chunks.map { chunk ->
                     ChunkEntity(
                         bookId = context.bookId,
                         chapterId = chapter.id,
                         chapterIndex = chapter.index,
-                        index = chunkIndex,
+                        index = nextChunkIndex++,
                         startOffset = chunk.startOffset,
                         endOffset = chunk.endOffset,
                         readerIndex = chunk.readerIndex,

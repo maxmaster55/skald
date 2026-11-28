@@ -100,18 +100,18 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
     /** Plain text of one chapter page. */
     protected abstract suspend fun fetchChapterText(url: String): String
 
-    final override suspend fun search(query: String): Result<List<OnlineBook>> = runCatching {
+    final override suspend fun search(query: String): Result<List<OnlineBook>> = runCatchingSuspend {
         withContext(Dispatchers.IO) { fetchSearch(query.trim()) }
     }
 
-    final override suspend fun popular(): Result<List<OnlineBook>> = runCatching {
+    final override suspend fun popular(): Result<List<OnlineBook>> = runCatchingSuspend {
         withContext(Dispatchers.IO) { fetchPopular() }
     }
 
     override suspend fun searchByTopic(topic: String): List<OnlineBook> =
         withContext(Dispatchers.IO) { fetchSearch(topic.trim()) }
 
-    final override suspend fun chapters(book: OnlineBook): Result<List<OnlineChapter>> = runCatching {
+    final override suspend fun chapters(book: OnlineBook): Result<List<OnlineChapter>> = runCatchingSuspend {
         withContext(Dispatchers.IO) { fetchChapters(book) }
     }
 
@@ -123,7 +123,7 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
      * show a single chapter, which reads to the user as "loads forever".
      */
     override suspend fun chapterContent(book: OnlineBook, chapter: OnlineChapter): Result<String> =
-        runCatching {
+        runCatchingSuspend {
             withContext(Dispatchers.IO) {
                 val url = chapter.url
                     ?: throw IOException("Chapter [${chapter.title}] has no page URL on [${config.name}].")
@@ -141,7 +141,7 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
      * Whole novel as one text: every chapter fetched in order and joined under
      * its own heading, which is what the importer turns into a library book.
      */
-    final override suspend fun textOf(book: OnlineBook): Result<String> = runCatching {
+    final override suspend fun textOf(book: OnlineBook): Result<String> = runCatchingSuspend {
         withContext(Dispatchers.IO) {
             val chapters = fetchChapters(book)
             if (chapters.isEmpty()) throw IOException("No chapters found for [${book.title}].")
@@ -171,6 +171,20 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
                 .also { if (it.isEmpty()) throw IOException("No readable text in [${book.title}].") }
         }
     }
+
+    /**
+     * [runCatching] for suspend work. Plain runCatching also catches
+     * CancellationException, so a cancelled or timed-out request would turn
+     * into a Result.failure and the caller's coroutine would keep running.
+     */
+    private inline fun <T> runCatchingSuspend(block: () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
 
     // --- helpers for subclasses -------------------------------------------------
 

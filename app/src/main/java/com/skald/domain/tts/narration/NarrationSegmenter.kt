@@ -111,6 +111,12 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
      * trailing "Dr." or an initial "J.", treating the abbreviation as a full
      * stop. A merge pass re-joins any fragment that ends in one, so "Dr. Smith
      * went home." stays a single utterance instead of speaking "Dr." alone.
+     *
+     * It also breaks after a question or exclamation that closes a quote —
+     * "“Where is everyone?” asked Mrs. Bennet." became the bare quote plus a
+     * narration line "asked Mrs. Bennet.", so the speaker was lost on every
+     * questioned or exclaimed line. A fragment that continues in lowercase
+     * after a closing quote is that line's attribution, and is re-joined.
      */
     private fun sentenceRanges(text: String): List<Pair<Int, Int>> {
         val iterator = BreakIterator.getSentenceInstance(locale).apply { setText(text) }
@@ -126,13 +132,25 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
         val merged = mutableListOf<Pair<Int, Int>>()
         for ((s, e) in raw) {
             val previous = merged.lastOrNull()
-            if (previous != null && endsWithAbbreviation(text.substring(previous.first, previous.second))) {
+            if (previous != null && (
+                    endsWithAbbreviation(text.substring(previous.first, previous.second)) ||
+                        continuesAfterQuote(text.substring(previous.first, previous.second), text.substring(s, e))
+                    )
+            ) {
                 merged[merged.lastIndex] = previous.first to e
             } else {
                 merged += s to e
             }
         }
         return merged
+    }
+
+    /** Does [next] read as the attribution of a quote that [fragment] closed? */
+    private fun continuesAfterQuote(fragment: String, next: String): Boolean {
+        val closed = fragment.trimEnd()
+        if (closed.isEmpty() || closed.last() !in CLOSING_QUOTES) return false
+        val first = next.trimStart().firstOrNull() ?: return false
+        return first.isLowerCase()
     }
 
     /** Does this fragment end in a title, an initial, or another common abbreviation? */
@@ -306,6 +324,9 @@ class NarrationSegmenter(private val locale: Locale = Locale.ENGLISH) {
         val CLOSE_ONLY_QUOTES = charArrayOf('”', '»', '›')
         val QUOTE_CHARS = charArrayOf(STRAIGHT_QUOTE) + OPEN_ONLY_QUOTES + CLOSE_ONLY_QUOTES
         val WHITESPACE = Regex("\\s+")
+
+        /** Characters that end a quotation: curly, straight and guillemets. */
+        val CLOSING_QUOTES = setOf('\u201D', '"', '\u2019', '\'', '\u00BB')
 
         /** Abbreviations after which a period does not end a sentence. */
         val ABBREVIATIONS = setOf(

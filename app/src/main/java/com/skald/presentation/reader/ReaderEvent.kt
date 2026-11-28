@@ -96,6 +96,11 @@ sealed class ReaderEvent {
 
     data object OnDismissAskAi : ReaderEvent()
 
+    /** Recap everything before reader index [position]. */
+    data class OnShowRecap(val position: Int) : ReaderEvent()
+
+    data object OnDismissRecap : ReaderEvent()
+
     data class OnSearchSelection(val selectedText: String) : ReaderEvent()
 
     data class OnShowHighlight(val highlight: Highlight) : ReaderEvent()

@@ -9,7 +9,12 @@ package com.skald.data.analysis.genre
 
 import com.skald.core.log.logD
 import com.skald.core.log.logE
+import com.skald.data.decision.EmbeddingDecisionEngine
+import com.skald.data.decision.LlmDecisionEngine
 import com.skald.data.llm.OnDeviceLlm
+import com.skald.data.tts.TtsPreferences
+import com.skald.domain.decision.DecisionEngine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -33,7 +38,10 @@ private const val TAG = "GenreDetect"
  */
 @Singleton
 class GenreDetector @Inject constructor(
-    private val llm: OnDeviceLlm
+    private val llm: OnDeviceLlm,
+    private val preferences: TtsPreferences,
+    private val llmDecisions: LlmDecisionEngine,
+    private val embeddingDecisions: EmbeddingDecisionEngine
 ) {
 
     /**
@@ -45,7 +53,12 @@ class GenreDetector @Inject constructor(
 
         val heuristic = detectHeuristically(sampleText)
         return try {
-            refineWithLlm(sampleText, heuristic) ?: heuristic
+            if (preferences.fastDecisions.first()) {
+                // Fast on: decisions, then heuristics. Never also the slow generation.
+                refineWithDecisions(sampleText, heuristic) ?: heuristic
+            } else {
+                refineWithLlm(sampleText, heuristic) ?: heuristic
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -115,6 +128,31 @@ class GenreDetector @Inject constructor(
         return merged
     }
 
+    /**
+     * One-forward-pass genre choice: the LLM's letter scores if the model is
+     * there, else embedding similarity, else null (caller keeps heuristics).
+     */
+    private suspend fun refineWithDecisions(
+        sampleText: String,
+        heuristic: List<String>
+    ): List<String>? {
+        // In order: an engine that is available but fails (an older native
+        // library without nativeDecide, a LiteRT-only install) hands over to
+        // the next rather than ending the refinement.
+        for (engine in listOf<DecisionEngine>(llmDecisions, embeddingDecisions)) {
+            if (!engine.isAvailable()) continue
+            val decision = engine.choose(
+                state = sampleText.take(LLM_EXCERPT_CHARS),
+                question = "Which genre best describes this excerpt?",
+                options = KNOWN_GENRES
+            ) ?: continue
+            val merged = selectGenres(decision.ranked(), heuristic, MAX_GENRES, DECISION_THRESHOLD)
+            logD(TAG, "Genres after ${engine.id} decision: $merged")
+            return merged
+        }
+        return null
+    }
+
     private fun parseJsonArrayOrNull(answer: String): List<String>? {
         val array = JSON_ARRAY.find(answer)?.value ?: return null
         return runCatching { json.decodeFromString<List<String>>(array) }.getOrNull()
@@ -142,6 +180,9 @@ class GenreDetector @Inject constructor(
         )
 
         const val MAX_GENRES = 3
+
+        /** Minimum decision probability for a genre to be kept (the top one always is). */
+        const val DECISION_THRESHOLD = 0.15f
 
         /**
          * Confidence floor for the keyword tier. Roughly half a hit per
@@ -247,4 +288,25 @@ class GenreDetector @Inject constructor(
         /** Title-cased canonical names; also the label set offered to the LLM. */
         val KNOWN_GENRES = PROFILES.map { it.first }
     }
+}
+
+/**
+ * Merges decision-ranked genres (best first) in front of [heuristic] ones.
+ * Ranked genres below [threshold] are dropped, except the top one which is
+ * always kept. Names are de-duplicated case-insensitively; at most [max] result.
+ * Names are assumed canonical already (they come from the known genre list).
+ */
+internal fun selectGenres(
+    ranked: List<Pair<String, Float>>,
+    heuristic: List<String>,
+    max: Int,
+    threshold: Float
+): List<String> {
+    val chosen = ranked.filterIndexed { i, (_, p) -> i == 0 || p >= threshold }.map { it.first }
+    val merged = mutableListOf<String>()
+    for (name in chosen + heuristic) {
+        if (merged.none { it.equals(name, ignoreCase = true) }) merged.add(name)
+        if (merged.size == max) break
+    }
+    return merged
 }

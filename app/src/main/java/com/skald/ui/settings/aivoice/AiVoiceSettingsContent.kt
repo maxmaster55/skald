@@ -148,6 +148,7 @@ private fun AiSettingsTab(
     val state by model.state.collectAsStateWithLifecycle()
     val characterModelDownload by model.characterModelDownload.collectAsStateWithLifecycle()
     val qaModelDownload by model.qaModelDownload.collectAsStateWithLifecycle()
+    val decisionModelDownload by model.decisionModelDownload.collectAsStateWithLifecycle()
     val searchModelDownload by model.searchModelDownload.collectAsStateWithLifecycle()
     val narrationState by voiceModel.state.collectAsStateWithLifecycle()
     val narrationDownload by voiceModel.download.collectAsStateWithLifecycle()
@@ -156,8 +157,9 @@ private fun AiSettingsTab(
 
     var picker by remember { mutableStateOf<AiJob?>(null) }
 
-    LaunchedEffect(characterModelDownload, searchModelDownload) {
+    LaunchedEffect(characterModelDownload, decisionModelDownload, searchModelDownload) {
         if (characterModelDownload is TtsInstallState.Installed ||
+            decisionModelDownload is TtsInstallState.Installed ||
             searchModelDownload is TtsInstallState.Installed
         ) {
             model.refreshModels()
@@ -174,10 +176,14 @@ private fun AiSettingsTab(
         state = state,
         characterModelDownload = characterModelDownload,
         qaModelDownload = qaModelDownload,
+        decisionModelDownload = decisionModelDownload,
         searchModelDownload = searchModelDownload,
         onOpenPicker = { picker = it },
         onDownloadCharacterModel = {
             state.characterModel?.model?.let { ModelDownloadService.downloadModel(context, it) }
+        },
+        onDownloadDecisionModel = {
+            state.decisionModel?.model?.let { ModelDownloadService.downloadModel(context, it) }
         },
         onDownloadQaModel = {
             state.qaModel?.model?.let { ModelDownloadService.downloadModel(context, it) }
@@ -186,6 +192,8 @@ private fun AiSettingsTab(
         onDownloadSearchModel = { ModelDownloadService.downloadSearchModel(context) },
         onDeepScanChange = model::setDeepScan,
         onOnlineMetadataChange = model::setOnlineMetadata,
+        onOfferRecapChange = model::setOfferRecap,
+        onFastDecisionsChange = model::setFastDecisions,
         onWifiOnlyDownloadsChange = model::setWifiOnlyDownloads,
         onBrowseModels = { navigator.push(ModelBrowserScreen) },
         narrationModels = narrationState.models,
@@ -205,6 +213,7 @@ private fun AiSettingsTab(
             onSelectEmbedding = model::selectEmbeddingModel,
             onDeleteLlm = model::deleteModel,
             onDeleteEmbedding = model::deleteEmbeddingModel,
+            onResetDecisionModel = model::resetDecisionModel,
             onDismiss = { picker = null },
             narrationModels = narrationState.models,
             narrationDownload = narrationDownload,

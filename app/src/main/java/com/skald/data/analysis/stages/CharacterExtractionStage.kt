@@ -92,7 +92,7 @@ class CharacterExtractionStage(
                 // pattern matching and already done — only "is this a person"
                 // needs a model, and that is a few prompts rather than thousands.
                 val shortlist = profiles
-                    .filter { (linesSpoken[it.name] ?: 0) >= MIN_SPOKEN_LINES }
+                    .filter { (linesSpoken[it.name] ?: 0) >= MIN_SPOKEN_LINES && !isBareTitle(it.name) }
                     .sortedByDescending { linesSpoken[it.name] ?: 0 }
                     .take(MAX_VERIFIED_CANDIDATES)
                     .map { profile ->
@@ -140,7 +140,9 @@ class CharacterExtractionStage(
 
         val chunks = context.database.chunkDao.getChunks(context.bookId)
         val names = profiles.filter { profile ->
-            profile.name.isNotBlank() && (linesSpoken[profile.name] ?: 0) >= MIN_SPOKEN_LINES
+            profile.name.isNotBlank() &&
+                !isBareTitle(profile.name) &&
+                (linesSpoken[profile.name] ?: 0) >= MIN_SPOKEN_LINES
         }
         report(StageProgress(0, chunks.size, "Locating appearances"))
 
@@ -156,7 +158,11 @@ class CharacterExtractionStage(
         // Lowercasing each chunk once and scanning the names against it collapses
         // that to a single pass, and the check below gives cancellation somewhere
         // to land.
-        val lowerNames = names.map { it.name.lowercase() }
+        // Each name with the spellings it can take in the text: names are
+        // normalised without the period ("Mr Darcy") but the book says
+        // "Mr. Darcy", so searching the normalised form alone never matched
+        // and every Mr, Mrs and Dr in a book was dropped as "never appears".
+        val lowerNames = names.map { spellingsOf(it.name.lowercase()) }
         val counts = IntArray(names.size)
         val firstChapter = IntArray(names.size) { -1 }
         val lastChapter = IntArray(names.size) { -1 }
@@ -169,9 +175,10 @@ class CharacterExtractionStage(
             }
 
             val haystack = chunk.text.lowercase()
-            lowerNames.forEachIndexed { nameIndex, name ->
-                val at = haystack.indexOfWord(name)
-                if (at < 0) return@forEachIndexed
+            lowerNames.forEachIndexed { nameIndex, spellings ->
+                val (at, length) = spellings.firstNotNullOfOrNull { spelling ->
+                    haystack.indexOfWord(spelling).takeIf { it >= 0 }?.let { it to spelling.length }
+                } ?: return@forEachIndexed
 
                 counts[nameIndex]++
                 if (firstChapter[nameIndex] == -1) firstChapter[nameIndex] = chunk.chapterIndex
@@ -183,7 +190,7 @@ class CharacterExtractionStage(
                         chapterIndex = chunk.chapterIndex,
                         chunkId = chunk.id,
                         startOffset = chunk.startOffset + at,
-                        endOffset = chunk.startOffset + at + name.length
+                        endOffset = chunk.startOffset + at + length
                     )
                 )
             }
@@ -299,6 +306,29 @@ private fun String.indexOfWord(word: String): Int {
     }
 }
 
+/** Titles that precede a name; written with or without a period in prose. */
+private val HONORIFICS = setOf(
+    "mr", "mrs", "ms", "miss", "mx", "dr", "st", "sr", "jr", "prof", "rev",
+    "capt", "col", "gen", "lt", "sgt", "lord", "lady", "sir", "madam", "master"
+)
+
+/**
+ * The spellings a normalised name can take in the text: as stored, and with a
+ * period after a leading honorific ("mr darcy" → "mr. darcy").
+ */
+internal fun spellingsOf(lowerName: String): List<String> {
+    val first = lowerName.substringBefore(' ')
+    if (first == lowerName || first !in HONORIFICS) return listOf(lowerName)
+    return listOf(lowerName, "$first.${lowerName.substring(first.length)}")
+}
+
+/**
+ * True for a "name" that is only a title. Hard-wrapped text breaks "Mr." from
+ * "Darcy" across lines, and the segmenter then credits a speaker called "Mr".
+ */
+internal fun isBareTitle(name: String): Boolean =
+    name.lowercase().trimEnd('.') in HONORIFICS
+
 /** Sentences a name must speak before it is stored as a character. */
 private const val MIN_SPOKEN_LINES = 2
 
@@ -311,20 +341,24 @@ private const val MAX_VERIFIED_CANDIDATES = 60
 /**
  * Merge a verification result back into the heuristic cast.
  *
- * Three rules, and the first is the one that matters most:
- *
  *  - An empty [verified] means verification did not happen — a failed model
- *    load, a garbled response, an unparseable format. Treating that as "nobody
- *    is real" would wipe the whole cast on one bad generation, so the heuristic
- *    result stands.
- *  - A name that was judged and not confirmed is dropped; that is the entire
- *    point of asking.
+ *    load, a garbled response. Treating that as "nobody is real" would wipe
+ *    the cast on one bad generation, so the heuristic result stands.
+ *  - A judged name is dropped only when the model explicitly said it is not a
+ *    person. A name it gave no answer for keeps its heuristic profile. The old
+ *    rule — dropped unless confirmed — deleted characters whenever the model
+ *    skipped or mis-spelled a name or a decision failed part-way; on a 0.5B
+ *    model's write-an-answer pass it lost Bingley, Mary and both Fitzwilliams
+ *    from Pride and Prejudice.
  *  - A name outside the shortlist keeps its heuristic result rather than being
  *    punished for not making the cut.
  *
- * Gender falls back to the heuristic's answer, because the model is far better
- * at "is this a person" than at guessing gender, and UNKNOWN from the model is
- * an absence of opinion rather than a correction.
+ * Rejections are distrusted wholesale when the model turns down most of the
+ * shortlist. The shortlist is the book's most frequent speakers, so "most of
+ * them are not people" says the model is misbehaving — a wrong chat template,
+ * a broken GPU backend — not that the book has no cast.
+ *
+ * Gender falls back to the heuristic's answer when the model has no opinion.
  */
 internal fun applyVerification(
     profiles: List<CharacterProfile>,
@@ -333,13 +367,27 @@ internal fun applyVerification(
 ): List<CharacterProfile> {
     if (verified.isEmpty()) return profiles
 
-    val confirmed = verified.associateBy { it.name }
+    val answers = verified.associateBy { it.name }
+    val rejected = verified.count { !it.isCharacter && it.name in judged }
+    val trustRejections = rejected <= judged.size * MAX_REJECTED_SHARE
+
     return profiles.mapNotNull { profile ->
         if (profile.name !in judged) return@mapNotNull profile
-        val model = confirmed[profile.name] ?: return@mapNotNull null
-        if (model.gender == Gender.UNKNOWN) model.copy(gender = profile.gender) else model
+        val model = answers[profile.name] ?: return@mapNotNull profile
+        when {
+            !model.isCharacter -> if (trustRejections) null else profile
+            model.gender == Gender.UNKNOWN -> model.copy(gender = profile.gender)
+            else -> model
+        }
     }
 }
+
+/**
+ * Above this share of the shortlist rejected, rejections are ignored. Real
+ * novels do put a few non-people among their frequent "speakers" (a title, a
+ * place in a dialogue tag), but never most of them.
+ */
+private const val MAX_REJECTED_SHARE = 0.5
 
 /** How much of the book a character appears across, 0..1. */
 private fun NovelEntityEntity.spanIn(totalChapters: Int): Float {

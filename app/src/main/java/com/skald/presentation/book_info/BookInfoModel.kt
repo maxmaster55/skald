@@ -30,6 +30,7 @@ import com.skald.domain.use_case.book.UpdateCoverImageUseCase
 import com.skald.presentation.browse.BrowseScreen
 import com.skald.presentation.history.HistoryScreen
 import com.skald.presentation.library.LibraryScreen
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
 
@@ -53,7 +54,11 @@ class BookInfoModel @Inject constructor(
     private val _effects = MutableSharedFlow<BookInfoEffect>()
     val effects = _effects.asSharedFlow()
 
-    private val eventStack = mutableListOf<Job>()
+    // Appended to on Main (onEvent) but iterated from Dispatchers.Default
+    // (init/clear), so it must tolerate concurrent modification; a
+    // copy-on-write list iterates over a snapshot. Finished jobs remove
+    // themselves so it doesn't grow for the lifetime of the screen.
+    private val eventStack = CopyOnWriteArrayList<Job>()
 
     fun onEvent(event: BookInfoEvent) {
         viewModelScope.launch {
@@ -514,7 +519,10 @@ class BookInfoModel @Inject constructor(
                     _effects.emit(BookInfoEffect.OnNavigateToReader)
                 }
             }
-        }.also { eventStack.add(it) }
+        }.also { job ->
+            eventStack.add(job)
+            job.invokeOnCompletion { eventStack.remove(job) }
+        }
     }
 
     fun init(
@@ -560,11 +568,11 @@ class BookInfoModel @Inject constructor(
     }
 
     suspend fun clear() {
-        eventStack.forEach { job ->
+        // Snapshot: new events may be appended while we wait on the joins.
+        eventStack.toList().forEach { job ->
             job.cancel()
             job.join()
         }
-        eventStack.clear()
         _state.update { BookInfoState() }
     }
 

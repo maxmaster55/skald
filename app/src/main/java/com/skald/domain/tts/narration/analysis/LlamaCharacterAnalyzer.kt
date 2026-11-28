@@ -8,9 +8,12 @@
 package com.skald.domain.tts.narration.analysis
 
 import android.content.Context
+import com.skald.core.log.logD
 import com.skald.core.log.logE
 import com.skald.data.llm.IsolatedVulkanGenerator
 import com.skald.data.llm.LlamaJni
+import com.skald.domain.decision.Decision
+import com.skald.domain.decision.Decisions
 import com.skald.domain.tts.narration.Gender
 import com.skald.domain.tts.narration.Utterance
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +57,13 @@ class LlamaCharacterAnalyzer(
      */
     private val gpuLayers: Int = 0,
     /** When non-null, the ENTIRE llama.cpp lifecycle runs in the isolated :llamavk process. */
-    private val isolatedVulkan: IsolatedVulkanGenerator? = null
+    private val isolatedVulkan: IsolatedVulkanGenerator? = null,
+    /**
+     * Judge each candidate with one forward-pass decision instead of the batched
+     * generate-and-parse. Off by default so direct construction keeps the old
+     * behaviour; the provider turns it on from the fast-decisions preference.
+     */
+    private val useDecisions: Boolean = false
 ) : CharacterAnalyzer {
 
     override val requiresModel = true
@@ -163,6 +172,83 @@ class LlamaCharacterAnalyzer(
         if (candidates.isEmpty()) return@withContext emptyList()
         ensureLoaded()
 
+        if (useDecisions) verifyByDecision(candidates, onProgress)
+        else verifyByGeneration(candidates, onProgress)
+    }
+
+    /**
+     * One forward pass per candidate: the model never writes text, so there is
+     * nothing to mis-parse and no batch for a 0.5B model to lose the thread in.
+     * If any candidate yields no decision (native failure, or an old library
+     * without nativeDecide) the remaining candidates are handed to the
+     * generate-based path rather than dropped.
+     */
+    private suspend fun verifyByDecision(
+        candidates: List<CharacterCandidate>,
+        onProgress: suspend (Float) -> Unit
+    ): List<CharacterProfile> {
+        val started = System.currentTimeMillis()
+        val verified = mutableListOf<CharacterProfile>()
+        val labels = Decisions.labels(CharacterKind.entries.size).toTypedArray()
+        var decided = 0
+
+        for ((index, candidate) in candidates.withIndex()) {
+            coroutineContext.ensureActive()
+            val prompt = buildDecisionPrompt(candidate)
+            val scores: FloatArray? = if (isolatedVulkan != null && isolateHandleId != -1L) {
+                isolatedVulkan.decideWithHandle(isolateHandleId, prompt, labels)
+            } else {
+                try {
+                    LlamaJni.nativeDecide(handle, prompt, labels)
+                } catch (e: Throwable) {
+                    // UnsatisfiedLinkError on an old .so is an Error, not an Exception.
+                    logE(TAG, "decide failed: ${e.message}")
+                    null
+                }
+            }
+            val decision = Decisions.decide(CharacterKind.entries.toList(), scores)
+            if (decision == null) {
+                logD(TAG, "verify: no decision for \"${candidate.name}\", falling back to generation for the rest")
+                verified += verifyByGeneration(candidates.drop(index)) { inner ->
+                    onProgress((index + inner * (candidates.size - index)) / candidates.size)
+                }
+                return verified
+            }
+            decided++
+            val verdict = verdictFromDecision(decision)
+            if (verdict != null) {
+                verified.add(
+                    CharacterProfile(
+                        name = candidate.name,
+                        gender = verdict.gender,
+                        source = AnalysisSource.MODEL,
+                        isCharacter = verdict.isCharacter
+                    )
+                )
+            }
+            onProgress((index + 1f) / candidates.size)
+        }
+
+        logD(TAG, "verify: decided $decided/${candidates.size} candidates in ${System.currentTimeMillis() - started}ms, ${verified.size} kept")
+        return verified
+    }
+
+    private fun buildDecisionPrompt(candidate: CharacterCandidate): String {
+        val sample = candidate.sample.take(MAX_SAMPLE_CHARS).replace('\n', ' ')
+        val state = "Name: ${candidate.name}\n" +
+            "Lines spoken: ${candidate.linesSpoken}\n" +
+            "Sample line: \"$sample\""
+        val question = "Who or what is \"${candidate.name}\" in this novel?"
+        return Decisions.chatMl(
+            "You decide whether a name extracted from a novel refers to a person.",
+            Decisions.choicePrompt(state, question, CharacterKind.entries.map { it.description })
+        )
+    }
+
+    private suspend fun verifyByGeneration(
+        candidates: List<CharacterCandidate>,
+        onProgress: suspend (Float) -> Unit
+    ): List<CharacterProfile> {
         val verified = mutableListOf<CharacterProfile>()
         val batches = candidates.chunked(VERIFY_BATCH)
 
@@ -180,21 +266,20 @@ class LlamaCharacterAnalyzer(
 
             val answers = parseCharacterVerdicts(response)
             batch.forEach { candidate ->
-                val verdict = answers[candidate.name.lowercase()] ?: return@forEach
-                if (verdict.isCharacter) {
-                    verified.add(
-                        CharacterProfile(
-                            name = candidate.name,
-                            gender = verdict.gender,
-                            source = AnalysisSource.MODEL
-                        )
+                val verdict = answers[verdictKey(candidate.name)] ?: return@forEach
+                verified.add(
+                    CharacterProfile(
+                        name = candidate.name,
+                        gender = verdict.gender,
+                        source = AnalysisSource.MODEL,
+                        isCharacter = verdict.isCharacter
                     )
-                }
+                )
             }
             onProgress((index + 1f) / batches.size)
         }
 
-        verified
+        return verified
     }
 
     private fun buildVerifyPrompt(batch: List<CharacterCandidate>): String {
@@ -317,6 +402,46 @@ class LlamaCharacterAnalyzer(
     }
 }
 
+/**
+ * The answers offered to the model for each candidate, in label order (A, B, C,
+ * D). The order is part of the contract with [verdictFromDecision].
+ */
+internal enum class CharacterKind(val description: String, val isPerson: Boolean, val gender: Gender) {
+    MALE("a male character (a person)", true, Gender.MALE),
+    FEMALE("a female character (a person)", true, Gender.FEMALE),
+    UNCLEAR("a character (a person) whose gender is unclear", true, Gender.UNKNOWN),
+    NOT_PERSON("not a person \u2014 a title, place, group, object or ordinary word", false, Gender.UNKNOWN)
+}
+
+/**
+ * Collapse a decision over [CharacterKind] into a verdict.
+ *
+ * "Is it a person" is judged on the summed probability of the three person
+ * options, because a model torn between male and female is still sure it is a
+ * person and splitting that vote would wrongly reject it. Gender is only trusted
+ * when the winning person option holds at least [GENDER_CONFIDENCE] of the
+ * person mass; otherwise it stays UNKNOWN and the heuristic or voice default
+ * decides. Null when the decision has no person options at all.
+ */
+internal fun verdictFromDecision(decision: Decision<CharacterKind>): Verdict? {
+    val people = decision.options.indices.filter { decision.options[it].isPerson }
+    if (people.isEmpty()) return null
+    val personMass = people.sumOf { decision.probabilities[it].toDouble() }
+    val bestPerson = people.maxBy { decision.probabilities[it] }
+    // Mass alone, deliberately not "did a person option win": male 0.3,
+    // female 0.3, not-a-person 0.4 is a person whose gender the model is
+    // unsure of, not a non-person.
+    if (personMass < PERSON_THRESHOLD) {
+        return Verdict(isCharacter = false, gender = Gender.UNKNOWN)
+    }
+    val share = decision.probabilities[bestPerson] / personMass
+    val gender = if (share >= GENDER_CONFIDENCE) decision.options[bestPerson].gender else Gender.UNKNOWN
+    return Verdict(isCharacter = true, gender = gender)
+}
+
+private const val PERSON_THRESHOLD = 0.5
+private const val GENDER_CONFIDENCE = 0.6
+
 internal data class Verdict(val isCharacter: Boolean, val gender: Gender)
 
 /**
@@ -330,7 +455,7 @@ internal data class Verdict(val isCharacter: Boolean, val gender: Gender)
 internal fun parseCharacterVerdicts(response: String): Map<String, Verdict> =
     VERDICT.findAll(response).associate { match ->
         val name = match.groupValues[1].trim().trim('.', ',', '*').trim()
-        name.lowercase() to Verdict(
+        verdictKey(name) to Verdict(
             isCharacter = match.groupValues[2].startsWith("y", ignoreCase = true),
             gender = genderOf(match.groupValues[3])
         )
@@ -344,6 +469,17 @@ internal fun genderOf(raw: String): Gender = when {
 
 /** `Name | yes/no | gender`. */
 private val VERDICT = Regex(
-    "([A-Za-z][A-Za-z'\\- ]{0,40}?)\\s*[|]\\s*(yes|no)\\s*[|]\\s*(male|female|unknown)",
+    // Any letter, not just ASCII, and periods: "Zoë" and "Mr. Darcy" were
+    // unmatchable, so the model's answer for them was lost and the name read
+    // as rejected.
+    "(\\p{L}[\\p{L}'.\\- ]{0,40}?)\\s*[|]\\s*(yes|no)\\s*[|]\\s*(male|female|unknown)",
     RegexOption.IGNORE_CASE
 )
+
+/**
+ * How a name is compared between the candidate list and the model's answer:
+ * case, periods and repeated spaces ignored, since candidates are normalised
+ * ("Mr Darcy") while a model echoes the book's spelling ("Mr. Darcy").
+ */
+internal fun verdictKey(name: String): String =
+    name.lowercase().replace(".", "").replace(Regex("\\s+"), " ").trim()

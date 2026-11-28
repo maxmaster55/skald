@@ -25,17 +25,20 @@ class PdfFileParser @Inject constructor(
     override suspend fun parse(cachedFile: CachedFile): Book? {
         return try {
             PDFBoxResourceLoader.init(application)
-            val document = PDDocument.load(cachedFile.openInputStream())
-
-            val title = document.documentInformation.title
-                ?: cachedFile.name.substringBeforeLast(".").trim()
-            val author = document.documentInformation.author.run {
-                if (isNullOrBlank()) UIText.StringResource(R.string.unknown_author)
-                else UIText.StringValue(this)
+            // use{} closes the document even if reading its metadata throws.
+            val (title, author, description) = PDDocument.load(cachedFile.openInputStream()).use { document ->
+                val info = document.documentInformation
+                Triple(
+                    // Some PDFs carry an empty Title; that must not become a blank book title.
+                    info.title?.takeIf { it.isNotBlank() }
+                        ?: cachedFile.name.substringBeforeLast(".").trim(),
+                    info.author.run {
+                        if (isNullOrBlank()) UIText.StringResource(R.string.unknown_author)
+                        else UIText.StringValue(this)
+                    },
+                    info.subject
+                )
             }
-            val description = document.documentInformation.subject
-
-            document.close()
 
             Book(
                 title = title,

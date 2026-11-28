@@ -427,7 +427,37 @@ class NarrationPlayer(
             }
         }
 
+        // The last write returns once the audio is buffered, not once it has
+        // been heard — with the track's buffer that is seconds of speech still
+        // queued. ENDED makes the service call stop(), which flushes the track,
+        // so publishing it now clips the end of the book. Wait for the head.
+        if (job.isActive) awaitDrain(track, framesWritten, job)
         if (job.isActive) _state.update { it.copy(status = NarrationStatus.ENDED) }
+    }
+
+    /**
+     * Blocks until [track]'s playback head has consumed [totalFrames], so the
+     * tail of the final sentence is actually heard. Gives up if the head stops
+     * moving for [DRAIN_STALL_TIMEOUT_MS] while not paused (a stuck or released
+     * track must not hang the end of a book); time spent paused does not count.
+     */
+    private suspend fun awaitDrain(track: AudioTrack, totalFrames: Long, job: Job) {
+        var lastHead = -1L
+        var lastProgressAt = System.currentTimeMillis()
+        while (job.isActive) {
+            // The head is an unsigned 32-bit count carried in a signed Int.
+            val head = runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }
+                .getOrNull() ?: return
+            if (head >= totalFrames) return
+            val now = System.currentTimeMillis()
+            if (head != lastHead || _state.value.status == NarrationStatus.PAUSED) {
+                lastHead = head
+                lastProgressAt = now
+            } else if (now - lastProgressAt > DRAIN_STALL_TIMEOUT_MS) {
+                return
+            }
+            delay(DRAIN_POLL_MS)
+        }
     }
 
     /**
@@ -572,6 +602,12 @@ class NarrationPlayer(
 
         /** How often the audible position is republished. */
         const val POSITION_INTERVAL_MS = 100L
+
+        /** How often to re-read the playback head while the last sentence drains. */
+        const val DRAIN_POLL_MS = 50L
+
+        /** A head that has not moved for this long (unpaused) is treated as drained. */
+        const val DRAIN_STALL_TIMEOUT_MS = 3_000L
 
         /** Transient synth failures get this many extra attempts before ERROR. */
         const val MAX_SYNTH_RETRIES = 2

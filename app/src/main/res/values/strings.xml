@@ -598,8 +598,8 @@
     <string name="tts_scan_characters">Scan for characters</string>
     <string name="tts_no_cast">No characters detected yet</string>
     <string name="tts_deep_scan_model">Character AI model</string>
-    <string name="tts_deep_scan">Deep character scan (AI)</string>
-    <string name="tts_deep_scan_desc">Use an on-device AI model for more accurate speaker and gender detection. Runs in the background.</string>
+    <string name="tts_deep_scan">Detailed character check</string>
+    <string name="tts_deep_scan_desc">Use the Characters model to work out who speaks each line and their gender more accurately. Runs in the background.</string>
     <string name="tts_deep_scan_download">Download AI model (~550 MB)</string>
     <string name="tts_deep_scan_ready">AI model installed</string>
     <string name="off">Off</string>
@@ -633,7 +633,7 @@
     <string name="ai_online_metadata">Book details online</string>
     <string name="ai_online_metadata_desc">Look up a cover and description from Open Library when a book is missing them. Never replaces a cover or text you already have.</string>
     <string name="ai_wifi_only_downloads">Wi-Fi only downloads</string>
-    <string name="ai_wifi_only_downloads_desc">Refuse to download voice and AI models on mobile data</string>
+    <string name="ai_wifi_only_downloads_desc">Never download voices or AI models over mobile data.</string>
 
     <!-- Character page -->
     <string name="character_voice">Voice: %1$s</string>
@@ -665,23 +665,32 @@
     <string name="ai_settings_desc">On-device models for characters, search and images</string>
     <string name="settings_advanced">Advanced</string>
     <string name="ai_models">Models</string>
-    <string name="ai_features">Features</string>
+    <string name="ai_features">What the AI does</string>
     <string name="ai_storage_note">Models are stored on this device and run offline. Nothing you read is uploaded.</string>
     <string name="ai_model_installed">Installed</string>
     <string name="ai_model_not_installed">Not installed</string>
     <string name="ai_delete_model">Delete</string>
     <string name="ai_download">Download</string>
     <string name="book_fetch_details">Fetch cover and description</string>
-    <string name="ai_jobs">What the models do</string>
-    <string name="ai_job_characters">Reading characters</string>
-    <string name="ai_job_characters_desc">Works out who speaks each line of dialogue, and their gender.</string>
-    <string name="ai_job_questions">Answering questions</string>
-    <string name="ai_job_questions_desc">Answers questions about a novel from passages it retrieves.</string>
-    <string name="ai_job_search">Semantic search</string>
-    <string name="ai_job_search_desc">Finds passages by meaning rather than exact words.</string>
-    <string name="ai_job_narration">Reading aloud</string>
-    <string name="ai_job_narration_desc">Turns the book into spoken audio, live or as an audiobook.</string>
+    <string name="ai_jobs">Models for each job</string>
+    <string name="ai_job_characters">Characters</string>
+    <string name="ai_job_characters_desc">Finds who\u2019s speaking so each character can get their own voice. Without a model, Skald falls back to simpler rules.</string>
+    <string name="ai_job_questions">Questions</string>
+    <string name="ai_job_questions_desc">Answers questions you ask about a book in Ask. Without a model, Ask only shows the passages it found.</string>
+    <string name="ai_job_search">Search by meaning</string>
+    <string name="ai_job_search_desc">Lets Ask and search find passages by meaning, not just exact words. Without it, search only matches exact words.</string>
+    <string name="ai_job_narration">Narration voice</string>
+    <string name="ai_job_narration_desc">The voice that reads books aloud.</string>
+    <string name="ai_job_decisions">Quick decisions</string>
+    <string name="ai_job_decisions_desc">Picks a book\u2019s genre and checks which names are real characters. Uses one quick pass instead of writing an answer.</string>
+    <string name="ai_job_decisions_off">Off \u2014 the model writes out full answers instead, which is slower.</string>
+    <string name="ai_model_same_as_characters">Same as Characters model (recommended)</string>
+    <string name="ai_model_same_as_characters_desc">Reuses the model chosen for Characters.</string>
+    <string name="ai_model_same_as_characters_now">Same as Characters (%1$s)</string>
+    <string name="ai_section_downloads">Downloads</string>
     <string name="ai_model_none">No model selected</string>
+    <string name="ai_fast_decisions">Fast decisions</string>
+    <string name="ai_fast_decisions_desc">Make quick yes/no and pick-one calls in a single pass. Faster and never garbled. Turn off to use the slower write-an-answer method.</string>
     <string name="ai_gpu">GPU acceleration</string>
     <string name="ai_gpu_desc">Offload model layers to the GPU. Turn off if answers look wrong or playback stutters.</string>
     <string name="ai_gpu_unavailable">No GPU backend on this device; running on CPU.</string>
@@ -691,7 +700,7 @@
     <string name="ai_character_model_desc">Reads dialogue in context to work out who is speaking and their gender. ~550 MB.</string>
     <string name="ai_search_model_title">Semantic search model</string>
     <string name="ai_search_model_desc">Matches passages by meaning rather than exact words. ~6 MB.</string>
-    <string name="ai_deep_scan_requires">Requires the character AI model</string>
+    <string name="ai_deep_scan_requires">Needs the Characters model. Download it above.</string>
 
     <!-- Hardware benchmark -->
     <string name="ai_hardware">Hardware</string>
@@ -1119,4 +1128,39 @@
     <string name="settings_library_search_all">Search every catalog</string>
     <string name="settings_library_search_all_desc">Sweep all sources instead of only the pinned ones. Slower.</string>
     <string name="settings_online_search">Online search</string>
+
+    <!-- Setup: AI choices -->
+    <string name="setup_choose_one">Choose one</string>
+    <string name="setup_recommended">Recommended</string>
+    <string name="setup_search_title">Search model</string>
+    <string name="setup_search_desc">Lets search and Ask find passages by meaning, not only exact words.</string>
+    <string name="setup_search_download">Download (recommended, %1$d MB)</string>
+    <string name="setup_search_skip">Skip — keyword search only</string>
+    <string name="setup_llm_title">Language model</string>
+    <string name="setup_llm_desc">Works out who is speaking and answers your questions, all on your phone.</string>
+    <string name="setup_llm_none">None — turn off AI features that need it</string>
+    <string name="setup_decision_title">How the AI decides</string>
+    <string name="setup_decision_desc">For quick calls like a book\'s genre or whether a name is a real character. Ask always uses the full model.</string>
+    <string name="setup_decision_fast">Fast decisions (recommended)</string>
+    <string name="setup_decision_fast_desc">Picks from fixed options in one quick pass.</string>
+    <string name="setup_decision_full">Write full answers</string>
+    <string name="setup_decision_full_desc">The model writes out its answer, which is slower.</string>
+    <string name="setup_voice_title">Narration voice</string>
+    <string name="setup_voice_desc">The voice that reads your books aloud. You can change it later.</string>
+    <string name="setup_voice_system">Phone\'s built-in voice (no download)</string>
+    <string name="setup_voice_neural">Download a natural voice (%1$s, %2$d MB)</string>
+    <!-- Previously on… recap -->
+    <string name="recap_title">Previously on…</string>
+    <plurals name="recap_welcome_back">
+        <item quantity="one">Welcome back! It\'s been a day.</item>
+        <item quantity="other">Welcome back! It\'s been %1$d days.</item>
+    </plurals>
+    <string name="recap_writing">Writing your recap…</string>
+    <string name="recap_nothing_yet">You\'re near the start of the book, so there\'s nothing to recap yet.</string>
+    <string name="recap_no_model">Download a Questions model in Settings → AI to get a written summary. Here\'s where you left off:</string>
+    <string name="recap_left_off">Where you left off</string>
+    <string name="recap_characters">Characters so far</string>
+    <string name="recap_continue">Continue reading</string>
+    <string name="ai_offer_recap">Previously on… recaps</string>
+    <string name="ai_offer_recap_desc">When you come back to a book after 2 or more days, show a short recap of what you last read. Never mentions anything past where you stopped. Tap the reader\'s companion for a recap any time.</string>
 </resources>

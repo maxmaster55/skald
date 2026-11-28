@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.skald.R
+import com.skald.data.llm.isLiteRtLmModel
 import com.skald.data.analysis.EmbeddingChoice
 import com.skald.data.compute.ComputeReport
 import com.skald.data.embeddings.Accelerator
@@ -67,7 +68,8 @@ fun AiModelPickerSheet(
     onSelectNarrationEngine: (TtsEngineId) -> Unit = {},
     onDownloadNarrationModel: (TtsEngineId) -> Unit = {},
     onCancelNarrationDownload: () -> Unit = {},
-    onDeleteNarrationModel: (TtsEngineId) -> Unit = {}
+    onDeleteNarrationModel: (TtsEngineId) -> Unit = {},
+    onResetDecisionModel: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -81,6 +83,7 @@ fun AiModelPickerSheet(
                 text = stringResource(
                     when (job) {
                         AiJob.CHARACTERS -> R.string.ai_job_characters
+                        AiJob.DECISIONS -> R.string.ai_job_decisions
                         AiJob.QUESTIONS -> R.string.ai_job_questions
                         AiJob.SEARCH -> R.string.ai_job_search
                         AiJob.NARRATION -> R.string.ai_job_narration
@@ -127,12 +130,35 @@ fun AiModelPickerSheet(
                         )
                     }
                 } else {
-                    val selectedId = if (job == AiJob.CHARACTERS) {
-                        state.characterModelId
-                    } else {
-                        state.qaModelId
+                    val selectedId = when (job) {
+                        AiJob.CHARACTERS -> state.characterModelId
+                        // Nothing in the list is selected while following.
+                        AiJob.DECISIONS ->
+                            if (state.decisionFollowsCharacters) "" else state.decisionModelId
+                        else -> state.qaModelId
                     }
-                    items(state.llmModels, key = { it.model.id }) { row ->
+                    if (job == AiJob.DECISIONS) {
+                        item(key = "same-as-characters") {
+                            val followed = state.characterModel
+                            SameAsCharactersRow(
+                                selected = state.decisionFollowsCharacters,
+                                currentName = followed?.model?.displayName,
+                                onSelect = {
+                                    onResetDecisionModel()
+                                    onDismiss()
+                                }
+                            )
+                        }
+                    }
+                    // Quick decisions read per-option scores from llama.cpp. A
+                    // LiteRT bundle can only generate text, so offering one here
+                    // would let the user pick a model that silently never decides.
+                    val rows = if (job == AiJob.DECISIONS) {
+                        state.llmModels.filterNot { java.io.File(it.model.fileName).isLiteRtLmModel() }
+                    } else {
+                        state.llmModels
+                    }
+                    items(rows, key = { it.model.id }) { row ->
                         PickerRow(
                             name = row.model.displayName,
                             description = row.model.description,
@@ -151,6 +177,46 @@ fun AiModelPickerSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+/** The first row of the Quick decisions picker: reuse whatever Characters uses. */
+@Composable
+private fun SameAsCharactersRow(
+    selected: Boolean,
+    currentName: String?,
+    onSelect: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(start = 8.dp)
+        ) {
+            StyledText(
+                text = stringResource(R.string.ai_model_same_as_characters),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 2
+            )
+            StyledText(
+                text = if (currentName != null) {
+                    stringResource(R.string.ai_model_same_as_characters_now, currentName)
+                } else {
+                    stringResource(R.string.ai_model_same_as_characters_desc)
+                },
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                maxLines = 2
+            )
         }
     }
 }

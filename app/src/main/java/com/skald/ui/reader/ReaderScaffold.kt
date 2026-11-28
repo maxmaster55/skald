@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
@@ -147,6 +148,7 @@ fun ReaderScaffold(
     openDictionary: (ReaderEvent.OnOpenDictionary) -> Unit,
     highlightSelection: (ReaderEvent.OnHighlightSelection) -> Unit,
     askAiAboutSelection: (ReaderEvent.OnAskAiAboutSelection) -> Unit,
+    showRecap: (ReaderEvent.OnShowRecap) -> Unit,
     searchSelection: (ReaderEvent.OnSearchSelection) -> Unit,
     showHighlight: (ReaderEvent.OnShowHighlight) -> Unit,
     showSettingsBottomSheet: (ReaderEvent.OnShowSettingsBottomSheet) -> Unit,
@@ -247,6 +249,7 @@ fun ReaderScaffold(
                 )
             },
             onChapters = { showChaptersDrawer(ReaderEvent.OnShowChaptersDrawer) },
+            onRecap = { showRecap(ReaderEvent.OnShowRecap(currentBlockIndex())) },
             onSettings = { showSettingsBottomSheet(ReaderEvent.OnShowSettingsBottomSheet) },
             onToggleToolbar = {
                 menuVisibility(
@@ -470,6 +473,7 @@ private fun ReaderOptionsSheet(
     onDismiss: () -> Unit,
     onListen: () -> Unit,
     onChapters: () -> Unit,
+    onRecap: () -> Unit,
     onSettings: () -> Unit,
     onToggleToolbar: () -> Unit
 ) {
@@ -488,6 +492,11 @@ private fun ReaderOptionsSheet(
             icon = Icons.AutoMirrored.Outlined.MenuBook,
             label = stringResource(R.string.chapters),
             onClick = { onChapters(); onDismiss() }
+        )
+        ReaderOptionRow(
+            icon = Icons.Outlined.History,
+            label = stringResource(R.string.recap_title),
+            onClick = { onRecap(); onDismiss() }
         )
         ReaderOptionRow(
             icon = Icons.Outlined.Tune,

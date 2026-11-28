@@ -10,6 +10,7 @@ package com.skald.presentation.chat
 import android.os.Parcelable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.parcelize.Parcelize
@@ -36,6 +37,12 @@ data class ChatScreen(
         val model = hiltViewModel<ChatModel>()
         val navigator = LocalNavigator.current
         val state = model.state.collectAsStateWithLifecycle()
+
+        // Settings may have changed the model while this screen was away.
+        LifecycleResumeEffect(model) {
+            model.refreshModelAvailability()
+            onPauseOrDispose {}
+        }
 
         // The book comes from the caller, so tell the model once rather than
         // making it discover which book the reader meant.

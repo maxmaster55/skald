@@ -159,4 +159,16 @@ class NarrationSegmenterTest {
         val second = utterances[1]
         assertEquals(second.text, block.substring(second.startInBlock, second.endInBlock).trim())
     }
+
+    @Test
+    fun `a question or exclamation keeps its attribution`() {
+        val utterances = segment(
+            "\u201cWhere is everyone?\u201d asked Mrs. Bennet.",
+            "\"Run!\" shouted Tom."
+        )
+
+        assertEquals(2, utterances.size)
+        assertEquals(Speaker.Character("Mrs Bennet"), utterances[0].speaker)
+        assertEquals(Speaker.Character("Tom"), utterances[1].speaker)
+    }
 }

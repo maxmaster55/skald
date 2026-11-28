@@ -82,6 +82,19 @@ object LlamaJni {
     external fun nativeGenerate(handle: Long, prompt: String, nPredict: Int): ByteArray
 
     /**
+     * System One decision: one forward pass over [prompt], then the next-token
+     * log-score of each of [labels] (log-sum-exp over its first-token
+     * spellings). Nothing is generated. Null on failure. Softmax the result
+     * with [com.skald.domain.decision.Decisions.probabilities]. Serialise calls
+     * on a handle, exactly as [nativeGenerate] requires.
+     *
+     * Needs a libskald_llama.so rebuilt with scripts/build-llama.sh; on an
+     * older library this throws [UnsatisfiedLinkError], which callers treat as
+     * "no decision" and fall back to generation.
+     */
+    external fun nativeDecide(handle: Long, prompt: String, labels: Array<String>): FloatArray?
+
+    /**
      * Pooled embedding of [text] for the model behind [handle], normalised to
      * unit length. Null when the input failed to encode. Serialise calls on a
      * handle, exactly as [nativeGenerate] requires.

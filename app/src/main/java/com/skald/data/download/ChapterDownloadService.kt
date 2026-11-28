@@ -19,6 +19,7 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.skald.R
+import com.skald.core.log.logE
 import com.skald.domain.repository.BookRepository
 import com.skald.presentation.library.LibraryScreen
 import dagger.hilt.android.AndroidEntryPoint
@@ -59,6 +60,8 @@ data class ChapterDownloadProgress(
  * One book at a time — a second batch while one is running is ignored rather
  * than queued, matching the audiobook service.
  */
+private const val TAG = "ChapterDownloadService"
+
 @AndroidEntryPoint
 class ChapterDownloadService : Service() {
 
@@ -120,6 +123,9 @@ class ChapterDownloadService : Service() {
         startForegroundWith(notification(_active.value!!))
 
         job = scope.launch {
+          // finally: the service and wake lock are always released, even on
+          // an unexpected throwable.
+          try {
             runCatching { bookRepository.getBook(bookId).getOrNull()?.title }
                 .getOrNull()
                 ?.let { title -> _active.update { it?.copy(bookTitle = title) } }
@@ -142,11 +148,19 @@ class ChapterDownloadService : Service() {
                 } catch (e: CancellationException) {
                     // User cancelled from the notification; already-downloaded
                     // chapters stay downloaded, same as any partial batch.
+                } catch (e: Exception) {
+                    // The scope has no exception handler, so anything else
+                    // (disk full, parse error) would crash the whole app.
+                    logE(TAG, "Chapter download failed: ${e.message}")
                 }
             }
+          } finally {
             stopIfDone()
+          }
         }
-        return START_STICKY
+        // Not sticky: a system restart redelivers a null intent, which carries
+        // no book or positions, so there is nothing to resume.
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

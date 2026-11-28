@@ -30,6 +30,8 @@ internal object VulkanIsolateIpc {
     const val MSG_GENERATE_WITH_HANDLE = 7
     /** Embed text using a previously loaded handle. */
     const val MSG_EMBED_WITH_HANDLE = 8
+    /** Score labelled options in one forward pass using a previously loaded handle. */
+    const val MSG_DECIDE_WITH_HANDLE = 9
 
     const val REPLY_PROBE_RESULT = 101
     const val REPLY_GENERATE_RESULT = 102
@@ -38,6 +40,7 @@ internal object VulkanIsolateIpc {
     const val REPLY_LOAD_RESULT = 105
     const val REPLY_FREE_RESULT = 106
     const val REPLY_EMBED_RESULT = 107
+    const val REPLY_DECIDE_RESULT = 108
 
     const val TAG = "VulkanIsolate"
 }

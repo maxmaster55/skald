@@ -21,12 +21,14 @@ import com.skald.data.llm.VulkanIsolateIpc.MSG_FREE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE_WITH_HANDLE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_EMBED_WITH_HANDLE
+import com.skald.data.llm.VulkanIsolateIpc.MSG_DECIDE_WITH_HANDLE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_LOAD
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_BACKENDS
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_VULKAN
 import com.skald.data.llm.VulkanIsolateIpc.MSG_SHUTDOWN
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_ERROR
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_EMBED_RESULT
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_DECIDE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_FREE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_GENERATE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_LOAD_RESULT
@@ -60,6 +62,7 @@ class VulkanIsolateService : Service() {
             MSG_LOAD -> handleLoad(msg)
             MSG_GENERATE_WITH_HANDLE -> handleGenerateWithHandle(msg)
             MSG_EMBED_WITH_HANDLE -> handleEmbedWithHandle(msg)
+            MSG_DECIDE_WITH_HANDLE -> handleDecideWithHandle(msg)
             MSG_FREE -> handleFree(msg)
             MSG_SHUTDOWN -> { stopSelf(); true }
             else -> false
@@ -74,6 +77,24 @@ class VulkanIsolateService : Service() {
     /** Native contexts are not re-entrant; serialize operations per handle. */
     private val handleLocks = ConcurrentHashMap<Long, Any>()
     private val nextHandleId = AtomicLong(1)
+
+    /**
+     * Runs [block] on the native handle behind [handleId], or returns null if
+     * the handle is gone.
+     *
+     * The handle is looked up *inside* the per-handle lock, never before it. A
+     * handler that read the map first and locked second could be holding a
+     * pointer that [handleFree] released in between, and the native call then
+     * ran on freed memory. [handleFree] removes the entry while holding this
+     * same lock, so a handle seen here stays valid until the block returns.
+     */
+    private fun <T> withLiveHandle(handleId: Long, block: (Long) -> T): T? {
+        val lock = handleLocks[handleId] ?: return null
+        return synchronized(lock) {
+            val nativeHandle = handleMap[handleId] ?: return@synchronized null
+            block(nativeHandle)
+        }
+    }
 
     override fun onBind(intent: Intent): IBinder = messenger.getBinder()
 
@@ -201,8 +222,10 @@ class VulkanIsolateService : Service() {
                     throw IllegalStateException("nativeInit returned 0")
                 }
                 val handleId = nextHandleId.getAndIncrement()
-                handleMap[handleId] = nativeHandle
+                // Lock first: a handler that finds the handle in the map must
+                // always find its lock too.
                 handleLocks[handleId] = Any()
+                handleMap[handleId] = nativeHandle
                 handleId
             }
 
@@ -232,8 +255,7 @@ class VulkanIsolateService : Service() {
         val prompt = bundle.getString("prompt") ?: return false
         val nPredict = bundle.getInt("nPredict", 64)
 
-        val nativeHandle = handleMap[handleId]
-        if (nativeHandle == null) {
+        if (!handleMap.containsKey(handleId)) {
             val reply = Message.obtain(null, REPLY_ERROR)
             try {
                 replyTo.send(reply)
@@ -245,10 +267,12 @@ class VulkanIsolateService : Service() {
 
         scope.launch {
             val result = runCatching {
-                synchronized(handleLocks[handleId] ?: Any()) {
+                // Re-checked under the lock: the handle may have been freed
+                // since the quick check above.
+                withLiveHandle(handleId) { nativeHandle ->
                     LlamaJni.nativeGenerate(nativeHandle, prompt, nPredict)
-                }
-                    ?.toString(Charsets.UTF_8) ?: ""
+                        ?.toString(Charsets.UTF_8) ?: ""
+                } ?: throw IllegalStateException("handle $handleId was freed")
             }
 
             val reply = Message.obtain(null, if (result.isSuccess) REPLY_GENERATE_RESULT else REPLY_ERROR)
@@ -271,16 +295,16 @@ class VulkanIsolateService : Service() {
         val bundle = msg.getData()
         val handleId = bundle.getLong("handleId", -1)
         val text = bundle.getString("text") ?: return false
-        val nativeHandle = handleMap[handleId]
-        val lock = handleLocks[handleId]
-        if (nativeHandle == null || lock == null) {
+        if (!handleMap.containsKey(handleId)) {
             sendError(replyTo, "unknown embedding handle")
             return true
         }
 
         scope.launch {
-            val result = synchronized(lock) {
-                runCatching { LlamaJni.nativeEmbed(nativeHandle, text) }
+            val result = runCatching {
+                withLiveHandle(handleId) { nativeHandle ->
+                    LlamaJni.nativeEmbed(nativeHandle, text)
+                } ?: throw IllegalStateException("handle $handleId was freed")
             }
             val reply = Message.obtain(
                 null,
@@ -302,6 +326,47 @@ class VulkanIsolateService : Service() {
         return true
     }
 
+    private fun handleDecideWithHandle(msg: Message): Boolean {
+        val replyTo = msg.replyTo ?: return false
+        val bundle = msg.getData()
+        val handleId = bundle.getLong("handleId", -1)
+        val prompt = bundle.getString("prompt") ?: return false
+        val labels = bundle.getStringArray("labels") ?: return false
+        if (!handleMap.containsKey(handleId)) {
+            sendError(replyTo, "unknown decision handle")
+            return true
+        }
+
+        scope.launch {
+            // Throwable, not Exception: an isolate running an older .so without
+            // nativeDecide throws UnsatisfiedLinkError, which is an Error. The
+            // caller treats the error reply as "no decision" and falls back.
+            val result = try {
+                Result.success(
+                    withLiveHandle(handleId) { nativeHandle ->
+                        LlamaJni.nativeDecide(nativeHandle, prompt, labels)
+                    } ?: throw IllegalStateException("handle $handleId was freed")
+                )
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+            val scores = result.getOrNull()
+            val reply = Message.obtain(
+                null,
+                if (scores != null) REPLY_DECIDE_RESULT else REPLY_ERROR
+            )
+            if (scores != null) {
+                reply.data = Bundle().apply { putFloatArray("scores", scores) }
+            }
+            try {
+                replyTo.send(reply)
+            } catch (e: RemoteException) {
+                logE(TAG, "Failed to send decide reply: ${e.message}")
+            }
+        }
+        return true
+    }
+
     private fun sendError(replyTo: Messenger, detail: String) {
         try {
             replyTo.send(Message.obtain(null, REPLY_ERROR).apply {
@@ -318,14 +383,19 @@ class VulkanIsolateService : Service() {
         val handleId = bundle.getLong("handleId", -1)
 
         scope.launch {
-            val nativeHandle = handleMap.remove(handleId)
-            val success = nativeHandle != null
-            if (success) {
-                val lock = handleLocks.remove(handleId)
-                if (lock != null) {
-                    synchronized(lock) {
+            // Take the lock first, then remove the map entry under it, so an
+            // in-flight native call finishes before the context is freed and any
+            // handler arriving later sees the entry gone (see withLiveHandle).
+            val lock = handleLocks[handleId]
+            var success = false
+            if (lock != null) {
+                synchronized(lock) {
+                    val nativeHandle = handleMap.remove(handleId)
+                    if (nativeHandle != null) {
+                        success = true
                         runCatching { LlamaJni.nativeFree(nativeHandle) }
                     }
+                    handleLocks.remove(handleId)
                 }
             }
 

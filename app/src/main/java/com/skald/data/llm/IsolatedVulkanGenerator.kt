@@ -24,12 +24,14 @@ import com.skald.data.llm.VulkanIsolateIpc.MSG_FREE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_GENERATE_WITH_HANDLE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_EMBED_WITH_HANDLE
+import com.skald.data.llm.VulkanIsolateIpc.MSG_DECIDE_WITH_HANDLE
 import com.skald.data.llm.VulkanIsolateIpc.MSG_LOAD
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_BACKENDS
 import com.skald.data.llm.VulkanIsolateIpc.MSG_PROBE_VULKAN
 import com.skald.data.llm.VulkanIsolateIpc.MSG_SHUTDOWN
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_ERROR
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_EMBED_RESULT
+import com.skald.data.llm.VulkanIsolateIpc.REPLY_DECIDE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_FREE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_GENERATE_RESULT
 import com.skald.data.llm.VulkanIsolateIpc.REPLY_LOAD_RESULT
@@ -332,6 +334,48 @@ class IsolatedVulkanGenerator private constructor(
             withTimeoutOrNull(60_000) { result.await() }
         } catch (e: Exception) {
             logE(TAG, "Embed IPC failed: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * Score labelled options in one forward pass using a handle owned by the
+     * isolate. Null means "no decision" (isolate unavailable, old native library,
+     * timeout), so callers fall back to generation.
+     */
+    suspend fun decideWithHandle(handleId: Long, prompt: String, labels: Array<String>): FloatArray? {
+        if (vulkanIsolateFailed()) return null
+        if (!LlamaJni.available) return null
+
+        val messenger = bindAndGetMessenger() ?: return null
+
+        return try {
+            val result = CompletableDeferred<FloatArray?>()
+            val replyMessenger = Messenger(Handler(Looper.getMainLooper()) { msg ->
+                when (msg.what) {
+                    REPLY_DECIDE_RESULT -> {
+                        result.complete(msg.getData().getFloatArray("scores"))
+                        true
+                    }
+                    REPLY_ERROR -> {
+                        result.complete(null)
+                        true
+                    }
+                    else -> false
+                }
+            })
+            val msg = Message.obtain(null, MSG_DECIDE_WITH_HANDLE).apply {
+                replyTo = replyMessenger
+                data = Bundle().apply {
+                    putLong("handleId", handleId)
+                    putString("prompt", prompt)
+                    putStringArray("labels", labels)
+                }
+            }
+            messenger.send(msg)
+            withTimeoutOrNull(60_000) { result.await() }
+        } catch (e: Exception) {
+            logE(TAG, "Decide IPC failed: ${e.message}")
             null
         }
     }

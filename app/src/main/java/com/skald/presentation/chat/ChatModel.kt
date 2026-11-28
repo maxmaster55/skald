@@ -26,6 +26,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import javax.inject.Inject
 
 
@@ -39,6 +41,9 @@ sealed interface ChatMessage {
         override val id: Long = 0
     ) : ChatMessage
 }
+
+/** Shown in place of a reply when answering threw; plain text like the RAG fallbacks. */
+private const val ANSWER_FAILED = "Something went wrong while answering. Please try again."
 
 /** One book the chat can be pointed at. */
 data class ChatBook(val id: Int, val title: String)
@@ -136,10 +141,26 @@ class ChatModel @Inject constructor(
         switchBook(book.id, book.title)
     }
 
+    /**
+     * Re-reads whether a question-answering model is usable.
+     *
+     * Checked when the screen comes back into view, not only once when this
+     * model was created: picking or downloading a model in AI settings and
+     * returning here used to leave the "no model" banner up until the app was
+     * restarted, as if the choice had not taken.
+     */
+    fun refreshModelAvailability() {
+        viewModelScope.launch {
+            val available = withContext(Dispatchers.IO) { ragService.isAvailable() }
+            _state.update { it.copy(modelAvailable = available) }
+        }
+    }
+
     fun sendMessage(text: String) {
         val current = _state.value
         val bookId = current.bookId
         if (bookId == null || text.isBlank() || current.generating) return
+        refreshModelAvailability()
 
         // Claim the generating slot synchronously, before any database work is
         // launched, so rapid taps cannot enqueue duplicate questions.
@@ -193,8 +214,19 @@ class ChatModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 mascotStatus.error(mascotToken)
+                // The question is already on screen and in the database; without
+                // a reply it looked ignored. Shown but not persisted, so a
+                // transient failure does not become part of the saved history.
                 _state.update { state ->
-                    if (state.bookId == bookId) state.copy(generating = false) else state
+                    if (state.bookId == bookId) {
+                        state.copy(
+                            generating = false,
+                            messages = state.messages + ChatMessage.Assistant(
+                                text = ANSWER_FAILED,
+                                answered = false
+                            )
+                        )
+                    } else state
                 }
             } finally {
                 if (generationJob === kotlinx.coroutines.currentCoroutineContext()[Job]) {

@@ -13,6 +13,7 @@ import android.util.Log
 import com.skald.core.log.logE
 import com.skald.domain.analysis.EmbeddingEngine
 import com.skald.domain.analysis.Vectors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -597,17 +598,20 @@ class NnApiEmbeddingEngine(
             }
 
     override suspend fun embed(text: String): FloatArray = withContext(inference) {
-        runCatching {
+        try {
             Vectors.normalise(runOne(ensureLoaded(), text))
-        }.getOrElse { e ->
-            logE(TAG, "Embedding failed, returning zero vector: ${e.message}")
-            FloatArray(dimension)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Throwable) {
+            // Throw rather than return zeros: see EmbeddingFailedException.
+            logE(TAG, "Embedding failed: ${e.message}")
+            throw EmbeddingFailedException("Embedding failed: ${e.message}", e)
         }
     }
 
     override suspend fun embedAll(texts: List<String>): List<FloatArray> = withContext(inference) {
         if (texts.isEmpty()) return@withContext emptyList()
-        runCatching {
+        try {
             val engine = ensureLoaded()
             val shape = engine.getInputTensor(0).shape()
             val sequenceLength = shape.last()
@@ -618,18 +622,17 @@ class NnApiEmbeddingEngine(
                 // The native invoke blocks, so cancellation is checked between
                 // groups; within one it is bounded by the fixed graph width.
                 coroutineContext.ensureActive()
-                result += runCatching {
-                    runBatch(engine, group, sequenceLength, batchDim)
-                        .map { Vectors.normalise(it) }
-                }.getOrElse { e ->
-                    logE(TAG, "Batched embedding failed, returning zero vectors: ${e.message}")
-                    List(group.size) { FloatArray(dimension) }
-                }
+                result += runBatch(engine, group, sequenceLength, batchDim)
+                    .map { Vectors.normalise(it) }
             }
             result
-        }.getOrElse { e ->
-            logE(TAG, "Batched embedding failed, returning zero vectors: ${e.message}")
-            List(texts.size) { FloatArray(dimension) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Throwable) {
+            // All-or-nothing: a partial list would misalign with the caller's
+            // chunks, and zero vectors would be stored as if they were real.
+            logE(TAG, "Batched embedding failed: ${e.message}")
+            throw EmbeddingFailedException("Batched embedding failed: ${e.message}", e)
         }
     }
 

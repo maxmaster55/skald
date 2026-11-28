@@ -273,7 +273,7 @@ class AudiobookGenerationService : Service() {
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID + 1, notification) }
+        runCatching { NotificationManagerCompat.from(this).notify(FAILURE_NOTIFICATION_ID, notification) }
     }
 
     private fun notification(progress: AudiobookProgress): android.app.Notification {
@@ -363,6 +363,8 @@ class AudiobookGenerationService : Service() {
         // After ModelDownloadService (4021), NarrationService (4022) and
         // NovelAnalysisService (4023).
         private const val NOTIFICATION_ID = 4024
+        // Not NOTIFICATION_ID + 1: that is 4025, which ChapterDownloadService owns.
+        private const val FAILURE_NOTIFICATION_ID = 4034
         private const val EXTRA_BOOK_ID = "book_id"
         private const val EXTRA_ENGINE_ID = "engine_id"
         private const val EXTRA_START_CHAPTER = "start_chapter"

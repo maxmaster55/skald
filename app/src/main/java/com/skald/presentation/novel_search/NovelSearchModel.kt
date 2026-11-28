@@ -153,11 +153,25 @@ class NovelSearchModel @Inject constructor(
         askJob?.cancel()
         _state.update { it.copy(answering = true) }
         askJob = viewModelScope.launch(Dispatchers.Default) {
-            val answer = ragService.ask(
-                bookId = _state.value.book.id,
-                bookTitle = _state.value.book.title,
-                question = question
-            )
+            val answer = try {
+                ragService.ask(
+                    bookId = _state.value.book.id,
+                    bookTitle = _state.value.book.title,
+                    question = question
+                )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // A newer ask() cancelled this one and owns `answering` now.
+                throw cancelled
+            } catch (failure: Exception) {
+                // Without this the coroutine died with the exception: a crash,
+                // or `answering` stuck true with a spinner that never ends.
+                com.skald.core.log.logE("NovelSearch", "ask failed: ${failure.message}")
+                com.skald.domain.model.analysis.RagAnswer(
+                    question = question,
+                    answer = "Something went wrong while answering. Please try again.",
+                    answered = false
+                )
+            }
             _state.update { it.copy(answer = answer, answering = false) }
         }
     }

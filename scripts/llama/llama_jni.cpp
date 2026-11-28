@@ -259,6 +259,117 @@ Java_com_skald_data_llm_LlamaJni_nativeGenerate(
 }
 
 /**
+ * System One decision: score every option label in ONE forward pass.
+ *
+ * The prompt lists the options under short labels ("A", "B", ...) and ends
+ * where the answer would begin. Instead of sampling, this reads the logits of
+ * the very next token and returns, per label, the log-sum-exp of the logits of
+ * that label's first-token spellings ("A" and " A" tokenize differently, and a
+ * model may favour either). The caller softmaxes these into probabilities.
+ *
+ * Nothing is generated, so nothing can fail to parse: the model can only pick
+ * among the options it was given. One prompt decode is the whole cost — the
+ * same work generate() does before it emits its first token.
+ *
+ * Returns null on any failure (bad handle, prompt too long, decode error); the
+ * caller treats that as "no decision" and falls back. Same threading contract
+ * as nativeGenerate: one call at a time per handle.
+ */
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_skald_data_llm_LlamaJni_nativeDecide(
+    JNIEnv * env, jobject /*thiz*/, jlong ptr, jstring prompt, jobjectArray labels) {
+
+    auto * h = handle(ptr);
+    if (!h || !h->ctx || !labels) return nullptr;
+    const jsize n_labels = env->GetArrayLength(labels);
+    if (n_labels <= 0) return nullptr;
+
+    // Self-contained, exactly like nativeGenerate: start at position 0.
+    llama_memory_clear(llama_get_memory(h->ctx), true);
+
+    const char * prompt_utf = env->GetStringUTFChars(prompt, nullptr);
+    if (!prompt_utf) return nullptr;
+    std::string prompt_str(prompt_utf);
+    env->ReleaseStringUTFChars(prompt, prompt_utf);
+
+    const bool add_special = llama_vocab_get_add_bos(h->vocab);
+    int n_prompt = llama_tokenize(
+        h->vocab, prompt_str.c_str(), static_cast<int32_t>(prompt_str.size()),
+        nullptr, 0, add_special, /*parse_special=*/true);
+    if (n_prompt <= 0) n_prompt = -n_prompt;
+    if (n_prompt <= 0) return nullptr;
+
+    std::vector<llama_token> tokens(static_cast<size_t>(n_prompt));
+    const int n_actual = llama_tokenize(
+        h->vocab, prompt_str.c_str(), static_cast<int32_t>(prompt_str.size()),
+        tokens.data(), n_prompt, add_special, /*parse_special=*/true);
+    if (n_actual <= 0 || n_actual > n_prompt) return nullptr;
+    n_prompt = n_actual;
+
+    const int n_ctx = static_cast<int>(llama_n_ctx(h->ctx));
+    if (n_prompt > n_ctx) {
+        LOGE("decide: prompt too long: %d tokens > n_ctx %d", n_prompt, n_ctx);
+        return nullptr;
+    }
+
+    // Chunked like nativeGenerate. llama_batch_get_one requests output for the
+    // last token of each chunk only, so after the loop the logits at -1 are the
+    // next-token distribution after the whole prompt.
+    const int n_batch = static_cast<int>(llama_n_batch(h->ctx));
+    for (int off = 0; off < n_prompt; off += n_batch) {
+        const int n_chunk = std::min(n_prompt - off, n_batch);
+        llama_batch chunk = llama_batch_get_one(tokens.data() + off, n_chunk);
+        const int rc = llama_decode(h->ctx, chunk);
+        if (rc != 0) {
+            LOGE("decide: prompt decode rc=%d at token %d", rc, off);
+            return nullptr;
+        }
+    }
+
+    const float * logits = llama_get_logits_ith(h->ctx, -1);
+    if (!logits) return nullptr;
+    const int n_vocab = llama_vocab_n_tokens(h->vocab);
+
+    std::vector<float> scores(static_cast<size_t>(n_labels), -INFINITY);
+    for (jsize i = 0; i < n_labels; ++i) {
+        auto * jlabel = static_cast<jstring>(env->GetObjectArrayElement(labels, i));
+        if (!jlabel) continue;
+        const char * label_utf = env->GetStringUTFChars(jlabel, nullptr);
+        std::string label = label_utf ? label_utf : "";
+        if (label_utf) env->ReleaseStringUTFChars(jlabel, label_utf);
+        env->DeleteLocalRef(jlabel);
+        if (label.empty()) continue;
+
+        // First token of each spelling; duplicates (where both spellings share
+        // a first token) are counted once so they don't inflate the label.
+        std::vector<llama_token> firsts;
+        for (const std::string & variant : { label, " " + label }) {
+            llama_token buf[16];
+            const int n = llama_tokenize(
+                h->vocab, variant.c_str(), static_cast<int32_t>(variant.size()),
+                buf, 16, /*add_special=*/false, /*parse_special=*/false);
+            if (n <= 0) continue;
+            if (buf[0] < 0 || buf[0] >= n_vocab) continue;
+            if (std::find(firsts.begin(), firsts.end(), buf[0]) == firsts.end()) {
+                firsts.push_back(buf[0]);
+            }
+        }
+        if (firsts.empty()) continue;
+
+        float max_logit = -INFINITY;
+        for (llama_token t : firsts) max_logit = std::max(max_logit, logits[t]);
+        double sum = 0.0;
+        for (llama_token t : firsts) sum += std::exp(static_cast<double>(logits[t] - max_logit));
+        scores[static_cast<size_t>(i)] = max_logit + static_cast<float>(std::log(sum));
+    }
+    LOGI("decide: prompt tokens=%d labels=%d", n_prompt, static_cast<int>(n_labels));
+
+    jfloatArray result = env->NewFloatArray(n_labels);
+    if (result) env->SetFloatArrayRegion(result, 0, n_labels, scores.data());
+    return result;
+}
+
+/**
  * Pooled embedding for one text, run on a handle created by nativeInit().
  *
  * The handle is expected to hold an embedding model (any GGUF with a pooling

@@ -117,6 +117,9 @@ class PdfTextParser @Inject constructor(
                         return@forEachIndexed
                     }
 
+                    // Starts with a quote, dash, parenthesis etc. Dropping it
+                    // lost whole lines of dialogue, so it opens a new paragraph.
+                    lines.add(line)
                 } catch (e: Exception) {
                     e.printStackTrace()
                     return@forEachIndexed
@@ -227,7 +230,9 @@ class PdfTextParser @Inject constructor(
                                 lines.add(line)
                             line.first().isLetter() ->
                                 lines[lines.lastIndex] += " $line"
-                            // Not a letter: parse drops it too.
+                            // Starts with a quote, dash, parenthesis etc.: a new
+                            // paragraph, not a line to drop (same as in parse).
+                            else -> lines.add(line)
                         }
                     }
             }

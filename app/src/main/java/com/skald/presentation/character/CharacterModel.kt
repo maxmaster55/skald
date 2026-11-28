@@ -68,9 +68,17 @@ class CharacterModel @Inject constructor(
 
     private var entityId: Long = -1
 
+    private var initJob: kotlinx.coroutines.Job? = null
+
     fun init(bookId: Int, entityId: Long) {
         this.entityId = entityId
-        viewModelScope.launch(Dispatchers.Default) {
+        // Re-analysis replaces entity ids, so this can be called with an id that
+        // no longer exists. Start from an empty state (and drop any load still in
+        // flight for the previous id) so the last character never lingers on
+        // screen under the new one; a missing row then simply leaves it blank.
+        initJob?.cancel()
+        _state.value = CharacterState()
+        initJob = viewModelScope.launch(Dispatchers.Default) {
             val book = getBookUseCase(bookId) ?: return@launch
             val entity = database.novelEntityDao.getEntity(entityId) ?: return@launch
             val voice = narration.cast.value.firstOrNull { it.name == entity.name }

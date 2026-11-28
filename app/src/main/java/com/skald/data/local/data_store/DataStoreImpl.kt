@@ -21,11 +21,10 @@ class DataStoreImpl @Inject constructor(context: Application) : DataStore {
     private val dataStore = context.dataStore
 
     override suspend fun <T> getNullableData(key: Preferences.Key<T>): T? {
-        return try {
-            dataStore.data.firstOrNull()?.get(key)
-        } catch (_: Exception) {
-            null
-        }
+        // Read failures must propagate: returning null here means "key is
+        // absent", and callers seed defaults over absent keys, so a transient
+        // IO/corruption error used to overwrite the user's stored value.
+        return dataStore.data.firstOrNull()?.get(key)
     }
 
     override suspend fun snapshot(): Preferences? {

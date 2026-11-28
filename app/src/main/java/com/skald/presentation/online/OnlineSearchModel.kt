@@ -72,7 +72,11 @@ class OnlineSearchModel @Inject constructor(
         val query = raw.trim()
         val enabled = force || settingsManager.librarySearchOnline.lastValue
         val all = settingsManager.librarySearchAllSources.lastValue
-        if (query == _state.value.query && enabled == _state.value.enabled) return
+        // The all/pinned toggle changes the scope, so it must re-run the search
+        // even when the query text and the enabled flag are unchanged.
+        if (query == _state.value.query && enabled == _state.value.enabled &&
+            all == _state.value.allSources
+        ) return
 
         searchJob?.cancel()
         _state.update {

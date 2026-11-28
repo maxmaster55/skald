@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,7 +34,9 @@ import kotlinx.coroutines.withContext
 import com.skald.R
 import com.skald.core.helpers.coerceAndPreventNaN
 import com.skald.core.ui.UIText
+import com.skald.data.recap.RecapGenerator
 import com.skald.data.search.NovelRagService
+import com.skald.data.tts.TtsPreferences
 import com.skald.domain.model.analysis.Highlight
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.model.reader.ReaderText.Chapter
@@ -40,25 +44,31 @@ import com.skald.domain.repository.AnalysisRepository
 import com.skald.domain.use_case.book.GetBookUseCase
 import com.skald.domain.use_case.book.GetChapterProgressUseCase
 import com.skald.domain.use_case.book.GetTextUseCase
-import com.skald.domain.use_case.book.UpdateBookUseCase
+import com.skald.domain.use_case.book.UpdateBookProgressUseCase
 import com.skald.domain.use_case.history.GetHistoryForBookUseCase
 import com.skald.presentation.history.HistoryScreen
 import com.skald.presentation.library.LibraryScreen
 import com.skald.presentation.reader.model.Checkpoint
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
 @HiltViewModel
 class ReaderModel @Inject constructor(
-    private val updateBookUseCase: UpdateBookUseCase,
+    private val updateBookProgressUseCase: UpdateBookProgressUseCase,
     private val getTextUseCase: GetTextUseCase,
     private val getBookUseCase: GetBookUseCase,
     private val getHistoryForBookUseCase: GetHistoryForBookUseCase,
     private val getChapterProgressUseCase: GetChapterProgressUseCase,
     private val analysisRepository: AnalysisRepository,
-    private val ragService: NovelRagService
+    private val ragService: NovelRagService,
+    private val recapGenerator: RecapGenerator,
+    private val ttsPreferences: TtsPreferences
 ) : ViewModel() {
+
+    /** The recap being written, so dismissing the sheet stops the model. */
+    private var recapJob: Job? = null
 
     private val mutex = Mutex()
 
@@ -81,6 +91,16 @@ class ReaderModel @Inject constructor(
     @Volatile
     private var restoreUnsettled = false
 
+    /**
+     * True while the text is still being streamed in. Progress is a fraction
+     * of the text's length, so against a partial prefix it is wrong, and
+     * reaching the end of the prefix would be saved as 1.0 (finished).
+     * [calculateProgress] therefore keeps the stored value until the whole
+     * book has arrived.
+     */
+    @Volatile
+    private var textStreaming = false
+
     private val _state = MutableStateFlow(ReaderState())
     val state = _state.asStateFlow()
 
@@ -89,7 +109,12 @@ class ReaderModel @Inject constructor(
 
     private var scrollJob: Job? = null
     private var highlightsJob: Job? = null
-    private val eventStack = mutableListOf<Job>()
+
+    // Appended to on Main (onEvent) but iterated from Dispatchers.Default
+    // (init/clear), so it must tolerate concurrent modification; a
+    // copy-on-write list iterates over a snapshot. Finished jobs remove
+    // themselves so it doesn't grow for the lifetime of the screen.
+    private val eventStack = CopyOnWriteArrayList<Job>()
 
     fun onEvent(event: ReaderEvent) {
         viewModelScope.launch {
@@ -111,8 +136,12 @@ class ReaderModel @Inject constructor(
                         // later exact re-snap only happens if the user hasn't moved.
                         var provisionalIndex = -1
                         restoreUnsettled = false
+                        textStreaming = true
 
-                        getTextUseCase.stream(_state.value.book.id).collect { chunk ->
+                        // onCompletion also runs on cancellation, so the flag can't stay stuck.
+                        getTextUseCase.stream(_state.value.book.id).onCompletion {
+                            textStreaming = false
+                        }.collect { chunk ->
                             ensureActive()
                             if (chunk.isEmpty()) return@collect
                             receivedAny = true
@@ -310,10 +339,12 @@ class ReaderModel @Inject constructor(
                             }
                         }
 
-                        updateBookUseCase(_state.value.book)
+                        saveProgress()
 
                         LibraryScreen.refreshListChannel.trySend(0)
                         HistoryScreen.refreshListChannel.trySend(0)
+
+                        offerRecapIfReturning()
                     }
                 }
 
@@ -383,6 +414,10 @@ class ReaderModel @Inject constructor(
 
                 is ReaderEvent.OnChangeProgress -> {
                     withContext(Dispatchers.Default) {
+                        // Same rule as commitProgress: the current position is
+                        // still a guess, so it must not replace the saved one.
+                        if (restoreUnsettled) return@withContext
+
                         _state.update {
                             it.copy(
                                 book = it.book.copy(
@@ -393,7 +428,7 @@ class ReaderModel @Inject constructor(
                             )
                         }
 
-                        updateBookUseCase(_state.value.book)
+                        saveProgress()
 
                         LibraryScreen.refreshListChannel.trySend(300)
                         HistoryScreen.refreshListChannel.trySend(300)
@@ -490,13 +525,17 @@ class ReaderModel @Inject constructor(
                             lockMenu = true
                         )
                     }
+                    recapGenerator.markRead(_state.value.book.id)
 
                     // Was `!= null`, which meant the final position was saved
                     // only when the book had *failed* to load — i.e. never for a
                     // book actually being read. Leaving the reader now persists
                     // the position, as the other three guards always intended.
+                    // Backing out mid-load leaves the reader on a guessed spot
+                    // ([restoreUnsettled]); saving it would overwrite the real bookmark.
                     if (
                         !_state.value.isLoading &&
+                        !restoreUnsettled &&
                         _state.value.listState.layoutInfo.totalItemsCount > 0 &&
                         _state.value.text.isNotEmpty() &&
                         _state.value.errorMessage == null
@@ -511,7 +550,7 @@ class ReaderModel @Inject constructor(
                             )
                         }
 
-                        updateBookUseCase(_state.value.book)
+                        saveProgress()
 
                         LibraryScreen.refreshListChannel.trySend(0)
                         HistoryScreen.refreshListChannel.trySend(0)
@@ -657,6 +696,15 @@ class ReaderModel @Inject constructor(
                     _state.update { it.copy(askAi = null) }
                 }
 
+                is ReaderEvent.OnShowRecap -> {
+                    startRecap(event.position, daysAway = null)
+                }
+
+                is ReaderEvent.OnDismissRecap -> {
+                    recapJob?.cancel()
+                    _state.update { it.copy(recap = null) }
+                }
+
                 is ReaderEvent.OnSearchSelection -> {
                     _effects.emit(ReaderEffect.OnNavigateToNovelSearch(event.selectedText))
                 }
@@ -679,7 +727,47 @@ class ReaderModel @Inject constructor(
                     _state.update { it.copy(activeHighlight = null) }
                 }
             }
-        }.also { eventStack.add(it) }
+        }.also { job ->
+            eventStack.add(job)
+            job.invokeOnCompletion { eventStack.remove(job) }
+        }
+    }
+
+    /**
+     * Opens the "Previously on…" sheet when the reader comes back to this book
+     * after [RECAP_AWAY_MS] or more, and records this visit either way. Only
+     * offered past the opening pages — there is nothing to recap at the start.
+     */
+    private suspend fun offerRecapIfReturning() {
+        val bookId = _state.value.book.id
+        val lastRead = recapGenerator.lastReadAt(bookId)
+        val now = System.currentTimeMillis()
+        recapGenerator.markRead(bookId, now)
+
+        val away = lastRead?.let { now - it } ?: return
+        if (away < RECAP_AWAY_MS) return
+        if (!ttsPreferences.offerRecap.first()) return
+        val position = _state.value.book.scrollIndex
+        if (position < RECAP_MIN_POSITION) return
+
+        startRecap(position, daysAway = (away / DAY_MS).toInt())
+    }
+
+    private suspend fun startRecap(position: Int, daysAway: Int?) {
+        recapJob?.cancel()
+        _state.update { it.copy(recap = RecapState(position = position, daysAway = daysAway)) }
+        recapJob = viewModelScope.launch {
+            val book = _state.value.book
+            val recap = runCatching {
+                recapGenerator.recap(book.id, book.title, _state.value.text, position)
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            _state.update { state ->
+                // The sheet may have been dismissed, or reopened elsewhere,
+                // while the model was writing.
+                if (state.recap?.position != position) state
+                else state.copy(recap = state.recap.copy(loading = false, recap = recap))
+            }
+        }
     }
 
     fun init(bookId: Int, startReaderIndex: Int = -1) {
@@ -723,11 +811,11 @@ class ReaderModel @Inject constructor(
     }
 
     suspend fun clear() {
-        eventStack.forEach { job ->
+        // Snapshot: new events may be appended while we wait on the joins.
+        eventStack.toList().forEach { job ->
             job.cancel()
             job.join()
         }
-        eventStack.clear()
         _state.update { ReaderState() }
     }
 
@@ -782,10 +870,21 @@ class ReaderModel @Inject constructor(
             )
         }
 
-        updateBookUseCase(_state.value.book)
+        saveProgress()
 
         LibraryScreen.refreshListChannel.trySend(0)
         HistoryScreen.refreshListChannel.trySend(0)
+    }
+
+    /** Writes just the position columns of the current book, see [UpdateBookProgressUseCase]. */
+    private suspend fun saveProgress() {
+        val book = _state.value.book
+        updateBookProgressUseCase(
+            bookId = book.id,
+            progress = book.progress,
+            scrollIndex = book.scrollIndex,
+            scrollOffset = book.scrollOffset
+        )
     }
 
     fun findChapterIndexAndLength(index: Int): Pair<Int, Int> {
@@ -878,6 +977,7 @@ class ReaderModel @Inject constructor(
     private fun calculateProgress(firstVisibleItemIndex: Int? = null): Float {
         if (
             _state.value.isLoading ||
+            textStreaming ||
             _state.value.listState.layoutInfo.totalItemsCount == 0 ||
             _state.value.text.isEmpty() ||
             _state.value.errorMessage != null
@@ -903,3 +1003,11 @@ class ReaderModel @Inject constructor(
         }
     }
 }
+
+private const val DAY_MS = 24L * 60 * 60 * 1000
+
+/** Away this long and the reader is welcomed back with a recap. */
+private const val RECAP_AWAY_MS = 2 * DAY_MS
+
+/** Before this reader index there is too little read to recap. */
+private const val RECAP_MIN_POSITION = 10

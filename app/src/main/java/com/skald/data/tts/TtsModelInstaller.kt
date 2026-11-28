@@ -92,7 +92,11 @@ class TtsModelInstaller @Inject constructor(
                 download(url, partial, expectedBytes) { read, total ->
                     emit(TtsInstallState.Downloading(read, total))
                 }
-                partial.renameTo(destination)
+                // An ignored failed rename would still emit Installed for a
+                // file that is not there (or is the truncated .part).
+                if (!partial.renameTo(destination)) {
+                    throw IOException("Could not move ${partial.name} into place")
+                }
                 emit(TtsInstallState.Installed(destination))
             } catch (throwable: Throwable) {
                 partial.delete()
@@ -143,9 +147,17 @@ class TtsModelInstaller @Inject constructor(
 
             for (extra in model.extraFiles) {
                 val target = File(destination, extra.fileName)
+                // Written under a .part name and renamed only after download()
+                // has verified the byte count, so a truncated file can never
+                // sit at its final name inside an otherwise "installed" model.
+                val partial = File(destination, extra.fileName + ".part")
                 val soFar = completed
-                download(extra.url, target, extra.sizeBytes) { read, _ ->
+                download(extra.url, partial, extra.sizeBytes) { read, _ ->
                     emit(TtsInstallState.Downloading(soFar + read, grandTotal))
+                }
+                target.delete()
+                if (!partial.renameTo(target)) {
+                    throw IOException("Could not move ${partial.name} into place")
                 }
                 completed += extra.sizeBytes
             }
@@ -225,6 +237,20 @@ class TtsModelInstaller @Inject constructor(
                                 onProgress(read, total)
                             }
                         }
+                        // A connection dropped mid-body can end the stream
+                        // cleanly. Without this a truncated file was accepted
+                        // and then treated as installed for ever. Only a length
+                        // the server actually advertised is exact; the published
+                        // estimate is approximate, so it gets a loose floor.
+                        val advertised = connection.contentLengthLong
+                        if (advertised > 0 && read != advertised) {
+                            throw IOException("Download incomplete ($read of $advertised bytes) for $url")
+                        }
+                        if (advertised <= 0 && expectedBytes > 0 &&
+                            read < expectedBytes * MIN_UNADVERTISED_FRACTION
+                        ) {
+                            throw IOException("Download incomplete ($read of ~$expectedBytes bytes) for $url")
+                        }
                         onProgress(read, total)
                     }
                 }
@@ -278,6 +304,9 @@ class TtsModelInstaller @Inject constructor(
 
     private companion object {
         const val BUFFER_SIZE = 64 * 1024
+
+        /** Floor for size-checking a download whose server sent no Content-Length. */
+        const val MIN_UNADVERTISED_FRACTION = 0.9
         const val PROGRESS_INTERVAL_BYTES = 512 * 1024L
         const val CONNECT_TIMEOUT_MS = 30_000
         const val READ_TIMEOUT_MS = 60_000

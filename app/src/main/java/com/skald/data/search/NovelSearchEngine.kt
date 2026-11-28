@@ -200,7 +200,14 @@ class NovelSearchEngine @Inject constructor(
         val stored = database.chunkDao.countEmbeddings(bookId, engine.id)
         if (stored == 0) return emptyList()
 
-        val queryVector = queryEmbedding(engine, query)
+        // Engines throw instead of returning a zero vector now. A failed query
+        // embed (or an engine released mid-search by a model switch) degrades to
+        // keyword-only results rather than failing the whole search.
+        val queryVector = try {
+            queryEmbedding(engine, query)
+        } catch (failure: com.skald.data.embeddings.EmbeddingFailedException) {
+            return emptyList()
+        }
         val selector = TopKSelector(limit)
 
         var afterChunkId = 0L
@@ -315,14 +322,16 @@ class NovelSearchEngine @Inject constructor(
         // chunks — an entity-heavy query could easily run twenty round trips
         // where one does the work.
         val mentions = database.novelEntityDao.getMentionsForBook(bookId)
-        val firstMentionByEntity = HashMap<Long, EntityMentionEntity>()
-        val firstResultChunkByEntity = HashMap<Long, Long>()
+        // One mention per entity, taken from the top passages, so the reader
+        // index and the offsets below describe the same place in the book.
+        // Mixing the first-ever mention's offsets with another chunk's reader
+        // index sent the reader to a spot that was neither.
+        val firstResultMentionByEntity = HashMap<Long, EntityMentionEntity>()
         mentions.forEach { mention ->
-            firstMentionByEntity.merge(mention.entityId, mention) { kept, next ->
-                if (next.id < kept.id) next else kept
-            }
             if (mention.chunkId in topChunkIdSet) {
-                firstResultChunkByEntity.putIfAbsent(mention.entityId, mention.chunkId)
+                firstResultMentionByEntity.merge(mention.entityId, mention) { kept, next ->
+                    if (next.id < kept.id) next else kept
+                }
             }
         }
         val appearancesInResults = mentions
@@ -331,8 +340,8 @@ class NovelSearchEngine @Inject constructor(
             .eachCount()
 
         return entities.mapNotNull { entity ->
-            val nameMatch = entity.name.contains(query, ignoreCase = true) ||
-                query.contains(entity.name, ignoreCase = true)
+            val nameMatch = entity.name.isNotBlank() &&
+                (containsWord(entity.name, query) || containsWord(query, entity.name))
             val inResults = appearancesInResults[entity.id] ?: 0
             if (!nameMatch && inResults == 0) return@mapNotNull null
 
@@ -341,7 +350,7 @@ class NovelSearchEngine @Inject constructor(
                 EntityType.EVENT.name -> SearchResultType.EVENT
                 else -> SearchResultType.CHARACTER
             }
-            val firstMention = firstMentionByEntity[entity.id]
+            val resultMention = firstResultMentionByEntity[entity.id]
 
             SearchResult(
                 type = resultType,
@@ -353,12 +362,14 @@ class NovelSearchEngine @Inject constructor(
                     } else "",
                 chapterIndex = entity.firstChapterIndex,
                 chapterTitle = chapterTitles[entity.firstChapterIndex].orEmpty(),
-                readerIndex = firstResultChunkByEntity[entity.id]
-                    ?.let { readerIndexByChunk[it] } ?: -1,
-                startOffset = firstMention?.startOffset ?: -1,
-                endOffset = firstMention?.endOffset ?: -1,
+                readerIndex = resultMention?.let { readerIndexByChunk[it.chunkId] } ?: -1,
+                // Offsets are only meaningful with the reader index they were
+                // recorded against, so both are absent together.
+                startOffset = resultMention?.startOffset ?: -1,
+                endOffset = resultMention?.endOffset ?: -1,
                 characters = listOf(entity.name),
-                score = (if (nameMatch) NAME_MATCH_SCORE else 0f) + inResults * 0.01f,
+                score = (if (nameMatch) NAME_MATCH_SCORE else 0f) +
+                    inResults.coerceAtMost(MAX_COUNTED_APPEARANCES) * APPEARANCE_SCORE,
                 entityId = entity.id
             )
         }.sortedByDescending { it.score }.take(20)
@@ -400,6 +411,15 @@ class NovelSearchEngine @Inject constructor(
         chunkId = chunk.id
     )
 
+    /**
+     * Whole-word, case-insensitive containment. Plain `contains` matched a name
+     * like "Al" inside "final" and "Ed" inside "needed".
+     */
+    private fun containsWord(haystack: String, needle: String): Boolean {
+        val pattern = "(?<![\\p{L}\\p{N}])" + Regex.escape(needle.trim()) + "(?![\\p{L}\\p{N}])"
+        return Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(haystack)
+    }
+
     private fun tokenise(query: String): List<String> = query.lowercase()
         .split(SPLIT)
         .filter { it.length > 2 && it !in STOPWORDS }
@@ -429,7 +449,14 @@ class NovelSearchEngine @Inject constructor(
         const val PAGE_SIZE = 256
         const val MIN_SIMILARITY = 0.15f
         const val TITLE_MATCH_BONUS = 0.05f
-        const val NAME_MATCH_SCORE = 0.08f
+
+        // Passage scores are reciprocal-rank-fusion sums, at most about 2/61
+        // (0.033). Entity scores live on that same scale: a name match ranks
+        // near the top passages instead of above every one of them, and
+        // appearances in the results are a tie-breaker, not a second tier.
+        const val NAME_MATCH_SCORE = 0.03f
+        const val APPEARANCE_SCORE = 0.0005f
+        const val MAX_COUNTED_APPEARANCES = 20
         const val QUOTE_SCORE = 0.04f
 
         val SPLIT = Regex("[^\\p{L}\\p{N}]+")

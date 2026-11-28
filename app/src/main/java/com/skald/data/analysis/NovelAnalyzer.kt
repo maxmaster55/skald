@@ -243,7 +243,11 @@ class NovelAnalyzer @Inject constructor(
                 publish(current.copy(status = AnalysisStatus.CANCELLED))
             }
             throw cancellation
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
+            // Throwable, not Exception: an OutOfMemoryError or an
+            // UnsatisfiedLinkError from a native stage used to sail past this,
+            // leaving the row RUNNING so resume re-ran the crashing stage.
+            // CancellationException was already handled above.
             logE(TAG, "Analysis of [$bookId] failed at ${current.stage}: ${error.message}")
             markStage(
                 bookId,

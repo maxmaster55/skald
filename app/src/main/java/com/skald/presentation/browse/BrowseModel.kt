@@ -39,6 +39,7 @@ import com.skald.presentation.browse.model.SelectableNullableBook
 import com.skald.presentation.library.LibraryScreen
 import com.skald.presentation.mascot.MascotOperation
 import com.skald.presentation.mascot.MascotStatusController
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
 
@@ -54,6 +55,10 @@ class BrowseModel @Inject constructor(
 
     private val mutex = Mutex()
     private val refreshMutex = Mutex()
+
+    // Set while an add is running, so a double tap on the dialog's action
+    // can't import every selected book twice.
+    private val addingBooks = AtomicBoolean(false)
 
     private val _state = MutableStateFlow(BrowseState())
     val state = _state.asStateFlow()
@@ -334,35 +339,40 @@ class BrowseModel @Inject constructor(
                 }
 
                 is BrowseEvent.OnActionAddDialog -> {
-                    withContext(Dispatchers.Default) {
-                        _state.value.selectedBooksAddDialog.mapNotNull {
-                            if (it.data is NullableBook.NotNull && it.selected) return@mapNotNull it.data
-                            return@mapNotNull null
-                        }.ifEmpty { return@withContext }.forEach { nullableBook ->
-                            addBookUseCase(
-                                nullableBook.book,
-                                nullableBook.coverImage
+                    if (!addingBooks.compareAndSet(false, true)) return@launch
+                    try {
+                        withContext(Dispatchers.Default) {
+                            _state.value.selectedBooksAddDialog.mapNotNull {
+                                if (it.data is NullableBook.NotNull && it.selected) return@mapNotNull it.data
+                                return@mapNotNull null
+                            }.ifEmpty { return@withContext }.forEach { nullableBook ->
+                                addBookUseCase(
+                                    nullableBook.book,
+                                    nullableBook.coverImage
+                                )
+                            }
+
+                            LibraryScreen.refreshListChannel.trySend(0)
+                            LibraryScreen.scrollToPageCompositionChannel.trySend(0)
+
+                            _effects.emit(BrowseEffect.OnNavigateToLibrary)
+                            _effects.emit(BrowseEffect.OnBooksAdded)
+
+                            _state.update {
+                                it.copy(
+                                    dialog = null
+                                )
+                            }
+                            onEvent(
+                                BrowseEvent.OnRefreshList(
+                                    loading = false,
+                                    hideSearch = false
+                                )
                             )
+                            onEvent(BrowseEvent.OnClearSelectedFiles)
                         }
-
-                        LibraryScreen.refreshListChannel.trySend(0)
-                        LibraryScreen.scrollToPageCompositionChannel.trySend(0)
-
-                        _effects.emit(BrowseEffect.OnNavigateToLibrary)
-                        _effects.emit(BrowseEffect.OnBooksAdded)
-
-                        _state.update {
-                            it.copy(
-                                dialog = null
-                            )
-                        }
-                        onEvent(
-                            BrowseEvent.OnRefreshList(
-                                loading = false,
-                                hideSearch = false
-                            )
-                        )
-                        onEvent(BrowseEvent.OnClearSelectedFiles)
+                    } finally {
+                        addingBooks.set(false)
                     }
                 }
 

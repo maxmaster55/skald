@@ -15,7 +15,9 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +67,12 @@ class SettingsManager @Inject constructor(
     private val application: Application
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    // Writes go through a single-threaded view of IO: with a multi-threaded
+    // dispatcher, rapid slider updates could land out of order and persist a
+    // stale value.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val writeScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + SupervisorJob())
 
     private val settingsCount = AtomicInteger(0)
     private val initializedSettingsCount = AtomicInteger(0)
@@ -471,7 +479,7 @@ class SettingsManager @Inject constructor(
             key = key,
             default = default,
             setSetting = {
-                scope.launch {
+                writeScope.launch {
                     // Never let a persistence or side-effect failure kill the
                     // process (the scope has no exception handler): a failed
                     // PackageManager call or disk hiccup must not crash the app.
@@ -496,7 +504,7 @@ class SettingsManager @Inject constructor(
             // install flipped launcher icons and spammed PACKAGE_CHANGED
             // broadcasts before the user touched anything.
             initSetting = { seed ->
-                scope.launch {
+                writeScope.launch {
                     runCatching {
                         dataStore.putData(key, seed)
                     }.onFailure { error ->
@@ -506,9 +514,20 @@ class SettingsManager @Inject constructor(
             }
         ).also { setting ->
             scope.launch {
-                setting.init(dataStore.getNullableData<P>(key))
-                logI(TAG, "Successfully initialized setting: [${key.name}].")
-                initializeSetting()
+                try {
+                    // A read error keeps the in-memory default and writes
+                    // nothing; only a genuinely absent key gets seeded.
+                    setting.init(dataStore.getNullableData<P>(key))
+                    logI(TAG, "Successfully initialized setting: [${key.name}].")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logE(TAG, "Failed to load setting [${key.name}], using default: $e")
+                } finally {
+                    // Always count it, or `initialized` never flips and the
+                    // splash screen stays up forever.
+                    initializeSetting()
+                }
             }
         }
     }

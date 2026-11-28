@@ -61,6 +61,9 @@ class ModelDownloadService : Service() {
     lateinit var embeddings: com.skald.data.analysis.EmbeddingEngineProvider
 
     @Inject
+    lateinit var analysisRepository: com.skald.domain.repository.AnalysisRepository
+
+    @Inject
     lateinit var preferences: com.skald.data.tts.TtsPreferences
 
     @Inject
@@ -109,6 +112,18 @@ class ModelDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every start via startForegroundService() must reach startForeground()
+        // within seconds or the system kills the process, and several paths
+        // below return without ever starting a download (cancel, a bad engine
+        // id, a null restart intent). Post a placeholder first on all of them;
+        // the branches that do download replace it with their own content. With
+        // a download already running the service is foreground, and re-posting
+        // would only blank its progress.
+        if (job?.isActive != true) {
+            startForegroundWith(
+                modelNotification(getString(R.string.tts_download_channel), true, 0)
+            )
+        }
         when (intent?.action) {
             ACTION_CANCEL -> {
                 job?.cancel()
@@ -230,6 +245,13 @@ installer.installFile(
                             )
 
                             is TtsInstallState.Installed -> {
+                                // Books indexed while only the hashing fallback
+                                // existed keep those vectors under the fallback's
+                                // id forever unless the stage is re-armed, so the
+                                // new model would never be used on them.
+                                embeddings.release()
+                                runCatching { analysisRepository.invalidateEmbeddings() }
+                                    .onFailure { android.util.Log.e("SkaldSearchModel", "re-index failed", it) }
                                 mascotToken?.let { mascotStatus.success(it); mascotToken = null }
                                 finish()
                             }
@@ -395,7 +417,7 @@ installer.installFile(
             .setAutoCancel(true)
             .build()
         runCatching {
-            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID + 1, notification)
+            NotificationManagerCompat.from(this).notify(FAILURE_NOTIFICATION_ID, notification)
         }
     }
 
@@ -420,6 +442,8 @@ installer.installFile(
     companion object {
         private const val CHANNEL_ID = "tts_model_download"
         private const val NOTIFICATION_ID = 4021
+        // Not NOTIFICATION_ID + 1: that is 4022, which NarrationService owns.
+        private const val FAILURE_NOTIFICATION_ID = 4033
         private const val ACTION_CANCEL = "com.skald.action.CANCEL_TTS_DOWNLOAD"
         private const val EXTRA_ENGINE_ID = "engine_id"
         private const val EXTRA_MODEL_ID = "model_id"
