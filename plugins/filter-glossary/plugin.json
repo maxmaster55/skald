@@ -1,0 +1,11 @@
+{
+  "abi": 1,
+  "id": "dev.skald.filter.glossary",
+  "name": "Consistent names",
+  "version": "1.0.0",
+  "kind": "filter",
+  "description": "Unifies character-name spellings and applies a per-book glossary.",
+  "author": "Skald",
+  "permissions": ["storage"],
+  "allowedHosts": []
+}

@@ -1,0 +1,11 @@
+{
+  "abi": 1,
+  "id": "dev.skald.filter.cleanup",
+  "name": "Web-novel cleanup",
+  "version": "1.0.0",
+  "kind": "filter",
+  "description": "Removes ads, watermarks and zero-width junk; repairs broken spacing.",
+  "author": "Skald",
+  "permissions": [],
+  "allowedHosts": []
+}

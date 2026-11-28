@@ -1,0 +1,262 @@
+{
+ "success": true,
+ "data": {
+  "items": [
+   {
+    "id": "yDEpRAYm",
+    "url": "/unsheathed",
+    "name": "Unsheathed",
+    "alt_names": [
+     {
+      "name": "剑来"
+     },
+     {
+      "name": "Sword of Coming, Sword's Arrival, Sword, Come"
+     },
+     {
+      "name": "Sword of Coming"
+     },
+     {
+      "name": "Sword's Arrival"
+     },
+     {
+      "name": "Sword"
+     },
+     {
+      "name": "Come"
+     }
+    ],
+    "alt_name": "剑来",
+    "match_field": "alt_name",
+    "slug": "unsheathed",
+    "cover": "https://rs.novelbuddy.me/covers/unsheathed.png",
+    "status": "ongoing",
+    "rating": 5,
+    "summary": "<p>The boundless universe was filled with all sorts of wonders.</p><p>I, Chen *Ping’an, only have one sword, to move mountains, turn the seas upside down, suppress demons, deal with gods, pluck stars, break rivers, destroy cities, and open the heavenly abode!</p><p>My name is Chen Ping’an, Ping’an* ",
+    "stats": {
+     "views": 35635,
+     "day_views": 106,
+     "week_views": 374,
+     "month_views": 1969,
+     "bookmarks_count": 55,
+     "comments_count": 4,
+     "chapters_count": 1315,
+     "ratings_count": 4,
+     "reviews_count": 4
+    },
+    "updated_at": "2026-11-27T23:34:01.000Z",
+    "cv": 1795822441930,
+    "is_new": false,
+    "is_hot": false,
+    "is_adult": false,
+    "cover_censored": false,
+    "latest_chapters": [
+     {
+      "id": "Y5naB5nD",
+      "url": "/unsheathed/chapter-673-1-needlework",
+      "name": "Chapter 673 (1): Needlework",
+      "slug": "chapter-673-1-needlework",
+      "created_at": "2026-11-27T23:34:01.000Z",
+      "updated_at": "2026-11-27T23:34:01.000Z",
+      "number": 1316,
+      "cv": 1795822441930
+     },
+     {
+      "id": "DoeyaKm8",
+      "url": "/unsheathed/chapter-672-3-life-is-but-a-series-of-dreams",
+      "name": "Chapter 672 (3): Life Is but a Series of Dreams",
+      "slug": "chapter-672-3-life-is-but-a-series-of-dreams",
+      "created_at": "2026-11-27T00:03:18.000Z",
+      "updated_at": "2026-11-27T00:03:18.000Z",
+      "number": 1315,
+      "cv": 1795822441930
+     },
+     {
+      "id": "8dlmNAr8",
+      "url": "/unsheathed/chapter-672-2-life-is-but-a-series-of-dreams",
+      "name": "Chapter 672 (2): Life Is but a Series of Dreams",
+      "slug": "chapter-672-2-life-is-but-a-series-of-dreams",
+      "created_at": "2026-11-25T23:32:09.000Z",
+      "updated_at": "2026-11-25T23:32:09.000Z",
+      "number": 1314,
+      "cv": 1795822441930
+     }
+    ],
+    "genres": [
+     {
+      "name": "Action",
+      "slug": "action"
+     },
+     {
+      "name": "Adventure",
+      "slug": "adventure"
+     },
+     {
+      "name": "Comedy",
+      "slug": "comedy"
+     },
+     {
+      "name": "Drama",
+      "slug": "drama"
+     },
+     {
+      "name": "Fantasy",
+      "slug": "fantasy"
+     },
+     {
+      "name": "Martial Arts",
+      "slug": "martial-arts"
+     },
+     {
+      "name": "Romance",
+      "slug": "romance"
+     },
+     {
+      "name": "Seinen",
+      "slug": "seinen"
+     },
+     {
+      "name": "Tragedy",
+      "slug": "tragedy"
+     },
+     {
+      "name": "Xianxia",
+      "slug": "xianxia"
+     },
+     {
+      "name": "Eastern",
+      "slug": "eastern"
+     }
+    ],
+    "is_published": true,
+    "episode_duration": null,
+    "has_sub": false,
+    "anime_season": null,
+    "is_raw": false,
+    "is_uncensored": false,
+    "is_mtl": false,
+    "has_dub": false,
+    "has_dmca": false,
+    "year_views": 13194
+   },
+   {
+    "id": "EDVAVvYv",
+    "url": "/a-blind-swordsmans-sword-coffin",
+    "name": "A Blind Swordsman's Sword Coffin",
+    "alt_names": [
+     {
+      "name": "灵墟，剑棺，瞎剑客"
+     },
+     {
+      "name": "灵墟"
+     },
+     {
+      "name": "剑棺"
+     },
+     {
+      "name": "瞎剑客"
+     }
+    ],
+    "alt_name": "灵墟，剑棺，瞎剑客",
+    "match_field": "name",
+    "slug": "a-blind-swordsmans-sword-coffin",
+    "cover": "https://rs.novelbuddy.me/covers/a-blind-swordsmans-sword-coffin.png",
+    "status": "ongoing",
+    "rating": 3,
+    "summary": "Li Guanqi was only six when he killed his abusive uncle to save his mother. Moved by the tragedies that had befallen the tiny child, an old man named Su Xuan adopted Li Guanqi. Eight years later, he left the village and told Li Guanqi to join the Daxia Sword Sect — while it may not be the richest se",
+    "stats": {
+     "views": 4107,
+     "day_views": 2,
+     "week_views": 242,
+     "month_views": 726,
+     "bookmarks_count": 7,
+     "comments_count": 0,
+     "chapters_count": 1084,
+     "ratings_count": 0,
+     "reviews_count": 0
+    },
+    "updated_at": "2026-11-26T06:19:02.000Z",
+    "cv": 1795673942530,
+    "is_new": false,
+    "is_hot": false,
+    "is_adult": false,
+    "cover_censored": false,
+    "latest_chapters": [
+     {
+      "id": "2qxj4L4D",
+      "url": "/a-blind-swordsmans-sword-coffin/chapter-1084-great-yan-heavenly-intelligence-map-divining-the-sword-coffins-location",
+      "name": "Chapter 1084 - Great Yan Heavenly Intelligence Map, Divining the Sword Coffin’s Location",
+      "slug": "chapter-1084-great-yan-heavenly-intelligence-map-divining-the-sword-coffins-location",
+      "created_at": "2026-11-26T06:19:02.000Z",
+      "updated_at": "2026-11-26T06:19:02.000Z",
+      "number": 1084,
+      "cv": 1795673942530
+     },
+     {
+      "id": "DQbQ7J42",
+      "url": "/a-blind-swordsmans-sword-coffin/chapter-1083-killing-dark-raven-at-the-end-of-his-strength",
+      "name": "Chapter 1083 - Killing Dark Raven, at the End of His Strength",
+      "slug": "chapter-1083-killing-dark-raven-at-the-end-of-his-strength",
+      "created_at": "2026-11-26T06:19:02.000Z",
+      "updated_at": "2026-11-26T06:19:02.000Z",
+      "number": 1083,
+      "cv": 1795673942530
+     },
+     {
+      "id": "2KwJe7K2",
+      "url": "/a-blind-swordsmans-sword-coffin/chapter-1082-dark-ravens-secret",
+      "name": "Chapter 1082 - Dark Raven’s Secret!",
+      "slug": "chapter-1082-dark-ravens-secret",
+      "created_at": "2026-11-26T06:19:02.000Z",
+      "updated_at": "2026-11-26T06:19:02.000Z",
+      "number": 1082,
+      "cv": 1795673942530
+     }
+    ],
+    "genres": [
+     {
+      "name": "Action",
+      "slug": "action"
+     },
+     {
+      "name": "Adventure",
+      "slug": "adventure"
+     },
+     {
+      "name": "Fantasy",
+      "slug": "fantasy"
+     },
+     {
+      "name": "Martial Arts",
+      "slug": "martial-arts"
+     },
+     {
+      "name": "Xianxia",
+      "slug": "xianxia"
+     }
+    ],
+    "is_uncensored": false,
+    "is_raw": false,
+    "is_mtl": false,
+    "has_dmca": false,
+    "is_published": true,
+    "has_sub": false,
+    "has_dub": false,
+    "anime_season": null,
+    "episode_duration": null,
+    "year_views": 2495
+   }
+  ],
+  "pagination": {
+   "total": 2035,
+   "page": 1,
+   "limit": 2,
+   "total_pages": 1018,
+   "has_next": true,
+   "has_previous": false,
+   "next_cursor": "WzE2MDguMDI1NSwxNzk1NjczOTQyMDAwLDY1NTA3XQ",
+   "total_relation": "eq"
+  }
+ },
+ "message": "Search completed successfully"
+}
