@@ -171,6 +171,17 @@ class DocumentParser @Inject constructor(
             select("h3").append("**").prepend("**")
             select("strong").append("**").prepend("**")
             select("em").append("_").prepend("_")
+
+            // A heading is its own line. Only <p> got a line break above, so
+            // `<h2>Chapter 2</h2><p>Mr. Bennet…` with no whitespace between
+            // the tags (common in generated EPUBs) came out as one line:
+            // either a paragraph starting "Chapter 2Mr. Bennet" or, as the
+            // document's first line, a whole paragraph swallowed into the
+            // chapter title. Added after the ** markers so they stay inside.
+            select("h1, h2, h3, h4, h5, h6").forEach { element ->
+                element.prepend("\n")
+                element.append("\n")
+            }
             select("a").forEach { element ->
                 var link = element.attr("href")
                 if (!link.startsWith("http") || element.wholeText().isBlank()) return@forEach
