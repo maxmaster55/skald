@@ -261,12 +261,21 @@ dependencies {
     // arm64 only, which is why the engine has to degrade rather than assume.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
 
+    // WASM plugin runtime: Chicory is a pure-JVM interpreter (no NDK, no JIT),
+    // so plugins run sandboxed on every ABI. See docs/plugins.md.
+    implementation("com.dylibso.chicory:runtime:1.7.5")
+    // http_get for source plugins. Already on the classpath through Coil;
+    // declared because the plugin host uses it directly.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
     // Fast JVM unit tests (narration logic has no Android dependencies)
     testImplementation("junit:junit:4.13.2")
     // Runs the analysis stages against a real in-memory Room database on the
     // JVM, so pipeline behaviour can be tested without a device.
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("androidx.test:core:1.6.1")
+    // wat2wasm on the JVM, so plugin tests carry their modules as WAT text.
+    testImplementation("com.dylibso.chicory:wabt:1.7.5")
 
     // On-device instrumentation (TTS has to be measured on real hardware)
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
