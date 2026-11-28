@@ -17,7 +17,12 @@ class PluginServices(
     val http: PluginHttp,
     val kv: PluginKvStoreFactory,
     val books: PluginBookAccess,
-    val log: PluginLog = PluginLog.NONE
+    val log: PluginLog = PluginLog.NONE,
+    val activity: PluginActivityAccess = PluginActivityAccess.NONE,
+    /** Unix seconds; plugins have no clock of their own. */
+    val clock: () -> Long = { System.currentTimeMillis() / 1000 },
+    /** Local time = UTC + this, in minutes (so widgets can find day boundaries). */
+    val tzOffsetMinutes: () -> Int = { java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000 }
 )
 
 data class PluginHttpResponse(val status: Int, val url: String, val body: String)
@@ -67,6 +72,19 @@ interface PluginBookAccess {
             override fun book(bookId: Int): PluginBook? = null
             override fun chapterText(bookId: Int, chapter: Int): String? = null
         }
+    }
+}
+
+/** One time the user opened a book (Skald records opens, not minutes or pages). */
+@Serializable
+data class PluginReadingEvent(val bookId: Int, val title: String, val time: Long, val progress: Float)
+
+fun interface PluginActivityAccess {
+    /** Book opens at or after [sinceEpochSec] (unix seconds), oldest first. */
+    fun readingEvents(sinceEpochSec: Long): List<PluginReadingEvent>
+
+    companion object {
+        val NONE = PluginActivityAccess { emptyList() }
     }
 }
 

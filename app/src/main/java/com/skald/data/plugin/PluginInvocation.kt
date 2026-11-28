@@ -102,6 +102,7 @@ internal class PluginInvocation(
             json(PluginAbi.IMPORT_KV_PUT, ::kvPut)
             json(PluginAbi.IMPORT_BOOK_INFO, ::bookInfo)
             json(PluginAbi.IMPORT_CHAPTER_TEXT, ::chapterText)
+            json(PluginAbi.IMPORT_READING_STATS, ::readingStats)
         }
     }
 
@@ -167,6 +168,18 @@ internal class PluginInvocation(
         return JsonPrimitive(services.books.chapterText(id, chapter) ?: throw NoSuchElementException("no chapter $chapter in book $id"))
     }
 
+    private fun readingStats(req: JsonObject): JsonElement {
+        val days = (req["days"] as? JsonPrimitive)?.intOrNull ?: PluginAbi.DEFAULT_ACTIVITY_DAYS
+        require(days in 1..PluginAbi.MAX_ACTIVITY_DAYS) { "days must be 1..${PluginAbi.MAX_ACTIVITY_DAYS}" }
+        val now = services.clock()
+        val events = services.activity.readingEvents(now - days * 86_400L)
+        return JsonObject(mapOf(
+            "now" to JsonPrimitive(now),
+            "tzOffsetMinutes" to JsonPrimitive(services.tzOffsetMinutes()),
+            "events" to Json.encodeToJsonElement(events)
+        ))
+    }
+
     private fun JsonObject.string(key: String): String =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw SerializationException("missing string '$key'")
 
@@ -189,6 +202,7 @@ internal class PluginInvocation(
                 put(PluginAbi.IMPORT_BOOK_INFO, JSON_TYPE)
                 put(PluginAbi.IMPORT_CHAPTER_TEXT, JSON_TYPE)
             }
+            if (PluginPermission.ACTIVITY in permissions) put(PluginAbi.IMPORT_READING_STATS, JSON_TYPE)
         }
     }
 }

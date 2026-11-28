@@ -42,7 +42,7 @@ ABI version: **1**.
 | `name`         | yes      | display name, 1..64 chars |
 | `version`      | yes      | `MAJOR.MINOR.PATCH` (numeric); used for updates |
 | `kind`         | yes      | `source` \| `filter` \| `widget` |
-| `permissions`  | no ([])  | subset of `http`, `storage`, `book` (see below) |
+| `permissions`  | no ([])  | subset of `http`, `storage`, `book`, `activity` (see below) |
 | `allowedHosts` | no ([])  | hostnames `http_get` may reach; `*.example.com` matches subdomains only. Required (non-empty) iff `http` is granted |
 | `limits`       | no       | requests; the host clamps each to its own ceiling (fuel 500M, 30 s, 1024 pages = 64 MiB) |
 | `wasm`         | no       | module path or URL, resolved against the manifest's location; default `plugin.wasm` |
@@ -53,6 +53,7 @@ Permission rules (manifest is rejected otherwise):
 - `http` — only for `kind: source`, and `allowedHosts` must be non-empty. https only.
 - `storage` — any kind. Per-plugin key/value store.
 - `book` — only for `filter` and `widget`. Read access to library book text.
+- `activity` — only for `widget`. Read access to the reading history (book opens).
 
 Defaults when `limits` is absent: fuel 50 000 000 instructions, 5 000 ms,
 256 pages (16 MiB).
@@ -68,6 +69,12 @@ Defaults when `limits` is absent: fuel 50 000 000 instructions, 5 000 ms,
   resolves `wasm` against it, downloads the module, checks `sha256`, parses and
   link-checks it, and only then atomically swaps it into place. Update = same
   flow when the remote `version` is greater than the installed one.
+- Catalog: `PluginRegistry.catalogUrl` (default
+  `https://max-server.tail2415f8.ts.net:8420/index.json`) lists installable
+  plugins: `{"abi": 1, "plugins": [{"id", "name", "version", "kind",
+  "description", "permissions", "allowedHosts", "sha256", "manifest", "size"}]}`
+  with `manifest` relative to the index. It is also the update channel for
+  bundled plugins and for plugins installed without a source URL.
 
 ## ABI
 
@@ -114,6 +121,11 @@ error — it never gets a runtime "permission denied" it could probe.
 | `kv_put` | `(ptr: i32, len: i32) -> i64` | `storage` | `{"key": "k", "value": "v"}` (`null` deletes) -> `null` |
 | `book_info` | `(ptr: i32, len: i32) -> i64` | `book` | `{"bookId": 12}` -> `{"id": 12, "title": "...", "author": "...", "chapters": [{"index": 0, "title": "..."}]}` |
 | `chapter_text` | `(ptr: i32, len: i32) -> i64` | `book` | `{"bookId": 12, "chapter": 0}` -> `"plain text"` |
+| `reading_stats` | `(ptr: i32, len: i32) -> i64` | `activity` | `{"days": 28}` (1..365, default 28) -> `{"now": 1764370000, "tzOffsetMinutes": 120, "events": [{"bookId": 12, "title": "...", "time": 1764300000, "progress": 0.42}]}` |
+
+`reading_stats` events are book opens (unix seconds, oldest first) with the
+book's current progress (0..1). Skald does not record minutes or pages read,
+so widgets estimate them. `now` is the host clock: plugins have no clock.
 
 Every `(ptr, len) -> i64` import returns a response envelope (`{"ok":..}` /
 `{"err":..}`) that the host wrote into a buffer it got from `skald_alloc`.
@@ -149,7 +161,20 @@ Whole-book text = `chapter_text` of every chapter, joined by blank lines.
 
 | fn | args | ok |
 |----|------|----|
-| `render` | `{"bookId": 12, "chapter": 3}` (`chapter` may be `null`) | `{"title": "Card title", "markdown": "**CommonMark** body"}` |
+| `render` | `{"bookId": 12, "chapter": 3, "now": 1764370000, "tzOffsetMinutes": 120}` (`chapter` may be `null`; `now` = unix seconds; local time = UTC + `tzOffsetMinutes`) | a card object, see below |
+
+Card objects carry a `type`; unknown types are skipped by the UI:
+
+```json
+{"type": "markdown", "title": "Card title", "markdown": "**CommonMark** body"}
+{"type": "recap", "summary": "...", "lastLines": "...", "daysAway": 3, "chapterTitle": "Chapter 4"}
+{"type": "characters", "characters": [{"name": "Paul", "note": "heir", "mentions": 42,
+  "firstSeenChapter": "Chapter 1", "inThisChapter": true}]}
+{"type": "stats", "minutesThisWeek": 95, "minutesLastWeek": 60, "streakDays": 4, "pagesThisWeek": 120}
+```
+
+`PluginWidget.render` returns the raw card object (`JsonObject`); the UI maps
+each `type` onto its own model.
 
 ### Sandbox limits
 
@@ -157,52 +182,64 @@ Whole-book text = `chapter_text` of every chapter, joined by blank lines.
 - **Time**: wall-clock deadline per call, including host calls (`PluginException.Timeout`). Coroutine cancellation also stops the plugin.
 - **Memory**: the instance's memory may not grow past `memoryPages` (64 KiB each); `memory.grow` returns -1 beyond it.
 - Traps (unreachable, out-of-bounds, stack overflow) surface as `PluginException.Trap`.
+- `PluginHost.stats` (`StateFlow<Map<id, PluginCallStats>>`) counts calls, failures and
+  consecutive failures per plugin, for health badges (e.g. a source is "broken" after 3 in a row).
+- Chicory runs with `ByteBufferMemory` (its default memory needs VarHandles, API 33+). Plugins
+  need Android 9+; on 8.x every plugin fails to load with a clear error instead of crashing.
 
 ## Kotlin API (`com.skald.data.plugin`)
 
+Hilt provides `PluginHost` and `PluginRegistry` (`data/di/PluginHostModule.kt`).
+
 ```kotlin
 // Manifest
-@Serializable data class PluginManifest(abi, id, name, version, kind: PluginKind,
-    description, author, permissions: Set<PluginPermission>, allowedHosts: List<String>,
-    limits: PluginLimits?, wasm: String, sha256: String?) { fun validate() }
+@Serializable data class PluginManifest(abi, id, name, version, kind: PluginKind, description, author,
+    permissions: Set<PluginPermission>, allowedHosts: List<String>, limits: PluginLimits?, wasm: String,
+    sha256: String?) { fun validate(): PluginManifest; companion object { fun parse(text: String) } }
 enum class PluginKind { SOURCE, FILTER, WIDGET }            // JSON: source|filter|widget
-enum class PluginPermission { HTTP, STORAGE, BOOK }          // JSON: http|storage|book
+enum class PluginPermission { HTTP, STORAGE, BOOK, ACTIVITY } // JSON: http|storage|book|activity
 
 // Runtime
-class PluginHost(services: PluginServices, ceilings: PluginLimits = PluginLimits.CEILING) {
-    fun load(manifest: PluginManifest, wasm: ByteArray): LoadedPlugin      // validate + parse + link check
+class PluginHost(services: PluginServices, ceiling: PluginLimits = PluginLimits.CEILING) {
+    fun load(manifest: PluginManifest, wasm: ByteArray): LoadedPlugin      // validate + sha256 + parse + link check
     suspend fun invoke(plugin: LoadedPlugin, fn: String, args: JsonElement = JsonObject(emptyMap())): JsonElement
+    val stats: StateFlow<Map<String, PluginCallStats>>   // calls, failures, consecutiveFailures, lastError, lastSuccessAt
 }
 class LoadedPlugin { val manifest: PluginManifest; val sha256: String }
-sealed class PluginException : Exception   // InvalidManifest, Link, Abi, Trap, OutOfFuel, Timeout, Failed(err), Install
+sealed class PluginException : Exception   // InvalidManifest, Link, Abi, Trap, OutOfFuel, Timeout, Failed, Install
 
-// What host functions call into (the app provides real ones via Hilt)
-class PluginServices(val http: PluginHttp, val kv: PluginKvStoreFactory, val books: PluginBookAccess, val log: PluginLog)
-fun interface PluginHttp { fun get(url: String, headers: Map<String, String>, timeoutMs: Long, maxBytes: Int,
-    isAllowed: (String) -> Boolean): PluginHttpResponse }  // OkHttp-backed in the app
+// What host imports call into (app implementations in parentheses)
+class PluginServices(http: PluginHttp, kv: PluginKvStoreFactory, books: PluginBookAccess, log: PluginLog,
+    activity: PluginActivityAccess, clock: () -> Long)                                           // (RepositoryPluginActivityAccess)
+fun interface PluginHttp { fun get(url, headers, timeoutMs, maxBytes, isAllowed: (String) -> Boolean): PluginHttpResponse } // (OkHttpPluginNetwork)
 interface PluginKvStore { fun get(key: String): String?; fun put(key: String, value: String?) }
-fun interface PluginKvStoreFactory { fun forPlugin(id: String): PluginKvStore }
-interface PluginBookAccess { fun book(bookId: Int): PluginBook?; fun chapterText(bookId: Int, chapter: Int): String? }
+fun interface PluginKvStoreFactory { fun forPlugin(pluginId: String): PluginKvStore }               // (FilePluginKvStore)
+interface PluginBookAccess { fun book(bookId: Int): PluginBook?; fun chapterText(bookId: Int, chapter: Int): String? } // (RepositoryPluginBookAccess)
 
-// Discovery / install (Hilt singleton)
-class PluginRepository {
+// Discovery / install
+class PluginRegistry {
     val plugins: StateFlow<List<InstalledPlugin>>
-    suspend fun refresh()
+    fun get(id: String): InstalledPlugin?
+    fun usable(kind: PluginKind): List<LoadedPlugin>                   // enabled + loaded
+    suspend fun refresh()                                              // call once at startup
+    suspend fun fetchManifest(url: String): Result<PluginManifest>     // preview before install
     suspend fun install(manifestUrl: String): Result<InstalledPlugin>
-    suspend fun checkUpdate(id: String): Result<PluginManifest?>      // null = up to date
+    val catalogUrl: String                                             // DEFAULT_CATALOG_URL
+    suspend fun catalog(): Result<List<PluginCatalogEntry>>            // entry.manifest = absolute URL
+    suspend fun availableUpdates(): Result<Map<String, PluginCatalogEntry>>  // one fetch, for badges
+    suspend fun checkUpdate(id: String): Result<PluginManifest?>       // null = up to date
     suspend fun update(id: String): Result<InstalledPlugin>
     suspend fun uninstall(id: String): Result<Unit>                    // installed ones only
     suspend fun setEnabled(id: String, enabled: Boolean)
 }
-data class InstalledPlugin(val manifest: PluginManifest, val origin: PluginOrigin, val sha256: String,
-    val enabled: Boolean, val loaded: LoadedPlugin?, val error: String?, val sourceUrl: String?)
+data class InstalledPlugin(manifest, origin: PluginOrigin, sha256, enabled, loaded: LoadedPlugin?, error: String?,
+    sourceUrl: String?) { val usable: Boolean }
 enum class PluginOrigin { BUNDLED, INSTALLED }
 
 // Typed adapters per kind
-class PluginOnlineSource(plugin, host) : OnlineSource            // id = "plugin:<id>"
+class PluginOnlineSource(plugin, host) : OnlineSource            // id = "plugin:<plugin id>"
 class PluginTextFilter(plugin, host) { suspend fun apply(text: String, bookId: Int, chapter: Int): String }
-class PluginWidget(plugin, host) { suspend fun render(bookId: Int, chapter: Int?): PluginWidgetContent }
-data class PluginWidgetContent(val title: String, val markdown: String)
+class PluginWidget(plugin, host, clock) { suspend fun render(bookId: Int, chapter: Int?): JsonObject }  // card with "type"; sends "now"
 ```
 
 ## Writing a plugin in Rust (no SDK needed)

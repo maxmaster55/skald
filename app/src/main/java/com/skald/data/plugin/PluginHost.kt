@@ -6,6 +6,7 @@
 
 package com.skald.data.plugin
 
+import com.dylibso.chicory.runtime.ByteBufferMemory
 import com.dylibso.chicory.runtime.ChicoryInterruptedException
 import com.dylibso.chicory.runtime.ImportValues
 import com.dylibso.chicory.runtime.Instance
@@ -20,6 +21,10 @@ import com.dylibso.chicory.wasm.types.ValType
 import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -34,15 +39,36 @@ class LoadedPlugin internal constructor(
     internal val memoryLimits: MemoryLimits
 )
 
+/** Outcome counters per plugin id, for health badges ("broken" after repeated failures). */
+data class PluginCallStats(
+    val calls: Long = 0,
+    val failures: Long = 0,
+    val consecutiveFailures: Int = 0,
+    val lastError: String? = null,
+    /** Unix seconds of the last successful call. */
+    val lastSuccessAt: Long? = null
+)
+
 /**
  * Runs plugins on Chicory (pure-JVM interpreter). Each [invoke] gets a fresh
  * instance with fuel, a wall-clock deadline and a memory cap; only the host
  * imports the manifest's permissions grant are linked. Thread-safe.
  */
 class PluginHost(
-    private val services: PluginServices,
+    internal val services: PluginServices,
     private val ceiling: PluginLimits = PluginLimits.CEILING
 ) {
+    private val _stats = MutableStateFlow<Map<String, PluginCallStats>>(emptyMap())
+    val stats: StateFlow<Map<String, PluginCallStats>> = _stats.asStateFlow()
+
+    private fun record(id: String, error: PluginException?) = _stats.update { all ->
+        val s = all[id] ?: PluginCallStats()
+        all + (id to if (error == null) {
+            s.copy(calls = s.calls + 1, consecutiveFailures = 0, lastSuccessAt = services.clock())
+        } else {
+            s.copy(calls = s.calls + 1, failures = s.failures + 1, consecutiveFailures = s.consecutiveFailures + 1, lastError = error.message)
+        })
+    }
 
     /** Validates [manifest], checks [wasm] against its sha256, parses and link-checks it. */
     fun load(manifest: PluginManifest, wasm: ByteArray): LoadedPlugin {
@@ -66,6 +92,9 @@ class PluginHost(
             newInstance(plugin, PluginInvocation(plugin, services, System.nanoTime() + limits.timeoutMs * 1_000_000))
         } catch (e: ChicoryException) {
             throw PluginException.Link("${manifest.id}: cannot instantiate: ${e.message}", e)
+        } catch (e: LinkageError) {
+            // Chicory's memory needs java.lang.invoke, which Android 8.x (API 26/27) lacks.
+            throw PluginException.Link("WASM plugins need Android 9 or newer", e)
         }
         return plugin
     }
@@ -81,7 +110,14 @@ class PluginHost(
     ): JsonElement = runInterruptible(Dispatchers.IO) { invokeBlocking(plugin, fn, args) }
 
     /** [invoke] without the coroutine wrapper, for callers already on a worker thread. */
-    fun invokeBlocking(plugin: LoadedPlugin, fn: String, args: JsonElement): JsonElement {
+    fun invokeBlocking(plugin: LoadedPlugin, fn: String, args: JsonElement): JsonElement = try {
+        call(plugin, fn, args).also { record(plugin.manifest.id, null) }
+    } catch (e: PluginException) {
+        record(plugin.manifest.id, e)
+        throw e
+    }
+
+    private fun call(plugin: LoadedPlugin, fn: String, args: JsonElement): JsonElement {
         val limits = plugin.limits
         val call = PluginInvocation(plugin, services, System.nanoTime() + limits.timeoutMs * 1_000_000)
         val request = JsonObject(mapOf("fn" to JsonPrimitive(fn), "args" to args)).toString()
@@ -116,6 +152,10 @@ class PluginHost(
         Instance.builder(plugin.module)
             .withImportValues(ImportValues.builder().withFunctions(call.hostFunctions()).build())
             .withMemoryLimits(plugin.memoryLimits)
+            // ByteArrayMemory (Chicory's default) builds VarHandles in its static
+            // initializer, which Android only has from API 33; ByteBufferMemory
+            // touches them only behind a fallback.
+            .withMemoryFactory(::ByteBufferMemory)
             .withUnsafeExecutionListener(call.meter())
             .withStart(false)
             .build()

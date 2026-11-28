@@ -23,7 +23,8 @@ enum class PluginKind {
 enum class PluginPermission {
     @SerialName("http") HTTP,
     @SerialName("storage") STORAGE,
-    @SerialName("book") BOOK
+    @SerialName("book") BOOK,
+    @SerialName("activity") ACTIVITY
 }
 
 /**
@@ -83,6 +84,9 @@ data class PluginManifest(
         }
         if (PluginPermission.BOOK in permissions && kind == PluginKind.SOURCE) {
             fail("book is only for filter and widget plugins")
+        }
+        if (PluginPermission.ACTIVITY in permissions && kind != PluginKind.WIDGET) {
+            fail("activity is only for widget plugins")
         }
         if (allowedHosts.isNotEmpty() && PluginPermission.HTTP !in permissions) {
             fail("allowedHosts without the http permission")
