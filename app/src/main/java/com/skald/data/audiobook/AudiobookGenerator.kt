@@ -598,6 +598,15 @@ class AudiobookGenerator @Inject constructor(
                 bufferChapters = bufferChapters
             )
         )
+        // A resumed or retried run reuses its row; it is running again, so say
+        // so. Left PAUSED/FAILED, the card kept offering Resume while this run
+        // rendered, and process-start recovery (which only picks up GENERATING
+        // rows) would not have restarted it after the process died.
+        if (existing != null && existing.status != GENERATING) {
+            database.audiobookDao.upsert(
+                existing.copy(status = GENERATING, error = null, updatedAt = now())
+            )
+        }
         val current = database.audiobookDao.getChapters(audiobookId)
         val byIndex = current.associateBy { it.chapterIndex }
         val timestamp = now()
