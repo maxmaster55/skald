@@ -111,6 +111,8 @@ class PluginIntegrationTest {
     @Test fun `fit pads and merges`() {
         assertEquals(listOf("a", "", ""), PluginTextFilters.fit(listOf("a"), 3))
         assertEquals(listOf("a", "b\nc"), PluginTextFilters.fit(listOf("a", "b", "c"), 2))
+        assertEquals(listOf("a", "b"), PluginTextFilters.fit(listOf("a", "", "b"), 2)) // extra blank paragraph dropped
+        assertEquals(listOf("", ""), PluginTextFilters.fit(listOf("", "", ""), 2))
     }
 
     @Test fun `repository maps plugins, health and soft uninstall`() = runBlocking {

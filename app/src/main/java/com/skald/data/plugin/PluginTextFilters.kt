@@ -145,11 +145,17 @@ class PluginTextFilters(
         private const val EMIT_INTERVAL_NS = 500_000_000L
         private const val LOG_ERROR = 3
 
-        /** [lines] fitted to [count] entries: missing ones become empty, extra ones join the last. */
-        fun fit(lines: List<String>, count: Int): List<String> = when {
-            lines.size == count -> lines
-            lines.size < count -> lines + List(count - lines.size) { "" }
-            else -> lines.take(count - 1) + lines.drop(count - 1).joinToString("\n")
+        /**
+         * [lines] fitted to [count] entries: missing ones become empty; when
+         * there are too many, blank ones go first, then the rest join the last.
+         */
+        fun fit(lines: List<String>, count: Int): List<String> {
+            val candidate = if (lines.size > count) lines.filter { it.isNotBlank() } else lines
+            return when {
+                candidate.size == count -> candidate
+                candidate.size < count -> candidate + List(count - candidate.size) { "" }
+                else -> candidate.take(count - 1) + candidate.drop(count - 1).joinToString("\n")
+            }
         }
     }
 }
