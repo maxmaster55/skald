@@ -87,7 +87,8 @@ fun AudiobookCard(bookId: Int, modifier: Modifier = Modifier) {
                 // Chapters render in book order, so once the first one is
                 // COMPLETE it's already safe to listen — no need to wait out
                 // the rest of the book, which keeps rendering in the
-                // background while this plays.
+                // background while this plays. The partial book still needs
+                // its generation controls (stop / resume / retry) here.
                 current.hasPlayableAudio -> Ready(
                     progress = current,
                     playing = playback.isActive && playback.bookId == bookId,
@@ -95,7 +96,10 @@ fun AudiobookCard(bookId: Int, modifier: Modifier = Modifier) {
                     chapterCount = playback.chapterCount,
                     onTogglePlayPause = model::playOrToggle,
                     onDelete = { deleteRequested = true },
-                    onBufferChange = model::setBufferChapters
+                    onBufferChange = model::setBufferChapters,
+                    onStopGeneration = model::cancel,
+                    onResumeGeneration = model::resume,
+                    onRetryGeneration = model::retry
                 )
 
                 current.isGenerating -> Generating(
@@ -288,13 +292,34 @@ private fun Ready(
     chapterCount: Int,
     onTogglePlayPause: () -> Unit,
     onDelete: () -> Unit,
-    onBufferChange: (Int) -> Unit
+    onBufferChange: (Int) -> Unit,
+    onStopGeneration: () -> Unit,
+    onResumeGeneration: () -> Unit,
+    onRetryGeneration: () -> Unit
 ) {
     val size = AudiobookMath.formatBytes(progress.writtenBytes.takeIf { it > 0 } ?: progress.estimatedBytes)
     StyledText(
-        text = stringResource(R.string.audiobook_ready_summary, progress.chapterCount, size),
+        text = if (progress.isFinished) {
+            stringResource(R.string.audiobook_ready_summary, progress.chapterCount, size)
+        } else {
+            stringResource(
+                R.string.audiobook_partial_summary,
+                progress.completedChapters,
+                progress.chapterCount,
+                size
+            )
+        },
         style = MaterialTheme.typography.bodyMedium
     )
+    if (progress.canRetry) {
+        Spacer(Modifier.height(4.dp))
+        StyledText(
+            text = errorMessage(progress.error),
+            style = MaterialTheme.typography.bodySmall
+                .copy(color = MaterialTheme.colorScheme.error),
+            maxLines = 3
+        )
+    }
     Spacer(Modifier.height(4.dp))
     StyledText(
         text = formatDuration(progress.durationMs),
@@ -359,6 +384,22 @@ private fun Ready(
                     color = MaterialTheme.colorScheme.primary
                 )
             )
+        }
+        val generationAction = when (progress.status) {
+            AudiobookStatus.GENERATING -> R.string.audiobook_cancel_generation to onStopGeneration
+            AudiobookStatus.PAUSED -> R.string.audiobook_resume to onResumeGeneration
+            AudiobookStatus.FAILED -> R.string.audiobook_retry to onRetryGeneration
+            AudiobookStatus.COMPLETE -> null
+        }
+        if (generationAction != null) {
+            TextButton(onClick = generationAction.second) {
+                StyledText(
+                    text = stringResource(generationAction.first),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
         }
         TextButton(onClick = onTogglePlayPause) {
             StyledText(

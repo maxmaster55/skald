@@ -826,6 +826,7 @@
     <string name="audiobook_failed">Generation failed</string>
     <string name="audiobook_retry">Retry</string>
     <string name="audiobook_ready_summary">Ready · %1$d chapters · %2$s</string>
+    <string name="audiobook_partial_summary">%1$d of %2$d chapters ready · %3$s</string>
     <string name="audiobook_play">Play</string>
     <string name="audiobook_pause">Pause</string>
     <string name="listen">Listen</string>
