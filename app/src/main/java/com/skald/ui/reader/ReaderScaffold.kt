@@ -246,8 +246,8 @@ fun ReaderScaffold(
         showReaderOptions = true
     }
 
-    // Widget output for this book. Each is null while its widget is off or
-    // missing, which hides the card and its row in the options sheet.
+    // The character tracker widget's output for this book: null while the
+    // widget is off or missing, which hides its row and the recap's link.
     val widgets: com.skald.presentation.plugins.PluginWidgetsModel =
         androidx.hilt.navigation.compose.hiltViewModel()
     val characters by androidx.compose.runtime.remember(book.id) { widgets.characters(book.id) }

@@ -1175,9 +1175,6 @@
     <string name="plugins_version_author">v%1$s · %2$s</string>
     <string name="plugins_update_to">Update to %1$s</string>
     <string name="plugins_updating">Updating</string>
-    <string name="plugins_updates_count">%1$d updates available</string>
-    <string name="plugins_update_one">1 update available</string>
-    <string name="plugins_update_all">Update all</string>
     <string name="plugins_install_url">Install from URL</string>
     <string name="plugins_install_url_hint">https://…/plugin.json</string>
     <string name="plugins_install_url_desc">Paste the link to a plugin manifest. You will see what it asks for before anything is installed</string>
@@ -1200,9 +1197,6 @@
     <string name="plugins_perm_book_text">Read the text of books you open</string>
     <string name="plugins_perm_reading">See your reading time and progress</string>
     <string name="plugins_perm_storage">Keep its own data on this phone</string>
-    <string name="plugins_kind_source">Source</string>
-    <string name="plugins_kind_filter">Text filter</string>
-    <string name="plugins_kind_widget">Widget</string>
     <string name="plugins_enable">Turn %1$s on or off</string>
     <string name="plugins_status_broken">Not loading</string>
     <string name="plugins_status_fix_available">Fix in %1$s</string>
