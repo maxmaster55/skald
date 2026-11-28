@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.DisplaySettings
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalLibrary
@@ -49,6 +50,7 @@ fun SettingsLayout(
     navigateToAiVoiceSettings: () -> Unit,
     navigateToLibrarySettings: () -> Unit,
     navigateToBrowseSettings: () -> Unit,
+    navigateToPluginSettings: () -> Unit,
     navigateToAbout: () -> Unit
 ) {
     val settings = LocalSettings.current
@@ -154,6 +156,15 @@ fun SettingsLayout(
                     ?: stringResource(id = R.string.online_settings_desc)
             ) {
                 showSourcePicker = true
+            }
+        }
+        item {
+            SettingsLayoutItem(
+                icon = Icons.Outlined.Extension,
+                title = stringResource(id = R.string.plugins_settings),
+                description = stringResource(id = R.string.plugins_settings_desc)
+            ) {
+                navigateToPluginSettings()
             }
         }
         item {

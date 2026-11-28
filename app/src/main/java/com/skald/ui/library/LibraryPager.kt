@@ -6,6 +6,8 @@
 
 package com.skald.ui.library
 
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +57,12 @@ fun LibraryPager(
     navigateToBookInfo: (LibraryEvent.OnNavigateToBookInfo) -> Unit,
     navigateToReader: (LibraryEvent.OnNavigateToReader) -> Unit,
 ) {
+    // The reading-stats widget's card; null (no card) while the widget is off.
+    val widgets: com.skald.presentation.plugins.PluginWidgetsModel =
+        androidx.hilt.navigation.compose.hiltViewModel()
+    val readingStats by remember { widgets.readingStats() }
+        .collectAsStateWithLifecycle(initialValue = null)
+
     val categorizedBooks = remember(
         books,
         categories,
@@ -158,6 +166,9 @@ fun LibraryPager(
                                             .fillMaxWidth()
                                             .padding(top = 4.dp)
                                     )
+                                }
+                                readingStats?.let { stats ->
+                                    com.skald.ui.plugins.ReadingStatsCard(stats = stats)
                                 }
                                 LibraryOfflineRow(
                                     books = category.value,

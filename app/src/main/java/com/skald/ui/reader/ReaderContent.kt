@@ -223,6 +223,8 @@ fun ReaderContent(
             highlightSelection = highlightSelection,
             askAiAboutSelection = askAiAboutSelection,
             showRecap = showRecap,
+            autoRecap = recap?.takeIf { it.daysAway != null },
+            dismissRecap = dismissRecap,
             searchSelection = searchSelection,
             showHighlight = showHighlight,
             showSettingsBottomSheet = showSettingsBottomSheet,
@@ -257,8 +259,10 @@ fun ReaderContent(
         dismiss = dismissAskAi
     )
 
+    // Recaps the reader opened by itself on a return show as a card over the
+    // page (see ReaderScaffold); the sheet is for recaps asked for by hand.
     ReaderRecapSheet(
-        state = recap,
+        state = recap?.takeIf { it.daysAway == null },
         bookTitle = book.title,
         dismiss = dismissRecap
     )
