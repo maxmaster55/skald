@@ -134,6 +134,36 @@ val downloadSherpaOnnx by tasks.registering {
 
 tasks.named("preBuild") { dependsOn(downloadSherpaOnnx) }
 
+// Bundled wasm plugins, compiled to JVM bytecode at build time with Chicory's
+// build-time compiler (D8 then dexes it): the interpreter runs them 10x+
+// slower. Downloaded plugins still use the interpreter. See docs/plugins.md.
+val chicoryAot: Configuration by configurations.creating
+val chicoryAotDir = layout.buildDirectory.dir("generated/chicory-aot")
+val compileBundledPlugins by tasks.registering(Exec::class) {
+    // Locals only: the configuration cache cannot serialize build-script references.
+    val plugins = layout.projectDirectory.dir("src/main/assets/plugins").asFile
+    val script = rootProject.layout.projectDirectory.file("scripts/ChicoryAot.java").asFile
+    val out = chicoryAotDir.get().asFile
+    val compilerClasspath: FileCollection = chicoryAot
+    inputs.files(fileTree(plugins) { include("*/plugin.wasm") })
+    inputs.file(script)
+    inputs.files(compilerClasspath)
+    outputs.dir(out)
+    executable = File(System.getProperty("java.home"), "bin/java").path
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf("-cp", compilerClasspath.asPath, script.path, plugins.path, File(out, "classes").path, File(out, "sources").path)
+    })
+    doFirst { out.deleteRecursively() }
+}
+val bundledPluginsJar by tasks.registering(Jar::class) {
+    dependsOn(compileBundledPlugins)
+    from(chicoryAotDir.map { it.dir("classes") })
+    archiveFileName.set("bundled-plugins-aot.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("generated/chicory-aot-jar"))
+}
+android.sourceSets["main"].java.srcDir(chicoryAotDir.map { it.dir("sources") })
+tasks.named("preBuild") { dependsOn(compileBundledPlugins) }
+
 dependencies {
     // Core
     implementation("androidx.core:core-ktx:1.17.0")
@@ -264,6 +294,8 @@ dependencies {
     // WASM plugin runtime: Chicory is a pure-JVM interpreter (no NDK, no JIT),
     // so plugins run sandboxed on every ABI. See docs/plugins.md.
     implementation("com.dylibso.chicory:runtime:1.7.5")
+    chicoryAot("com.dylibso.chicory:build-time-compiler:1.7.5")
+    implementation(files(bundledPluginsJar))
     // http_get for source plugins. Already on the classpath through Coil;
     // declared because the plugin host uses it directly.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
@@ -276,6 +308,8 @@ dependencies {
     testImplementation("androidx.test:core:1.6.1")
     // wat2wasm on the JVM, so plugin tests carry their modules as WAT text.
     testImplementation("com.dylibso.chicory:wabt:1.7.5")
+    // Runtime (JVM-only) compiler, to test compiled-machine handling without bundled plugins.
+    testImplementation("com.dylibso.chicory:compiler:1.7.5")
 
     // On-device instrumentation (TTS has to be measured on real hardware)
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

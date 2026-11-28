@@ -9,6 +9,7 @@ package com.skald.data.di
 import android.content.Context
 import android.content.res.AssetManager
 import com.skald.data.plugin.FilePluginKvStore
+import com.skald.data.plugin.aot.AotPlugins
 import com.skald.data.plugin.OkHttpPluginNetwork
 import com.skald.data.plugin.PluginAssets
 import com.skald.data.plugin.PluginHost
@@ -66,7 +67,9 @@ object PluginHostModule {
             log = PluginLog { id, level, message ->
                 android.util.Log.println(LOG_PRIORITY.getOrElse(level) { android.util.Log.INFO }, "Plugin/$id", message)
             }
-        )
+        ),
+        // Bundled plugins run as build-time compiled code (scripts/ChicoryAot.java).
+        compiledMachines = { sha256 -> AotPlugins.machineFor(sha256) }
     )
 
     @Provides
