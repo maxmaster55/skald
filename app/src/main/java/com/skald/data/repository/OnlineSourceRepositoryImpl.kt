@@ -45,7 +45,9 @@ class OnlineSourceRepositoryImpl @Inject constructor(
     override val sources: List<String> get() = sourcesById.keys.toList()
 
     override fun search(sourceId: String, query: String): Flow<Result<List<OnlineBook>>> = flow {
-        emit(resolve(sourceId).search(query))
+        // Sources report most failures as a Result rather than throwing (plugin
+        // sources always do), so log those too or they vanish into an empty list.
+        emit(resolve(sourceId).search(query).onFailure { logE(TAG, "Search on [$sourceId] failed: ${it.message}") })
     }.flowOn(Dispatchers.IO).catch { e ->
         logE(TAG, "Search on [$sourceId] failed: ${e.message}")
         emit(Result.failure(e))
