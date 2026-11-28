@@ -53,6 +53,9 @@ object SettingsScreen : Screen, Parcelable {
             navigateToBrowseSettings = {
                 navigator.push(BrowseSettingsScreen)
             },
+            navigateToPluginSettings = {
+                navigator.push(PluginSettingsScreen)
+            },
             navigateToAbout = {
                 navigator.push(AboutScreen)
             },
