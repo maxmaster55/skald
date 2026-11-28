@@ -18,7 +18,12 @@ import com.dylibso.chicory.wasm.types.FunctionImport
 import com.dylibso.chicory.wasm.types.FunctionType
 import com.dylibso.chicory.wasm.types.MemoryLimits
 import com.dylibso.chicory.wasm.types.ValType
+import com.dylibso.chicory.runtime.Machine
 import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.function.Function
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,8 +41,13 @@ class LoadedPlugin internal constructor(
     val sha256: String,
     internal val module: WasmModule,
     internal val limits: ResolvedLimits,
-    internal val memoryLimits: MemoryLimits
-)
+    internal val memoryLimits: MemoryLimits,
+    /** Build-time compiled machine (bundled plugins), or null for the interpreter. */
+    internal val machine: Function<Instance, Machine>?
+) {
+    /** True when this module runs as compiled JVM code rather than interpreted. */
+    val compiled: Boolean get() = machine != null
+}
 
 /** Outcome counters per plugin id, for health badges ("broken" after repeated failures). */
 data class PluginCallStats(
@@ -56,7 +66,13 @@ data class PluginCallStats(
  */
 class PluginHost(
     internal val services: PluginServices,
-    private val ceiling: PluginLimits = PluginLimits.CEILING
+    private val ceiling: PluginLimits = PluginLimits.CEILING,
+    /**
+     * Compiled machine for a module sha256 (build-time AOT of the bundled
+     * plugins), or null to interpret. Matching on the exact module hash means
+     * an updated or downloaded plugin can never pick up stale compiled code.
+     */
+    private val compiledMachines: (String) -> Function<Instance, Machine>? = { null }
 ) {
     private val _stats = MutableStateFlow<Map<String, PluginCallStats>>(emptyMap())
     val stats: StateFlow<Map<String, PluginCallStats>> = _stats.asStateFlow()
@@ -88,7 +104,7 @@ class PluginHost(
         checkImports(manifest, module)
         checkExports(manifest, module)
         val limits = (manifest.limits ?: PluginLimits()).resolve(ceiling)
-        val plugin = LoadedPlugin(manifest, sha, module, limits, memoryLimits(manifest, module, limits))
+        val plugin = LoadedPlugin(manifest, sha, module, limits, memoryLimits(manifest, module, limits), compiledMachines(sha))
         // Instantiate once (no start function, no call) so link and memory
         // problems show at load time rather than on the first call.
         try {
@@ -124,6 +140,9 @@ class PluginHost(
         val limits = plugin.limits
         val call = PluginInvocation(plugin, services, System.nanoTime() + limits.timeoutMs * 1_000_000)
         val request = JsonObject(mapOf("fn" to JsonPrimitive(fn), "args" to args)).toString()
+        // Compiled code never reaches the instruction listener, so its time
+        // limit is an interrupt, which Chicory's compiled loops check.
+        val watchdog = if (plugin.compiled) Watchdog(limits.timeoutMs) else null
         try {
             val instance = newInstance(plugin, call)
             call.instance = instance
@@ -137,6 +156,7 @@ class PluginHost(
         } catch (e: DeadlineExceeded) {
             throw PluginException.Timeout(limits.timeoutMs)
         } catch (e: ChicoryInterruptedException) {
+            if (watchdog?.fired == true) throw PluginException.Timeout(limits.timeoutMs)
             throw CancellationException("plugin call cancelled").apply { initCause(e) }
         } catch (e: StackOverflowError) {
             throw PluginException.Trap("${plugin.manifest.id}.$fn: call stack exhausted", e)
@@ -148,6 +168,31 @@ class PluginHost(
                 is PluginException -> throw root
                 else -> throw PluginException.Trap("${plugin.manifest.id}.$fn: ${e.message}", e)
             }
+        } finally {
+            watchdog?.close()
+        }
+    }
+
+    /**
+     * Interrupts the calling thread after [timeoutMs] unless closed first.
+     * [close] clears an interrupt it caused, so the pooled thread goes back clean.
+     */
+    private class Watchdog(timeoutMs: Long) {
+        private val thread = Thread.currentThread()
+        private val lock = Any()
+        private var open = true
+        @Volatile var fired = false
+            private set
+        private val task = SCHEDULER.schedule({
+            synchronized(lock) {
+                if (open) { fired = true; thread.interrupt() }
+            }
+        }, timeoutMs, TimeUnit.MILLISECONDS)
+
+        fun close() {
+            synchronized(lock) { open = false }
+            task.cancel(false)
+            if (fired) Thread.interrupted()
         }
     }
 
@@ -159,7 +204,10 @@ class PluginHost(
             // initializer, which Android only has from API 33; ByteBufferMemory
             // touches them only behind a fallback.
             .withMemoryFactory(::ByteBufferMemory)
-            .withUnsafeExecutionListener(call.meter())
+            .apply {
+                val machine = plugin.machine
+                if (machine != null) withMachineFactory(machine) else withUnsafeExecutionListener(call.meter())
+            }
             .withStart(false)
             .build()
 
@@ -221,6 +269,10 @@ class PluginHost(
     }
 
     companion object {
+        private val SCHEDULER: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "plugin-watchdog").apply { isDaemon = true }
+        }
+
         fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }

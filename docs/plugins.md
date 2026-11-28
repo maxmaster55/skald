@@ -189,6 +189,24 @@ each `type` onto its own model.
 - Chicory runs with `ByteBufferMemory` (its default memory needs VarHandles, API 33+). Plugins
   need Android 9+; on 8.x every plugin fails to load with a clear error instead of crashing.
 
+### Speed: bundled plugins are compiled ahead of time
+
+The interpreter is slow on ART. On the API 36 x86_64 emulator, one 16 KB piece took:
+
+| filter | interpreter | build-time compiled |
+|--------|-------------|---------------------|
+| cleanup | 21.4 s | 0.73 s |
+| glossary | 9.3 s | 0.51 s |
+| pronounce | 6.3 s | 0.38 s |
+
+`compileBundledPlugins` (Gradle; `scripts/ChicoryAot.java`) runs Chicory's
+build-time compiler over `assets/plugins/*/plugin.wasm`, and D8 dexes the
+classes. `AotPlugins.machineFor(sha256)` maps each exact module hash to its
+compiled machine. A plugin installed or updated from a URL has a different
+hash, so it runs in the interpreter with fuel as before. Compiled code skips
+the fuel counter, which is acceptable because only our own pinned builds
+compile; its time limit is a watchdog interrupt.
+
 ## Kotlin API (`com.skald.data.plugin`)
 
 Hilt provides `PluginHost` and `PluginRegistry` (`data/di/PluginHostModule.kt`).
