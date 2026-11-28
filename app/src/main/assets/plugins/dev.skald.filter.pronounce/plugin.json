@@ -2,7 +2,7 @@
   "abi": 1,
   "id": "dev.skald.filter.pronounce",
   "name": "Pronunciation fixes",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "filter",
   "description": "TTS respelling: built-in pinyin pack plus a per-book dictionary.",
   "author": "Skald",
@@ -15,6 +15,7 @@
     "timeoutMs": 15000,
     "memoryPages": 256
   },
+  "stage": "speech",
   "sha256": "f99b3b78732fe39204534ae5f7376bdb7eed54c6b3f08c737e715147fa2d7b95",
   "wasm": "plugin.wasm"
 }
