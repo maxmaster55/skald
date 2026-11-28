@@ -749,7 +749,10 @@ private fun BookDetailSheet(
                 )
                 Spacer(Modifier.height(8.dp))
                 StyledText(
-                    text = book.sourceId.replaceFirstChar { it.uppercase() },
+                    // The catalog's display name, as the header shows it; plugin
+                    // sources' ids ("plugin:dev.skald…") are not presentable.
+                    text = SourceCatalog.byId[book.sourceId]?.name
+                        ?: book.sourceId.replaceFirstChar { it.uppercase() },
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = MaterialTheme.colorScheme.primary
                     )
