@@ -18,6 +18,7 @@ import android.os.Build
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.IBinder
+import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -81,6 +82,21 @@ class NarrationService : Service() {
     private var lastMetadataBookId: Int = -1
     private var lastMetadataChapter: Int = Int.MIN_VALUE
 
+    /**
+     * What the notification last showed. The player emits a new state for
+     * every playback-head tick (~10 per second); rebuilding and re-posting the
+     * foreground notification for each one burned CPU in SystemUI and ran into
+     * the platform's per-app notification rate limit, which sheds updates —
+     * including the play/pause icon change that actually matters.
+     */
+    private var lastNotificationKey: NotificationKey? = null
+
+    /** The media-session state last published, for [updateMediaSession]. */
+    private var lastSessionState: Int = -1
+    private var lastSessionSpeed: Float = -1f
+    private var lastSessionPositionMs: Long = 0
+    private var lastSessionAtMs: Long = 0
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -130,6 +146,15 @@ class NarrationService : Service() {
                     NarrationPlaybackBridge.isPlaying = playing
                     BotWidgetProvider.refresh(this@NarrationService)
                 }
+                val key = NotificationKey(
+                    status = state.status,
+                    bookTitle = state.bookTitle,
+                    chapterTitle = state.chapterTitle,
+                    author = state.author,
+                    artwork = artwork
+                )
+                if (key == lastNotificationKey) return@collectLatest
+                lastNotificationKey = key
                 val notification = buildNotification(state)
                 when (state.status) {
                     NarrationStatus.PLAYING, NarrationStatus.PREPARING -> {
@@ -284,6 +309,23 @@ class NarrationService : Service() {
             NarrationStatus.PREPARING -> PlaybackStateCompat.STATE_BUFFERING
             else -> PlaybackStateCompat.STATE_STOPPED
         }
+        val speed = state.playbackSpeed()
+        // Media controllers extrapolate the position from the last published
+        // one and the speed, so a steady playback tick needs no update. Publish
+        // only on a state or speed change, or when the real position drifts
+        // from that extrapolation (a seek, a chapter change, a synthesis stall).
+        val now = SystemClock.elapsedRealtime()
+        val expectedMs = lastSessionPositionMs + ((now - lastSessionAtMs) * lastSessionSpeed).toLong()
+        if (playbackState == lastSessionState &&
+            speed == lastSessionSpeed &&
+            kotlin.math.abs(state.positionMs - expectedMs) < SESSION_DRIFT_TOLERANCE_MS
+        ) {
+            return
+        }
+        lastSessionState = playbackState
+        lastSessionSpeed = speed
+        lastSessionPositionMs = state.positionMs
+        lastSessionAtMs = now
         mediaSession.setPlaybackState(
             PlaybackStateCompat.Builder()
                 .setActions(
@@ -299,7 +341,7 @@ class NarrationService : Service() {
                 // previously reported the *sentence index* as a millisecond
                 // position and a hardcoded 1.0 speed, which is why system UIs
                 // showed a scrubber pinned near zero that never moved.
-                .setState(playbackState, state.positionMs, state.playbackSpeed())
+                .setState(playbackState, state.positionMs, speed, now)
                 .build()
         )
     }
@@ -489,5 +531,17 @@ class NarrationService : Service() {
 
         /** Covers are display-sized here, not print-sized. */
         private const val ARTWORK_SAMPLE_SIZE = 2
+
+        /** How far the real position may drift from the session's extrapolation. */
+        private const val SESSION_DRIFT_TOLERANCE_MS = 1_000L
     }
+
+    /** Every input [buildNotification] reads; equal keys mean an identical notification. */
+    private data class NotificationKey(
+        val status: NarrationStatus,
+        val bookTitle: String,
+        val chapterTitle: String,
+        val author: String,
+        val artwork: Bitmap?
+    )
 }
