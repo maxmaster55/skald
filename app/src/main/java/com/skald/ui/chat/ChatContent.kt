@@ -99,6 +99,7 @@ import com.skald.presentation.chat.ChatBook
 import com.skald.presentation.chat.ChatMessage
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.settings.general.components.currentMascotConfig
+import com.skald.ui.main.MascotFootprint
 import com.maxmaster.materialmascot.live.LocalShakeDizzy
 import com.maxmaster.materialmascot.live.dizzyWobble
 import com.skald.ui.common.components.common.ThinkingIndicator
@@ -224,13 +225,14 @@ fun ChatContent(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            MaterialBot(
-                                modifier = Modifier
-                                    .padding(8.dp)
-                                    .dizzyWobble(dizzy, enabled = chatMascotConfig.motion),
-                                config = chatMascotConfig.copy(size = 40.dp),
-                                contentDescription = stringResource(R.string.chat_mascot_content_desc)
-                            )
+                            MascotFootprint(40.dp, Modifier.padding(8.dp)) { canvasSize, botModifier ->
+                                MaterialBot(
+                                    modifier = botModifier
+                                        .dizzyWobble(dizzy, enabled = chatMascotConfig.motion),
+                                    config = chatMascotConfig.copy(size = canvasSize),
+                                    contentDescription = stringResource(R.string.chat_mascot_content_desc)
+                                )
+                            }
                         }
                         Spacer(Modifier.width(6.dp))
                         // The book is the whole context of the conversation,
@@ -440,7 +442,13 @@ fun ChatContent(
                             textColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                MaterialBot(config = mascotConfig.copy(size = 42.dp), contentDescription = null)
+                                MascotFootprint(42.dp) { canvasSize, botModifier ->
+                                    MaterialBot(
+                                        config = mascotConfig.copy(size = canvasSize),
+                                        modifier = botModifier,
+                                        contentDescription = null
+                                    )
+                                }
                                 Spacer(Modifier.width(4.dp))
                                 ThinkingIndicator()
                             }

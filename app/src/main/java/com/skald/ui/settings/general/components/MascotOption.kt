@@ -25,6 +25,7 @@ import com.skald.presentation.mascot.MascotEnergyOption
 import com.skald.presentation.mascot.MascotPaletteEasing
 import com.skald.presentation.mascot.colorFor
 import com.skald.presentation.mascot.eyeColorFor
+import com.skald.presentation.mascot.labelRes
 import com.skald.presentation.mascot.storedBotState
 import com.skald.presentation.mascot.storedEnergy
 import com.skald.presentation.mascot.storedFinish
@@ -142,13 +143,7 @@ fun MascotOption() {
             chips = MascotFinish.entries.map {
                 ListItem(
                     item = it,
-                    title = stringResource(
-                        when (it) {
-                            MascotFinish.FLAT -> R.string.mascot_finish_flat
-                            MascotFinish.CHROME -> R.string.mascot_finish_chrome
-                            MascotFinish.OUTLINE -> R.string.mascot_finish_outline
-                        }
-                    ),
+                    title = stringResource(it.labelRes()),
                     selected = it == storedFinish(settings.mascotFinish.value)
                 )
             },
@@ -159,15 +154,7 @@ fun MascotOption() {
             chips = EyeStyle.entries.map {
                 ListItem(
                     item = it,
-                    title = stringResource(
-                        when (it) {
-                            EyeStyle.CLASSIC -> R.string.mascot_eye_style_classic
-                            EyeStyle.BIG -> R.string.mascot_eye_style_big
-                            EyeStyle.ROUND -> R.string.mascot_eye_style_round
-                            EyeStyle.DOT -> R.string.mascot_eye_style_dot
-                            EyeStyle.VIZOR -> R.string.mascot_eye_style_vizor
-                        }
-                    ),
+                    title = stringResource(it.labelRes()),
                     selected = it.name == settings.mascotEyeStyle.value
                 )
             },

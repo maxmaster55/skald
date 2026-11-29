@@ -40,6 +40,7 @@ import com.maxmaster.materialmascot.engine.EyeStyle
 import com.skald.R
 import com.skald.presentation.mascot.MascotColorOption
 import com.skald.presentation.mascot.MascotEnergyOption
+import com.skald.presentation.mascot.labelRes
 import com.skald.presentation.mascot.storedEnergy
 import com.skald.presentation.mascot.storedFinish
 import com.skald.ui.common.components.common.StyledText
@@ -92,7 +93,7 @@ fun LazyListScope.StartMascotStyleDeck() {
             selected = EyeStyle.entries.firstOrNull {
                 it.name == settings.mascotEyeStyle.value
             } ?: EyeStyle.CLASSIC,
-            label = { stringResource(eyeStyleLabel(it)) },
+            label = { stringResource(it.labelRes()) },
             onSelect = { settings.mascotEyeStyle.update(it.name) }
         )
     }
@@ -116,7 +117,7 @@ fun LazyListScope.StartMascotStyleDeck() {
             title = stringResource(R.string.mascot_finish_option),
             values = MascotFinish.entries,
             selected = storedFinish(settings.mascotFinish.value),
-            label = { stringResource(finishLabel(it)) },
+            label = { stringResource(it.labelRes()) },
             onSelect = { settings.mascotFinish.update(it.name) }
         )
     }
@@ -149,20 +150,6 @@ fun LazyListScope.StartMascotStyleDeck() {
 
 /** Body shapes the engine draws, in the order they read as a family. */
 private val SHAPES = listOf("BALL", "EGG", "HEXAGON", "PLAY", "BURST", "COMET")
-
-private fun eyeStyleLabel(style: EyeStyle) = when (style) {
-    EyeStyle.CLASSIC -> R.string.mascot_eye_style_classic
-    EyeStyle.BIG -> R.string.mascot_eye_style_big
-    EyeStyle.ROUND -> R.string.mascot_eye_style_round
-    EyeStyle.DOT -> R.string.mascot_eye_style_dot
-    EyeStyle.VIZOR -> R.string.mascot_eye_style_vizor
-}
-
-private fun finishLabel(finish: MascotFinish) = when (finish) {
-    MascotFinish.FLAT -> R.string.mascot_finish_flat
-    MascotFinish.CHROME -> R.string.mascot_finish_chrome
-    MascotFinish.OUTLINE -> R.string.mascot_finish_outline
-}
 
 private fun energyLabel(energy: MascotEnergyOption) = when (energy) {
     MascotEnergyOption.CALM -> R.string.mascot_motion_intensity_calm

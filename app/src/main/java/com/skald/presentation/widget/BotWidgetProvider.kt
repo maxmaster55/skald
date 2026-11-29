@@ -52,7 +52,7 @@ import androidx.compose.runtime.getValue
  *
  * The flip runs in the launcher's process (auto-start ViewFlipper), so
  * animation costs the app nothing. Loop frames rasterize at 128 px through
- * [BotFrameRenderer] with a phase-swept pose clock and the blink cycle, so
+ * [BotFrameRenderer] with a phase-swept pose clock, so
  * the sequence tiles forever; expression changes ride the engine's morph
  * system (one-shot blend frames + a settle push back to pure loop frames).
  * Refreshes are skipped outright when the state+look signature and widget set
@@ -135,13 +135,11 @@ class BotWidgetProvider : AppWidgetProvider() {
             val phase: Phase
         )
 
-        /** Eight eyelid samples make the wink close and reopen progressively. */
-        private val blinkCycle = floatArrayOf(1f, 1f, 0.9f, 0.58f, 0.08f, 0.38f, 0.78f, 1f)
-
-        private fun blinkScaleFor(state: BotState, index: Int): Float = when (state) {
-            BotState.Sleepy -> (blinkCycle[index] * 0.42f).coerceAtLeast(0.08f)
-            else -> blinkCycle[index]
-        }
+        /**
+         * Children in one seamless loop: an even sweep of the state's pose
+         * period. The core owns the eyelids, so blinks are not baked in.
+         */
+        private const val LOOP_FRAMES = 8
 
         private fun flipIntervalMs(look: WidgetMascot.Look): Int = when {
             !look.motion -> 60_000
@@ -165,7 +163,7 @@ class BotWidgetProvider : AppWidgetProvider() {
             transitionFrom: BotState?
         ): RemoteViews {
             val intervalMs = flipIntervalMs(look)
-            val frameCount = if (look.motion) blinkCycle.size else 1
+            val frameCount = if (look.motion) LOOP_FRAMES else 1
             // Rasters are shared through BotFrameRenderer's frame cache: equal
             // keys reuse the same bits across children and across refreshes.
             // Worst case ~11 * 128 * 128 * 4 = 720 KiB of pixel data, under
@@ -174,7 +172,7 @@ class BotWidgetProvider : AppWidgetProvider() {
             val children = ArrayList<RemoteViews>()
 
             // Expression change: prepend the engine's own morph (ease-out pose
-            // blend, masked by the entry blink) so states transform instead of
+            // blend) so states transform instead of
             // snapping. Skipped when motion is off — static swap by choice.
             if (transitionFrom != null && look.motion) {
                 val morphFrames = BotFrameRenderer.morphFrameCount(state, intervalMs)
@@ -186,9 +184,6 @@ class BotWidgetProvider : AppWidgetProvider() {
                         bodyColor = look.bodyColor,
                         eyeColor = look.eyeColor,
                         eyeStyle = look.eyeStyle,
-                        blink = null,
-                        motion = look.motion,
-                        energy = look.energy,
                         poseMs = k * intervalMs.toLong(),
                         sizePx = FRAME_SIZE_PX
                     )
@@ -199,10 +194,9 @@ class BotWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            // The loop itself: one raster per distinct eyelid openness over a
-            // phase-swept pose cycle. blinkCycle starts and ends fully open and
-            // the pose clock wraps on its own period, so child N-1 -> child 0
-            // is continuous — the flipper tiles the sequence forever.
+            // The loop itself: LOOP_FRAMES rasters over a phase-swept pose
+            // cycle. The pose clock wraps on its own period, so child N-1 ->
+            // child 0 is continuous — the flipper tiles the sequence forever.
             for (index in 0 until frameCount) {
                 val key = BotFrameRenderer.FrameKey(
                     kind = BotFrameRenderer.KIND_WIDGET_LOOP,
@@ -211,9 +205,6 @@ class BotWidgetProvider : AppWidgetProvider() {
                     bodyColor = look.bodyColor,
                     eyeColor = look.eyeColor,
                     eyeStyle = look.eyeStyle,
-                    blink = if (look.motion) blinkScaleFor(state, index) else 1f,
-                    motion = look.motion,
-                    energy = look.energy,
                     poseMs = BotFrameRenderer.loopSampleMs(state, index, frameCount),
                     sizePx = FRAME_SIZE_PX
                 )

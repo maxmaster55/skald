@@ -1,11 +1,14 @@
 package com.skald.presentation.mascot
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import com.maxmaster.materialmascot.config.MascotFinish
 import com.maxmaster.materialmascot.engine.BotState
+import com.maxmaster.materialmascot.engine.EyeStyle
+import com.skald.R
 import com.skald.domain.tts.narration.Speaker
 import kotlin.math.abs
 
@@ -85,9 +88,10 @@ fun storedBotState(raw: String): BotState = when (raw.uppercase()) {
 }
 
 /**
- * The mascot's energy dial, exposed as three named levels. Each maps straight
- * onto the engine's `energy` multiplier (1.0 = the measured calm of the
- * reference video; higher shortens every period and widens every amplitude).
+ * The mascot's energy dial, exposed as three named levels and passed on as
+ * `MascotConfig.energy`. The home-screen widget flips its frames faster with
+ * more energy; the in-app bots ignore it while material-mascot's Rust core has
+ * one fixed liveliness (the library keeps the field for compatibility).
  */
 enum class MascotEnergyOption(val energy: Float) {
     CALM(1f),
@@ -102,3 +106,28 @@ fun storedFinish(raw: String): MascotFinish =
 /** Resolve a stored intensity string, tolerating legacy or unknown values. */
 fun storedEnergy(raw: String): MascotEnergyOption =
     MascotEnergyOption.entries.firstOrNull { it.name == raw.uppercase() } ?: MascotEnergyOption.LIVELY
+
+/** User-facing name of a finish, shared by settings and onboarding. */
+@StringRes
+fun MascotFinish.labelRes(): Int = when (this) {
+    MascotFinish.FLAT -> R.string.mascot_finish_flat
+    MascotFinish.CHROME -> R.string.mascot_finish_chrome
+    MascotFinish.OUTLINE -> R.string.mascot_finish_outline
+    MascotFinish.CLAY -> R.string.mascot_finish_clay
+    MascotFinish.NEON -> R.string.mascot_finish_neon
+    MascotFinish.PIXEL -> R.string.mascot_finish_pixel
+    MascotFinish.LED -> R.string.mascot_finish_led
+}
+
+/** User-facing name of an eye style, shared by settings and onboarding. */
+@StringRes
+fun EyeStyle.labelRes(): Int = when (this) {
+    EyeStyle.GROK -> R.string.mascot_eye_style_grok
+    EyeStyle.CLASSIC -> R.string.mascot_eye_style_classic
+    EyeStyle.BIG -> R.string.mascot_eye_style_big
+    EyeStyle.ROUND -> R.string.mascot_eye_style_round
+    EyeStyle.PUPIL -> R.string.mascot_eye_style_pupil
+    EyeStyle.BLOCK -> R.string.mascot_eye_style_block
+    EyeStyle.VIZOR -> R.string.mascot_eye_style_vizor
+    EyeStyle.DOT -> R.string.mascot_eye_style_dot
+}

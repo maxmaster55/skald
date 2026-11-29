@@ -1000,6 +1000,9 @@
     <string name="mascot_eye_style_round">Round</string>
     <string name="mascot_eye_style_dot">Dot</string>
     <string name="mascot_eye_style_vizor">Visor</string>
+    <string name="mascot_eye_style_grok">Glossy</string>
+    <string name="mascot_eye_style_pupil">Pupil</string>
+    <string name="mascot_eye_style_block">Block</string>
     <string name="mascot_cat_option">Cat ears</string>
     <string name="mascot_cat_on">Cat ears</string>
     <string name="mascot_cat_off">No ears</string>
@@ -1074,6 +1077,10 @@
     <string name="mascot_finish_flat">Flat</string>
     <string name="mascot_finish_chrome">Chrome</string>
     <string name="mascot_finish_outline">Outline</string>
+    <string name="mascot_finish_clay">Clay</string>
+    <string name="mascot_finish_neon">Neon</string>
+    <string name="mascot_finish_pixel">Pixel</string>
+    <string name="mascot_finish_led">LED</string>
     <string name="source_picker_pin">Pin for multi-catalog search</string>
     <string name="source_picker_unpin">Unpin</string>
     <string name="source_picker_pinned_count">Searching %1$d pinned catalogs</string>

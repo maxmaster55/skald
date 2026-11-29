@@ -54,19 +54,25 @@ Until then this table renders as broken-image placeholders on purpose.
 
 ## Architecture notes
 
-- **Two modules** — `:app` plus [`:material-mascot`](https://github.com/maxmaster55/skald), a reusable Compose mascot engine kept separate from app code.
-- **Pure time-function animation** — the bot's motion is a pure `sample(t)` function of time: deterministic, testable, and free of hidden state.
+- **Separate mascot library** — `:app` plus [material-mascot](https://github.com/ravenos-dev/material-mascot), a reusable Compose wrapper around a dependency-free Rust renderer, included as a Gradle composite build.
+- **Pure time-function animation** — every mascot frame is a pure function of time rendered by the Rust core: deterministic, testable, and free of hidden state.
 - **Hilt DI** and **DataStore** preferences throughout; Room persists the library, progress and analysis results.
 
 ## Building
 
 ```bash
+git clone https://github.com/ravenos-dev/material-mascot.git ../material-mascot
+cargo install cargo-ndk
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 ./gradlew :app:assembleDebug
 ```
 
-Requires JDK 17+ and the Android SDK (compile/target SDK 36, minSdk 26). The
-sherpa-onnx runtime (~47 MB of native libraries) is not committed; the
-`downloadSherpaOnnx` Gradle task fetches it automatically on first build.
+Requires JDK 17+, the Android SDK and NDK (compile/target SDK 36, minSdk 26),
+and Rust: material-mascot is built from a sibling checkout (`../material-mascot`,
+override with `materialMascot.dir=<path>` in `local.properties`), and its build
+compiles the mascot's Rust core with `cargo ndk`. The sherpa-onnx runtime
+(~47 MB of native libraries) is not committed; the `downloadSherpaOnnx` Gradle
+task fetches it automatically on first build.
 
 ## Credits and thanks
 
