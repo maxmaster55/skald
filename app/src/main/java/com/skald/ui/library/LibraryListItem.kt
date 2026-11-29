@@ -119,12 +119,9 @@ fun LibraryListItem(
 
             StyledText(
                 text = progress,
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.small)
-                    .background(MaterialTheme.colorScheme.tertiary)
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = MaterialTheme.colorScheme.onTertiary
+                modifier = Modifier.padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             )
         }
