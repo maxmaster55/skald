@@ -56,9 +56,9 @@ fun LibraryGridItem(
     navigateToBookInfo: () -> Unit,
     navigateToReader: () -> Unit
 ) {
-    val backgroundColor = if (book.selected) MaterialTheme.colorScheme.secondary
+    val backgroundColor = if (book.selected) MaterialTheme.colorScheme.secondaryContainer
     else Color.Transparent
-    val belowFontColor = if (book.selected) MaterialTheme.colorScheme.onSecondary
+    val belowFontColor = if (book.selected) MaterialTheme.colorScheme.onSecondaryContainer
     else MaterialTheme.colorScheme.onSurface
 
     val scrimColor = if (titlePosition == LibraryTitlePosition.INSIDE) {
@@ -72,10 +72,10 @@ fun LibraryGridItem(
 
     Column(
         Modifier
-            .padding(3.dp)
-            .clip(MaterialTheme.shapes.large)
+            .padding(4.dp)
+            .clip(MaterialTheme.shapes.medium)
             .background(backgroundColor)
-            .padding(3.dp)
+            .padding(4.dp)
     ) {
         Box(
             modifier = Modifier
@@ -115,16 +115,30 @@ fun LibraryGridItem(
             }
 
             if (showProgress) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(book.data.progress.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(MaterialTheme.colorScheme.tertiary)
+                    )
+                }
                 StyledText(
                     text = progress,
                     modifier = Modifier
                         .padding(6.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(MaterialTheme.colorScheme.tertiary)
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    style = MaterialTheme.typography.bodySmall.copy(
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(
                         textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onTertiary,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 )
             }

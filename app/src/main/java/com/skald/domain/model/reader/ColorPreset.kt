@@ -21,8 +21,8 @@ data class ColorPreset(
         val default = ColorPreset(
             id = -1,
             name = "",
-            backgroundColor = Color(0xFFFAF8FF), // Blue Light Surface (hardcoded)
-            fontColor = Color(0xFF44464F), // Blue Light OnSurfaceVariant (hardcoded)
+            backgroundColor = Color(0xFFF4F1EA), // Folio paper (reader only)
+            fontColor = Color(0xFF2A2724),
             isSelected = false
         )
 
@@ -35,8 +35,8 @@ data class ColorPreset(
         val autoDark = ColorPreset(
             id = -2,
             name = "",
-            backgroundColor = Color(0xFF141218), // Material dark Surface (hardcoded)
-            fontColor = Color(0xFFCAC4D0), // Material dark OnSurfaceVariant (hardcoded)
+            backgroundColor = Color(0xFF0E1114), // Folio night
+            fontColor = Color(0xFFC8C4BC),
             isSelected = false
         )
     }

@@ -12,8 +12,6 @@ import android.view.View
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.Shapes
-import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
@@ -65,8 +63,8 @@ fun BookStoryTheme(
     MaterialExpressiveTheme(
         colorScheme = animatedColorScheme,
         motionScheme = MotionScheme.expressive(),
-        shapes = Shapes(),
-        typography = Typography(),
+        shapes = SkaldShapes,
+        typography = SkaldTypography,
         content = content
     )
 }

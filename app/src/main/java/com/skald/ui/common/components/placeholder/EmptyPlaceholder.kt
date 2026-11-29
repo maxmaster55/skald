@@ -46,7 +46,7 @@ fun EmptyPlaceholder(
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 80.dp, vertical = 40.dp),
+            .padding(horizontal = 32.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -57,7 +57,7 @@ fun EmptyPlaceholder(
                 modifier = Modifier.size(150.dp),
                 tint = MaterialTheme.colorScheme.secondary
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
         StyledText(
             text = message,
@@ -67,7 +67,7 @@ fun EmptyPlaceholder(
             )
         )
         if (actionTitle != null) {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             TextButton(
                 onClick = {
                     action()

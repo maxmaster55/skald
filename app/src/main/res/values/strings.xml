@@ -383,6 +383,7 @@
 
     <!-- Themes -->
     <string name="dynamic_theme">Mercury</string>
+    <string name="folio_theme">Folio</string>
     <string name="blue_theme">Neptune</string>
     <string name="green_theme">Earth</string>
     <string name="green2_theme">Io</string>

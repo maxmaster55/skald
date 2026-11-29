@@ -42,7 +42,7 @@ fun BookInfoLayoutInfoCover(
         modifier = Modifier
             .height(height)
             .width(width)
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .noRippleClickable(
                 onClick = {},
