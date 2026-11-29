@@ -7,6 +7,8 @@
 
 package com.skald.ui.player
 
+import com.skald.ui.theme.SkaldTokens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -493,7 +495,7 @@ private fun ErrorBanner(message: String?) {
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.errorContainer
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.padding(horizontal = SkaldTokens.space4, vertical = SkaldTokens.space3)) {
             StyledText(
                 text = stringResource(R.string.tts_narration_error),
                 style = MaterialTheme.typography.labelMedium.copy(

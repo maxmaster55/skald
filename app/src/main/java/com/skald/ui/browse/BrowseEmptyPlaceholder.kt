@@ -22,6 +22,7 @@ import com.skald.presentation.browse.BrowseEvent
 import com.skald.ui.common.components.common.AnimatedVisibility
 import com.skald.ui.common.components.placeholder.EmptyPlaceholder
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.theme.SkaldTokens
 import com.skald.ui.theme.Transitions
 
 @Composable
@@ -55,7 +56,7 @@ fun BoxScope.BrowseEmptyPlaceholder(
             CompanionBot(
                 size = 120.dp,
                 state = if (busy) BotState.Comet else BotState.Confused,
-                modifier = Modifier.padding(bottom = 12.dp)
+                modifier = Modifier.padding(bottom = SkaldTokens.space3)
             )
             if (!busy) {
                 EmptyPlaceholder(

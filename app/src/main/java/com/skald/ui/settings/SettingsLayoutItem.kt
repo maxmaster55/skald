@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.skald.ui.theme.SkaldTokens
 import androidx.compose.ui.unit.sp
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.theme.dynamicListItemColor
@@ -41,9 +42,9 @@ fun SettingsLayoutItem(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.extraLarge)
             .clickable { onClick() }
-            .padding(vertical = 18.dp, horizontal = 24.dp),
+            .padding(vertical = SkaldTokens.space4, horizontal = SkaldTokens.space6),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp)
+        horizontalArrangement = Arrangement.spacedBy(SkaldTokens.space4)
     ) {
         Icon(
             imageVector = icon,
@@ -51,7 +52,7 @@ fun SettingsLayoutItem(
             modifier = Modifier
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.dynamicListItemColor(index))
-                .padding(12.dp)
+                .padding(SkaldTokens.space3)
                 .size(24.dp),
             tint = MaterialTheme.colorScheme.onSurface
         )

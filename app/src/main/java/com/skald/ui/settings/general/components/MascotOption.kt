@@ -147,6 +147,7 @@ fun MascotOption() {
                             MascotFinish.FLAT -> R.string.mascot_finish_flat
                             MascotFinish.CHROME -> R.string.mascot_finish_chrome
                             MascotFinish.OUTLINE -> R.string.mascot_finish_outline
+                            else -> R.string.mascot_finish_flat
                         }
                     ),
                     selected = it == storedFinish(settings.mascotFinish.value)
@@ -166,6 +167,7 @@ fun MascotOption() {
                             EyeStyle.ROUND -> R.string.mascot_eye_style_round
                             EyeStyle.DOT -> R.string.mascot_eye_style_dot
                             EyeStyle.VIZOR -> R.string.mascot_eye_style_vizor
+                            else -> R.string.mascot_eye_style_classic
                         }
                     ),
                     selected = it.name == settings.mascotEyeStyle.value

@@ -6,6 +6,8 @@
 
 package com.skald.ui.online
 
+import com.skald.ui.theme.SkaldTokens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -253,7 +255,7 @@ fun OnlineScreenContent(
                     item(key = "skeleton") {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(top = 40.dp)
+                            modifier = Modifier.padding(top = SkaldTokens.space8)
                         ) {
                             // One bot per screen: claim the stage so the
                             // floating pill steps aside while we think.
@@ -424,18 +426,18 @@ private fun SectionHeader(text: String) {
 @Composable
 private fun LoadingGrid() {
     Column(
-        modifier = Modifier.padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.padding(horizontal = SkaldTokens.space3),
+        verticalArrangement = Arrangement.spacedBy(SkaldTokens.space3)
     ) {
         repeat(2) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(SkaldTokens.space3)) {
                 repeat(GRID_COLUMNS) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(0.68f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clip(RoundedCornerShape(SkaldTokens.coverRadius))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     )
                 }
             }

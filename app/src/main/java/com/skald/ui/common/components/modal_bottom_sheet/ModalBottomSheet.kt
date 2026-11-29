@@ -22,8 +22,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import com.skald.ui.theme.SkaldTokens
 
 /**
  * Bottom Sheet.
@@ -45,7 +47,7 @@ fun ModalBottomSheet(
     modifier: Modifier = Modifier,
     hasFixedHeight: Boolean = false,
     scrimColor: Color = BottomSheetDefaults.ScrimColor,
-    shape: Shape = BottomSheetDefaults.ExpandedShape,
+    shape: Shape = RoundedCornerShape(topStart = SkaldTokens.sheetRadius, topEnd = SkaldTokens.sheetRadius),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     onDismissRequest: () -> Unit,
     sheetGesturesEnabled: Boolean,
