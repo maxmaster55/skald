@@ -52,19 +52,53 @@ Until then this table renders as broken-image placeholders on purpose.
 
 ## Architecture notes
 
-- **Two modules** — `:app` plus [`:material-mascot`](https://github.com/maxmaster55/skald), a reusable Compose mascot engine kept separate from app code.
+- **Two modules** — `:app` plus [`:material-mascot`](https://github.com/ravenos-dev/material-mascot), a reusable Compose mascot engine kept separate from app code.
 - **Pure time-function animation** — the bot's motion is a pure `sample(t)` function of time: deterministic, testable, and free of hidden state.
 - **Hilt DI** and **DataStore** preferences throughout; Room persists the library, progress and analysis results.
 
 ## Building
 
+The toolchain is pinned by a Nix flake (`flake.nix` + `flake.lock`): JDK 17,
+the Android SDK (platform 36, build-tools 35.0.0, platform-tools, NDK
+27.2.12479018), Rust with the Android targets, and cargo-ndk. The dev shell
+exports `JAVA_HOME`, `ANDROID_HOME`/`ANDROID_SDK_ROOT` and `ANDROID_NDK_HOME`,
+so no `local.properties` is needed.
+
 ```bash
+git clone --recurse-submodules https://github.com/maxmaster55/skald.git
+cd skald
+nix develop
 ./gradlew :app:assembleDebug
 ```
 
-Requires JDK 17+ and the Android SDK (compile/target SDK 36, minSdk 26). The
-sherpa-onnx runtime (~47 MB of native libraries) is not committed; the
-`downloadSherpaOnnx` Gradle task fetches it automatically on first build.
+`:material-mascot` is the git submodule `third_party/material-mascot`
+(already cloned a repo without `--recurse-submodules`? run
+`git submodule update --init`). Its Rust core is built by cargo with
+`--locked` against its committed `Cargo.lock`.
+
+Updating the pins:
+
+```bash
+# move the mascot to a newer commit, then commit the submodule pointer
+git -C third_party/material-mascot fetch && git -C third_party/material-mascot checkout <commit>
+git add third_party/material-mascot
+
+# refresh nixpkgs / rust-overlay, then commit flake.lock
+nix flake update
+
+# after changing any Gradle dependency or plugin version, rewrite and commit
+# the lockfiles in gradle/dependency-locks/
+./gradlew :app:assembleDebug --write-locks
+```
+
+Without Nix: JDK 17, the Android SDK above (point `sdk.dir` in
+`local.properties` at it), Rust with the `aarch64-linux-android`,
+`armv7-linux-androideabi` and `x86_64-linux-android` targets, `cargo-ndk`,
+and `ANDROID_NDK_HOME` set to NDK 27.2.12479018.
+
+The sherpa-onnx runtime (~47 MB of native libraries) is not committed; the
+`downloadSherpaOnnx` Gradle task fetches it on first build and fails unless its
+SHA-256 matches `sherpaOnnxSha256` in `app/build.gradle.kts`.
 
 ## Credits and thanks
 
