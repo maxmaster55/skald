@@ -1,4 +1,5 @@
 import java.net.URI
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -109,6 +110,7 @@ aboutLibraries {
 // releases, not to Maven Central, so it is fetched on demand rather than
 // committed — it is 47 MB of native libraries.
 val sherpaOnnxVersion = "1.13.5"
+val sherpaOnnxSha256 = "6419cd8bc983e0c4fab06067f0fe0313fdc0f7103818ac1e7a08d50787b7a82b"
 val sherpaOnnxAar = layout.projectDirectory.file("libs/sherpa-onnx-$sherpaOnnxVersion.aar")
 
 val downloadSherpaOnnx by tasks.registering {
@@ -117,14 +119,23 @@ val downloadSherpaOnnx by tasks.registering {
     // or `uri()` here would break Gradle's configuration cache.
     val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
         "v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
+    val expectedSha256 = sherpaOnnxSha256
     outputs.file(target)
     onlyIf { !target.exists() }
     doLast {
         target.parentFile.mkdirs()
         println("Downloading sherpa-onnx from $url")
+        val partial = File(target.path + ".part")
         URI(url).toURL().openStream().use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
+            partial.outputStream().use { output -> input.copyTo(output) }
         }
+        val actual = MessageDigest.getInstance("SHA-256").digest(partial.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        if (actual != expectedSha256) {
+            partial.delete()
+            throw GradleException("sherpa-onnx AAR SHA-256 mismatch: expected $expectedSha256, got $actual")
+        }
+        check(partial.renameTo(target)) { "could not move $partial to $target" }
     }
 }
 
