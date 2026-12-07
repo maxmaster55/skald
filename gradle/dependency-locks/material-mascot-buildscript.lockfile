@@ -1,0 +1,6 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+org.jetbrains.compose:compose-gradle-plugin:1.9.3=classpath
+org.jetbrains.compose:org.jetbrains.compose.gradle.plugin:1.9.3=classpath
+empty=

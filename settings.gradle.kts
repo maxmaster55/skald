@@ -19,5 +19,13 @@ dependencyResolutionManagement {
 rootProject.name = "Skald"
 include(":app")
 include(":material-mascot")
-project(":material-mascot").projectDir = file("../material-mascot/mascot")
+// Pinned git submodule; a plain clone needs `git submodule update --init`.
+val mascotDir = file("third_party/material-mascot/mascot")
+if (!mascotDir.resolve("build.gradle.kts").isFile) {
+    throw GradleException(
+        "material-mascot submodule missing at $mascotDir: clone with --recurse-submodules " +
+            "or run `git submodule update --init`"
+    )
+}
+project(":material-mascot").projectDir = mascotDir
  

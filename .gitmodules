@@ -1,0 +1,3 @@
+[submodule "third_party/material-mascot"]
+	path = third_party/material-mascot
+	url = https://github.com/ravenos-dev/material-mascot.git
