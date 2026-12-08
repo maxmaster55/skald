@@ -1,3 +1,19 @@
 [submodule "libs/material-mascot"]
 	path = libs/material-mascot
 	url = https://github.com/maxmaster55/material-mascot.git
+[submodule "third_party/Vulkan-Headers"]
+	path = third_party/Vulkan-Headers
+	url = https://github.com/KhronosGroup/Vulkan-Headers.git
+	shallow = true
+[submodule "third_party/SPIRV-Headers"]
+	path = third_party/SPIRV-Headers
+	url = https://github.com/KhronosGroup/SPIRV-Headers.git
+	shallow = true
+[submodule "third_party/llama.cpp"]
+	path = third_party/llama.cpp
+	url = https://github.com/ggml-org/llama.cpp.git
+	shallow = true
+[submodule "third_party/LazyColumnScrollbar"]
+	path = third_party/LazyColumnScrollbar
+	url = https://github.com/nanihadesuka/LazyColumnScrollbar.git
+	shallow = true

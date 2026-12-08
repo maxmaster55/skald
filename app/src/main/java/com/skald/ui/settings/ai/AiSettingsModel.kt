@@ -325,9 +325,7 @@ class AiSettingsModel @Inject constructor(
 
             computeDevices = LlamaJni.computeDevices(),
             workingAccelerators = LlamaJni.workingAccelerators(),
-            tfliteGpuAvailable = runCatching {
-                org.tensorflow.lite.gpu.CompatibilityList().isDelegateSupportedOnThisDevice
-            }.getOrDefault(false)
+            tfliteGpuAvailable = com.skald.data.compute.FlavorMl.tfliteGpuAvailable()
         )
     }
         // The block above stats every model file and calls into llama.cpp. combine

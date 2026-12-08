@@ -19,12 +19,10 @@ local.properties
 /app/libs/*.aar
 
 # llama.cpp source + Vulkan native build (built by scripts/build-llama.sh)
-/third_party/llama.cpp/
 /third_party/build/
 
 # Native libraries produced by the llama build script
 /app/src/main/jniLibs/
 
 # Vulkan headers fetched by the llama build script
-/third_party/vulkan-hpp/
 opencode.json

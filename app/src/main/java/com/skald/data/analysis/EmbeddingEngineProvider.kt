@@ -61,8 +61,10 @@ class EmbeddingEngineProvider @Inject constructor(
      * the Hub that was recognised as an embedding model.
      */
     fun choices(): List<EmbeddingChoice> =
-        EmbeddingModel.entries.map { EmbeddingChoice.of(it) } +
-            analyzers.customEmbeddingModels().map { EmbeddingChoice.of(it) }
+        (EmbeddingModel.entries.map { EmbeddingChoice.of(it) } +
+            analyzers.customEmbeddingModels().map { EmbeddingChoice.of(it) })
+                        // fdroid links no TFLite/MediaPipe runtime.
+            .filter { com.skald.BuildConfig.PREBUILT_ML || it.runtime in SOURCE_BUILT_RUNTIMES }
 
     val selectedModel: EmbeddingChoice
         get() = choices().firstOrNull { it.id == selectedId }
@@ -452,3 +454,6 @@ data class EmbeddingChoice(
         )
     }
 }
+
+/** Runtimes compiled from source, so present in every flavor. */
+private val SOURCE_BUILT_RUNTIMES = setOf(EmbeddingRuntime.BUILT_IN, EmbeddingRuntime.LLAMA)

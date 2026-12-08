@@ -38,7 +38,8 @@ class TtsEngineProvider @Inject constructor(
         engines[id] ?: error("No TTS engine registered for $id")
 
     fun isInstalled(id: TtsEngineId): Boolean {
-        val model = engine(id).model
+        // The fdroid flavor registers SYSTEM only.
+        val model = engines[id]?.model ?: return false
         return model.isBuiltIn || installer.isInstalled(model)
     }
 

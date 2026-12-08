@@ -183,7 +183,3 @@ class LiteRtLmEngine(private val cacheDir: File) {
         const val PROBE_TIMEOUT_MS = 45_000L
     }
 }
-
-/** The bundle formats LiteRT-LM loads, as opposed to llama.cpp's GGUF. */
-fun File.isLiteRtLmModel(): Boolean =
-    name.endsWith(".task", ignoreCase = true) || name.endsWith(".litertlm", ignoreCase = true)

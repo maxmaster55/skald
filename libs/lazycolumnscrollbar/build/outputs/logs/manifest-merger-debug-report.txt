@@ -1,0 +1,14 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /opt/data/projects/oss-sprint/skald/third_party/LazyColumnScrollbar/lib/src/main/AndroidManifest.xml:2:1-4:12
+INJECTED from /opt/data/projects/oss-sprint/skald/third_party/LazyColumnScrollbar/lib/src/main/AndroidManifest.xml:2:1-4:12
+	package
+		INJECTED from /opt/data/projects/oss-sprint/skald/third_party/LazyColumnScrollbar/lib/src/main/AndroidManifest.xml
+uses-sdk
+INJECTED from /opt/data/projects/oss-sprint/skald/third_party/LazyColumnScrollbar/lib/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /opt/data/projects/oss-sprint/skald/third_party/LazyColumnScrollbar/lib/src/main/AndroidManifest.xml
+INJECTED from /opt/data/projects/oss-sprint/skald/third_party/LazyColumnScrollbar/lib/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /opt/data/projects/oss-sprint/skald/third_party/LazyColumnScrollbar/lib/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /opt/data/projects/oss-sprint/skald/third_party/LazyColumnScrollbar/lib/src/main/AndroidManifest.xml

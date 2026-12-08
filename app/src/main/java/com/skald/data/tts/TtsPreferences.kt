@@ -48,7 +48,7 @@ class TtsPreferences @Inject constructor(
      */
     val engineId: Flow<TtsEngineId> = store.data.map { prefs ->
         prefs[ENGINE]?.let { runCatching { TtsEngineId.valueOf(it) }.getOrNull() }
-            ?: TtsEngineId.MATCHA
+            ?: DEFAULT_ENGINE
     }
 
     val voiceId: Flow<Int> = store.data.map { it[VOICE] ?: 0 }
@@ -222,6 +222,9 @@ class TtsPreferences @Inject constructor(
         store.edit { it[SKIP_INTERVAL_SECONDS] = seconds }
 
     companion object {
+        /** Neural Matcha where sherpa-onnx is linked; system TTS on fdroid. */
+        val DEFAULT_ENGINE: TtsEngineId =
+            if (com.skald.BuildConfig.NEURAL_TTS) TtsEngineId.MATCHA else TtsEngineId.SYSTEM
         val ENGINE = stringPreferencesKey("engine")
         val VOICE = intPreferencesKey("voice")
         val SPEED = floatPreferencesKey("speed")
