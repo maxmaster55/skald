@@ -106,36 +106,6 @@ enum class EmbeddingModel(
         bytes = 23_719_920L,
         dimension = 384,
         runtime = EmbeddingRuntime.TFLITE
-    ),
-
-    // The two MediaPipe embedders below carry their tokenizer inside the file's
-    // metadata. That is the whole reason to prefer them: the MiniLM entry above
-    // needs a hand-written WordPiece tokenizer and a bundled vocab.txt kept in
-    // step with it, and a tokenizer that silently drifts from its model produces
-    // embeddings that are wrong rather than absent.
-
-    USE_LITE(
-        id = "use-lite-v1",
-        displayName = "Universal Sentence Encoder (GPU)",
-        description = "Small and quick at 6 MB. Coarser matching — 100 dimensions.",
-        fileName = "universal_sentence_encoder.tflite",
-        url = "https://storage.googleapis.com/mediapipe-models/text_embedder/" +
-            "universal_sentence_encoder/float32/latest/universal_sentence_encoder.tflite",
-        bytes = 6_120_274L,
-        dimension = 100,
-        runtime = EmbeddingRuntime.MEDIAPIPE
-    ),
-
-    MOBILE_BERT(
-        id = "mobilebert-embedder-v1",
-        displayName = "MobileBERT (GPU)",
-        description = "512 dimensions and a real transformer. 26 MB.",
-        fileName = "bert_embedder.tflite",
-        url = "https://storage.googleapis.com/mediapipe-models/text_embedder/" +
-            "bert_embedder/float32/latest/bert_embedder.tflite",
-        bytes = 26_142_232L,
-        dimension = 512,
-        runtime = EmbeddingRuntime.MEDIAPIPE
     );
 
     val requiresDownload: Boolean get() = fileName != null
@@ -147,6 +117,18 @@ enum class EmbeddingModel(
         val DEFAULT: EmbeddingModel = BGE_SMALL
 
         fun fromId(id: String): EmbeddingModel = entries.firstOrNull { it.id == id } ?: DEFAULT
+
+        /**
+         * Embedders removed with the MediaPipe runtime: id to download file name.
+         * A stored selection of one of these is migrated to [RETIRED_REPLACEMENT].
+         */
+        val RETIRED: Map<String, String> = mapOf(
+            "use-lite-v1" to "universal_sentence_encoder.tflite",
+            "mobilebert-embedder-v1" to "bert_embedder.tflite"
+        )
+
+        /** Needs no download and no native library, so it works on every install. */
+        val RETIRED_REPLACEMENT: EmbeddingModel = BUILT_IN
     }
 }
 
@@ -158,8 +140,7 @@ enum class EmbeddingModel(
  * backend at all, and both of its GPU backends are unreachable for embeddings:
  * the Vulkan path runs only inside the isolated :llamavk process, while the
  * OpenCL path is used only after the shared allocation probe has approved it.
- * MediaPipe's task library exposes a GPU delegate but no NNAPI one. Only a raw
- * TFLite interpreter can reach all three.
+ * Only a raw TFLite interpreter can reach all three.
  *
  * This says what is *possible*. Whether an accelerator is actually faster than
  * the CPU is a separate question, and one the engines answer by timing it.
@@ -170,9 +151,6 @@ enum class EmbeddingRuntime(val accelerators: Set<Accelerator>) {
 
     /** GGUF through llama.cpp; Vulkan is isolated from the main process. */
     LLAMA(setOf(Accelerator.CPU, Accelerator.GPU)),
-
-    /** MediaPipe's TextEmbedder task: CPU or its own GPU delegate. */
-    MEDIAPIPE(setOf(Accelerator.CPU, Accelerator.GPU)),
 
     /** A raw TFLite interpreter, which reaches NNAPI and the GPU delegate alike. */
     TFLITE(setOf(Accelerator.CPU, Accelerator.NPU, Accelerator.GPU));

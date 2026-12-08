@@ -8,6 +8,7 @@
 package com.skald.data.analysis
 
 import android.app.Application
+import android.util.Log
 import com.skald.data.embeddings.EmbeddingModel
 import com.skald.data.embeddings.LlamaEmbeddingEngine
 import com.skald.data.compute.Backend
@@ -43,8 +44,6 @@ class EmbeddingEngineProvider @Inject constructor(
     private val reports: com.skald.data.compute.ComputeReports
 ) {
 
-    enum class Use { INTERACTIVE, BACKGROUND_ANALYSIS }
-
     /**
      * The user's chosen embedder, cached because [engine] is called on the hot
      * path of every indexed chunk and a DataStore read there would be file I/O
@@ -52,8 +51,32 @@ class EmbeddingEngineProvider @Inject constructor(
      */
     @Volatile
     private var selectedId: String = runBlocking {
-        runCatching { preferences.embeddingModelId.first() }
-            .getOrDefault(EmbeddingModel.DEFAULT.id)
+        migrateRetired(
+            runCatching { preferences.embeddingModelId.first() }
+                .getOrDefault(EmbeddingModel.DEFAULT.id)
+        )
+    }
+
+    /**
+     * The MediaPipe embedders were removed to drop their 10 MB native runtime.
+     * Their downloaded files are deleted, and a stored selection of one is
+     * rewritten to [EmbeddingModel.RETIRED_REPLACEMENT] rather than left to
+     * resolve to a model that may need a library this build lacks.
+     */
+    private suspend fun migrateRetired(storedId: String): String {
+        val models = File(application.filesDir, "models")
+        EmbeddingModel.RETIRED.values.map { File(models, it) }.filter { it.exists() }.forEach {
+            if (it.delete()) {
+                Log.i(TAG, "Deleted retired embedding model file ${it.name}")
+            } else {
+                Log.e(TAG, "Could not delete retired embedding model file ${it.path}")
+            }
+        }
+        if (storedId !in EmbeddingModel.RETIRED) return storedId
+        val replacement = EmbeddingModel.RETIRED_REPLACEMENT.id
+        Log.w(TAG, "Embedding model $storedId was removed; switching the stored choice to $replacement")
+        preferences.setEmbeddingModelId(replacement)
+        return replacement
     }
 
     /**
@@ -97,13 +120,6 @@ class EmbeddingEngineProvider @Inject constructor(
     @Volatile
     private var nnApi: NnApiEmbeddingEngine? = null
 
-    @Volatile
-    private var mediaPipe: MediaPipeEmbeddingEngine? = null
-
-    /** Separate policy instance: background indexing never inherits a UI-selected GPU. */
-    @Volatile
-    private var backgroundMediaPipe: MediaPipeEmbeddingEngine? = null
-
     /**
      * The active engine. Re-checked each call rather than cached at startup, so
      * finishing the download switches the pipeline over without a restart.
@@ -113,7 +129,7 @@ class EmbeddingEngineProvider @Inject constructor(
      *   - NnApiEmbeddingEngine (TFLite via NNAPI) for MiniLM-L6
      *   - HashingEmbeddingEngine (no model) as fallback
      */
-    fun engine(use: Use = Use.INTERACTIVE): EmbeddingEngine {
+    fun engine(): EmbeddingEngine {
         val model = selectedModel
         // The built-in engine is a deliberate choice, not only a fallback — and
         // a chosen model whose file is missing falls back to it rather than
@@ -123,33 +139,9 @@ class EmbeddingEngineProvider @Inject constructor(
             semantic = null
             nnApi?.close()
             nnApi = null
-            mediaPipe?.close()
-            mediaPipe = null
-            backgroundMediaPipe?.close()
-            backgroundMediaPipe = null
             return hashing
         }
         return when (model.runtime) {
-            EmbeddingRuntime.MEDIAPIPE -> when (use) {
-                Use.INTERACTIVE -> mediaPipe ?: MediaPipeEmbeddingEngine(
-                    context = application,
-                    modelFile = modelFile,
-                    id = model.id,
-                    dimension = model.dimension,
-                    reports = reports,
-                    allowGpu = true
-                ).also { mediaPipe = it }
-                Use.BACKGROUND_ANALYSIS -> backgroundMediaPipe ?: MediaPipeEmbeddingEngine(
-                    context = application,
-                    modelFile = modelFile,
-                    id = model.id,
-                    dimension = model.dimension,
-                    // A forced headless policy is not a hardware benchmark and
-                    // must not overwrite an interactive CPU-vs-GPU report.
-                    reports = null,
-                    allowGpu = false
-                ).also { backgroundMediaPipe = it }
-            }
             EmbeddingRuntime.TFLITE -> nnApi ?: NnApiEmbeddingEngine(
                 context = application,
                 modelFile = modelFile,
@@ -235,13 +227,6 @@ class EmbeddingEngineProvider @Inject constructor(
         val file = modelFileFor(model)
         if (!model.requiresDownload || file?.exists() != true) return
         val engine = when (model.runtime) {
-            EmbeddingRuntime.MEDIAPIPE -> MediaPipeEmbeddingEngine(
-                context = application,
-                modelFile = file,
-                id = model.id,
-                dimension = model.dimension,
-                reports = reports
-            )
             EmbeddingRuntime.TFLITE -> NnApiEmbeddingEngine(
                 context = application,
                 modelFile = file,
@@ -376,13 +361,11 @@ class EmbeddingEngineProvider @Inject constructor(
         semantic = null
         nnApi?.close()
         nnApi = null
-        mediaPipe?.close()
-        mediaPipe = null
-        backgroundMediaPipe?.close()
-        backgroundMediaPipe = null
     }
 
     private companion object {
+        const val TAG = "EmbeddingEngineProvider"
+
         /** Long enough to exercise a full chunk-sized graph, short enough to time. */
         const val PROBE_TEXT =
             "The lamplighter walked the length of the street, and every window " +

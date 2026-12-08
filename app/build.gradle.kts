@@ -240,10 +240,6 @@ dependencies {
     // lock-screen / headset controls
     implementation("androidx.media:media:1.7.0")
 
-    // On-device sentence embeddings for semantic search over a novel. Model is
-    // downloaded separately.
-    implementation("com.google.mediapipe:tasks-text:0.10.35")
-
     // TensorFlow Lite runtime (includes NNAPI delegate) for NPU-accelerated
     // embeddings.
     //
