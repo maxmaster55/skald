@@ -7,6 +7,8 @@
 
 package com.skald.data.audiobook
 
+import com.skald.core.helpers.suspendRunCatching
+import com.skald.data.service.ForegroundServiceStarter
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -264,7 +266,7 @@ class AudiobookGenerationService : Service() {
     }
 
     private suspend fun notifyFailure(bookId: Int) {
-        val row = runCatching { database.audiobookDao.getForBook(bookId) }.getOrNull()
+        val row = suspendRunCatching { database.audiobookDao.getForBook(bookId) }.getOrNull()
         val message = row?.error ?: getString(R.string.audiobook_generation_failed)
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.audiobook_failed_title))
@@ -387,13 +389,13 @@ class AudiobookGenerationService : Service() {
                 .putExtra(EXTRA_START_CHAPTER, startChapterIndex)
                 .putExtra(EXTRA_BUFFER_CHAPTERS, bufferChapters)
             if (engineId != null) intent.putExtra(EXTRA_ENGINE_ID, engineId.name)
-            runCatching { context.startForegroundService(intent) }
+            ForegroundServiceStarter.start(context, intent)
         }
 
         fun resumeAll(context: Context) {
             val intent = Intent(context, AudiobookGenerationService::class.java)
                 .setAction(ACTION_RESUME_ALL)
-            runCatching { context.startForegroundService(intent) }
+            ForegroundServiceStarter.start(context, intent)
         }
 
         fun cancel(context: Context, bookId: Int) {

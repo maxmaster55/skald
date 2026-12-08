@@ -7,6 +7,7 @@
 
 package com.skald.data.audiobook
 
+import com.skald.data.service.ForegroundServiceStarter
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -289,7 +290,7 @@ class AudiobookPlaybackService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, AudiobookPlaybackService::class.java)
-            runCatching { context.startForegroundService(intent) }
+            ForegroundServiceStarter.start(context, intent)
         }
 
         fun stop(context: Context) {

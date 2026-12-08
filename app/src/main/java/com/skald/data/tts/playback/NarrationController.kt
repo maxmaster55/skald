@@ -7,6 +7,9 @@
 
 package com.skald.data.tts.playback
 
+import com.skald.core.helpers.suspendRunCatching
+import com.skald.R
+import com.skald.data.service.ForegroundServiceStarter
 import android.app.Application
 import android.content.Intent
 import com.skald.domain.model.library.Book
@@ -43,11 +46,16 @@ class NarrationController @Inject constructor(
      * then loads the engine and starts playback (which may take a second or two).
      */
     fun listen(book: Book, readerText: List<ReaderText>, startIndex: Int) {
-        application.startForegroundService(
+        val started = ForegroundServiceStarter.start(
+            application,
             Intent(application, NarrationService::class.java)
         )
+        if (!started) {
+            session.setError(application.getString(R.string.error_foreground_start_refused))
+            return
+        }
         scope.launch {
-            runCatching { session.start(book, readerText, startIndex) }
+            suspendRunCatching { session.start(book, readerText, startIndex) }
                 .onFailure { exception ->
                     session.setError("Failed to start narration: ${exception.message}")
                 }

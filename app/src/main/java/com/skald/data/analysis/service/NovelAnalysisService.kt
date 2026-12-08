@@ -7,6 +7,8 @@
 
 package com.skald.data.analysis.service
 
+import com.skald.core.helpers.suspendRunCatching
+import com.skald.data.service.ForegroundServiceStarter
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -417,7 +419,7 @@ class NovelAnalysisService : Service() {
      */
     private suspend fun announceClaimed(bookId: Int) {
         if (stopping) return
-        val title = runCatching {
+        val title = suspendRunCatching {
             database.bookDao.findBookById(bookId)?.title
         }.getOrNull().orEmpty()
         val placeholder = AnalysisProgress(
@@ -641,7 +643,7 @@ class NovelAnalysisService : Service() {
                 .setAction(ACTION_ANALYZE)
                 .putExtra(EXTRA_BOOK_ID, bookId)
                 .putExtra(EXTRA_FORCE, force)
-            runCatching { context.startForegroundService(intent) }
+            ForegroundServiceStarter.start(context, intent)
         }
 
         /** Asked at most once per process, and only while it would still matter. */
@@ -716,7 +718,7 @@ class NovelAnalysisService : Service() {
         fun resumeAll(context: Context) {
             val intent = Intent(context, NovelAnalysisService::class.java)
                 .setAction(ACTION_RESUME_ALL)
-            runCatching { context.startForegroundService(intent) }
+            ForegroundServiceStarter.start(context, intent)
         }
 
         /** Stop one book's analysis, leaving every other book in the queue alone. */
