@@ -5,7 +5,7 @@
  */
 
 // Site tables generated from lnreader-plugins 'multisrc/*/sources.json' (MIT).
-// Regenerate rather than hand-edit: scripts/gen_sites.py.
+// The generator read a local plugin checkout and is not kept; edit entries here.
 
 package com.skald.data.source.html
 
