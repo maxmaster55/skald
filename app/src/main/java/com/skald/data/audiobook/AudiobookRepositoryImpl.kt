@@ -56,12 +56,17 @@ class AudiobookRepositoryImpl @Inject constructor(
     private val planner = ChapterPlanner()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    /** See [ChapterPlanner.plan]'s [com.skald.domain.model.analysis.BookChapter] param. */
-    private suspend fun planFor(bookId: Int): List<com.skald.domain.audiobook.ChapterPlan> {
-        val text = bookRepository.getText(bookId).getOrElse { emptyList() }
-        val analysisChapters = analysisRepository.observeChapters(bookId).first()
-        return planner.plan(text, analysisChapters)
-    }
+    /**
+     * See [ChapterPlanner.plan]'s [com.skald.domain.model.analysis.BookChapter] param.
+     * Segments the whole book, so it runs on Default: [scope] is Main and Play
+     * used to freeze for the length of a novel's segmentation.
+     */
+    private suspend fun planFor(bookId: Int): List<com.skald.domain.audiobook.ChapterPlan> =
+        withContext(Dispatchers.Default) {
+            val text = bookRepository.getText(bookId).getOrElse { emptyList() }
+            val analysisChapters = analysisRepository.observeChapters(bookId).first()
+            planner.plan(text, analysisChapters)
+        }
 
     /**
      * The stored row is the authority on *state*; the generator's live flow only

@@ -142,3 +142,20 @@ for when the Direction A screens land.
 | Reader `EndOfChapters` | none (`ReaderPhase.Empty` = chapter with no text) |
 | Player `PreparingVoice` / `Playing` / `Paused` | `PlayerUiState.Preparing` / `Playing` / `Paused` |
 | Player `BufferingNext` / `VoiceError` | `Preparing` between chapters / `PlayerUiState.Error` |
+
+## TTS engine ownership (`domain/tts/TtsEngineLifecycle.kt`)
+
+One slot per engine: `Unloaded → Loading(lease) → Leased(leases) ⇄ Idle → Unloaded`, plus `Probing`.
+Narration, the audiobook generator, voice preview and the settings screen each hold a
+`TtsEngineLease` (via `TtsEngineProvider.acquire`). An engine with any lease is never freed:
+`Evict` (engine switch, provider change, uninstall) and `ProbeStarted` only act on `Idle`/`Unloaded`.
+The generator closes with `freeIfIdle = true`, so it frees the weights only when paused narration
+does not still hold them. `TtsEngineLeases` executes the `Load`/`Free` effects under one lock.
+
+## Audiobook chapter render (`domain/audiobook/ChapterRenderMachine.kt`)
+
+`Rendering(sentences, failed, consecutive, samples) → Rendered(samples) | Failed(reason)`.
+A single failed sentence is skipped. The chapter fails on an unloaded engine, on
+`MAX_CONSECUTIVE_FAILURES` in a row, when more than half its sentences failed, or when it wrote
+no audio. Only `Rendered` is stored as `COMPLETE`; `Failed` stores the chapter row as `FAILED`
+and the book as failed, so a retry resumes at that chapter.

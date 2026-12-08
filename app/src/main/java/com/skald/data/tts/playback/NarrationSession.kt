@@ -7,6 +7,7 @@
 
 package com.skald.data.tts.playback
 
+import com.skald.data.tts.TtsEngineLease
 import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsPreferences
 import com.skald.domain.model.library.Book
@@ -62,6 +63,8 @@ class NarrationSession @Inject constructor(
     private val genderInferrer = GenderInferrer()
 
     private var player: NarrationPlayer? = null
+    /** Keeps [player]'s engine loaded while it exists, even paused behind a generation run. */
+    private var lease: TtsEngineLease? = null
     private var registry: CharacterVoiceRegistry? = null
 
     /**
@@ -127,7 +130,10 @@ class NarrationSession @Inject constructor(
         }
 
         val requestedEngine = preferences.engineId.first()
-        val (engineId, engine) = loadEngineWithFallback(requestedEngine)
+        val (engineId, newLease) = loadEngineWithFallback(requestedEngine)
+        var handedOver = false
+        try {
+        val engine = newLease.engine
         voices = engine.voices()
 
         val narratorVoiceId = preferences.voiceId.first()
@@ -176,6 +182,9 @@ class NarrationSession @Inject constructor(
 
         player?.release()
         player = newPlayer
+        lease?.close()
+        lease = newLease
+        handedOver = true
 
         // Mirror the player's state into the session's, adding the media
         // metadata the player has no business knowing about.
@@ -193,6 +202,9 @@ class NarrationSession @Inject constructor(
         newPlayer.setPlaylist(utterances, startIndex)
         newPlayer.play()
         mascotStatus.success(preparationToken)
+        } finally {
+            if (!handedOver) newLease.close()
+        }
         } catch (cancelled: CancellationException) {
             mascotStatus.cancel(preparationToken)
             throw cancelled
@@ -217,15 +229,18 @@ class NarrationSession @Inject constructor(
         sessionScope.launch {
             val id = preferences.engineId.first()
             if (!engines.isInstalled(id)) return@launch
-            val engine = engines.loaded(id).getOrNull() ?: return@launch
+            val warm = engines.acquire(id).getOrNull() ?: return@launch
             // A loaded model still pays for first-inference cost — lazy ONNX
             // graph init, thread-pool spin-up — on whichever sentence asks
             // first. Pay it now with the cheapest possible call (one short
             // word, audio discarded) instead of on the user's actual first
             // sentence. Safe to race a real synthesize() call: the engine
             // serialises both through its own lock, so this just queues.
-            runCatching {
-                engine.synthesize(TtsRequest(text = WARMUP_TEXT, voiceId = 0)) { true }
+            try {
+                warm.engine.synthesize(TtsRequest(text = WARMUP_TEXT, voiceId = 0)) { true }
+            } finally {
+                // Left loaded and idle for start() to lease straight away.
+                warm.close()
             }
         }
     }
@@ -354,8 +369,8 @@ class NarrationSession @Inject constructor(
      */
     private suspend fun loadEngineWithFallback(
         requested: TtsEngineId
-    ): Pair<TtsEngineId, TtsEngine> {
-        val loaded = engines.loaded(requested)
+    ): Pair<TtsEngineId, TtsEngineLease> {
+        val loaded = engines.acquire(requested)
         loaded.getOrNull()?.let { return requested to it }
 
         val failure = loaded.exceptionOrNull()
@@ -373,9 +388,9 @@ class NarrationSession @Inject constructor(
             "SkaldNar",
             "Voice $requested unusable (${failure::class.simpleName}); falling back to $alternative"
         )
-        val engine = engines.loaded(alternative).getOrElse { throw failure }
+        val lease = engines.acquire(alternative).getOrElse { throw failure }
         if (!missingModel) preferences.setEngine(alternative)
-        return alternative to engine
+        return alternative to lease
     }
 
     fun setSpeed(speed: Float) {
@@ -425,6 +440,8 @@ class NarrationSession @Inject constructor(
         mirrorJob?.cancel()
         player?.release()
         player = null
+        lease?.let { held -> sessionScope.launch { held.close() } }
+        lease = null
         registry = null
         _cast.value = emptyList()
         _state.value = NarrationState()

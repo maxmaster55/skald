@@ -63,54 +63,36 @@ class TtsEngineProvider @Inject constructor(
             it != excluding && it != TtsEngineId.SYSTEM && isInstalled(it)
         } ?: TtsEngineId.SYSTEM.takeIf { it != excluding && isInstalled(it) }
 
-    /**
-     * Which engine is currently loaded, so switching to a different one can
-     * release it first. Every [TtsEngine] is a `@Singleton` (see `TtsModule`),
-     * so an engine left loaded after a switch stays resident indefinitely —
-     * this is what keeps voice comparison in the picker from piling up two or
-     * three ONNX sessions at once.
-     */
-    @Volatile
-    private var loadedId: TtsEngineId? = null
-
-    /**
-     * Returns a loaded, ready-to-use engine, or a failure if its model has not
-     * been downloaded yet — the caller is expected to send the user to the
-     * download prompt rather than silently pulling 150 MB over mobile data.
-     */
-    suspend fun loaded(id: TtsEngineId): Result<TtsEngine> {
-        val engine = engine(id)
+    /** Who holds each engine; see [com.skald.domain.tts.TtsEngineLifecycle]. */
+    private val leases = TtsEngineLeases(engineFor = ::engine) { engine ->
         // The execution provider is fixed when the ONNX session is created, so
         // it has to be set before load rather than after. Same for thread
         // count — see probeThreads for where this value comes from.
         (engine as? SherpaTtsEngine)?.provider = resolveProvider(engine)
         (engine as? SherpaTtsEngine)?.threadCount = preferences.ttsThreadCount.first()
-        if (engine.model.isBuiltIn) {
-            // No files to point at; the engine sources everything from the OS.
-            releasePrevious(id)
-            return engine.load(installer.modelDir(engine.model)).map { engine }
-                .onSuccess { loadedId = id }
-        }
-        if (!installer.isInstalled(engine.model)) {
-            return Result.failure(TtsModelNotInstalled(engine.model))
-        }
-        releasePrevious(id)
-        return engine.load(installer.modelDir(engine.model)).map { engine }
-            .onSuccess { loadedId = id }
+        engine.load(installer.modelDir(engine.model))
     }
 
     /**
-     * Frees the previously active engine before switching to [id], mirroring
-     * the release-before-switch discipline `EmbeddingEngineProvider.selectModel`
-     * already uses — otherwise the outgoing engine's ONNX session (and its
-     * couple hundred MB of weights) simply stays resident alongside the new one.
+     * Leases a loaded, ready-to-use engine, or a failure if its model has not
+     * been downloaded yet — the caller is expected to send the user to the
+     * download prompt rather than silently pulling 150 MB over mobile data.
+     * The engine stays loaded until the lease is closed.
      */
-    private suspend fun releasePrevious(id: TtsEngineId) {
-        val previous = loadedId
-        if (previous != null && previous != id) {
-            engines[previous]?.release()
+    suspend fun acquire(id: TtsEngineId): Result<TtsEngineLease> {
+        val engine = engine(id)
+        if (!engine.model.isBuiltIn && !installer.isInstalled(engine.model)) {
+            return Result.failure(TtsModelNotInstalled(engine.model))
         }
+        return leases.acquire(id)
     }
+
+    /**
+     * Frees [id] so the next load picks up new settings or the model can be
+     * deleted. False when narration or a generation still holds it; the change
+     * then applies on its next load.
+     */
+    suspend fun evict(id: TtsEngineId): Boolean = leases.evict(id)
 
     /**
      * Times every installed voice, not only the one currently selected.
@@ -145,8 +127,12 @@ class TtsEngineProvider @Inject constructor(
             .mapNotNull { id -> (engine(id) as? SherpaTtsEngine)?.let { id to it } }
             .minByOrNull { (_, engine) -> engine.model.installedBytes }
             ?: return
-        val (_, engine) = cheapest
+        val (id, _) = cheapest
+        val best = leases.probe(id) { engine -> fastestThreadCount(engine as SherpaTtsEngine) } ?: return
+        if (best != SherpaTtsEngine.AUTO_THREADS) preferences.setTtsThreadCount(best)
+    }
 
+    private suspend fun fastestThreadCount(engine: SherpaTtsEngine): Int {
         val cores = Runtime.getRuntime().availableProcessors()
         val candidates = listOf(1, 2, 4, cores).filter { it in 1..cores }.distinct()
 
@@ -169,12 +155,9 @@ class TtsEngineProvider @Inject constructor(
                 }
             }
         } finally {
-            runCatching {
-                engine.release()
-                engine.threadCount = SherpaTtsEngine.AUTO_THREADS
-            }
+            engine.threadCount = SherpaTtsEngine.AUTO_THREADS
         }
-        if (best != SherpaTtsEngine.AUTO_THREADS) preferences.setTtsThreadCount(best)
+        return best
     }
 
     /**
@@ -201,8 +184,12 @@ class TtsEngineProvider @Inject constructor(
      * pipeline is not a test.
      */
     private suspend fun probeSpeech(id: TtsEngineId) {
-        val engine = engine(id) as? SherpaTtsEngine ?: return
-        if (!isInstalled(id)) return
+        if (engine(id) !is SherpaTtsEngine || !isInstalled(id)) return
+        // A leased engine is narrating or rendering; probing would unload it.
+        leases.probe(id) { engine -> raceProviders(engine as SherpaTtsEngine) }
+    }
+
+    private suspend fun raceProviders(engine: SherpaTtsEngine) {
         val chosen = runCatching { preferences.ttsProvider.first() }
             .getOrDefault(SherpaTtsEngine.PROVIDER_CPU)
         val timings = mutableMapOf<com.skald.data.compute.Backend, Result<Double>>()
@@ -235,10 +222,7 @@ class TtsEngineProvider @Inject constructor(
                     "NNAPI session rejected or fell back to CPU"
             }
         } finally {
-            runCatching {
-                engine.release()
-                engine.provider = chosen
-            }
+            engine.provider = chosen
         }
 
         reports.publish(
