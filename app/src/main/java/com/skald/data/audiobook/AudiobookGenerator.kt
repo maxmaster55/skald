@@ -19,6 +19,10 @@ import com.skald.data.tts.playback.VoiceGenderPools
 import com.skald.domain.audiobook.AudiobookMath
 import com.skald.domain.audiobook.AudiobookProgress
 import com.skald.domain.audiobook.AudiobookStatus
+import com.skald.domain.audiobook.ChapterFailure
+import com.skald.domain.audiobook.ChapterRender
+import com.skald.domain.audiobook.ChapterRenderEvent
+import com.skald.domain.audiobook.ChapterRenderMachine
 import com.skald.domain.audiobook.ChapterPlan
 import com.skald.domain.audiobook.ChapterPlanner
 import com.skald.domain.model.library.Book
@@ -136,22 +140,23 @@ class AudiobookGenerator @Inject constructor(
         // "Generate audiobook" failed outright on a fresh install, where it
         // used to work on the built-in OS voice.
         val requestedEngineId = engineId ?: preferences.engineId.first()
-        val engine = engines.loaded(requestedEngineId)
+        val lease = engines.acquire(requestedEngineId)
             .recoverCatching { failure ->
                 val alternative = engines.bestInstalledAlternative(requestedEngineId)
                     ?: throw failure
-                engines.loaded(alternative).getOrElse { throw failure }
+                engines.acquire(alternative).getOrElse { throw failure }
             }
             .getOrElse { failure ->
                 markFailed(bookId, friendly(failure))
                 return
             }
+        val engine = lease.engine
 
         try {
             // Live narration must not synthesize into the same engine instance
             // at the same time (engines are single-caller). Parking it is enough:
             // a paused NarrationPlayer blocks on its audio track and synthesizes
-            // nothing, so there is no concurrent synthesize while we run.
+            // nothing. Its own lease keeps the engine loaded for when it resumes.
             narration.pause()
 
             val voices = engine.voices()
@@ -222,6 +227,7 @@ class AudiobookGenerator @Inject constructor(
                 tmp.delete()
                 val writer = WavWriter(tmp, sampleRate)
                 var chapterCharsDone = 0L
+                var render: ChapterRender = ChapterRender.Rendering()
                 try {
                     for (utterance in plan.utterances) {
                         currentCoroutineContext().ensureActive()
@@ -235,15 +241,21 @@ class AudiobookGenerator @Inject constructor(
                             } else narratorVoiceId,
                             speed = speed
                         )
+                        var samples = 0L
                         // Returning false from the audio callback is the engine's
                         // contract for "abandon the rest of this sentence".
-                        engine.synthesize(request) { samples ->
-                            writer.write(samples)
+                        val result = engine.synthesize(request) { chunk ->
+                            writer.write(chunk)
+                            samples += chunk.size
                             generationScope.isActive
                         }
                         currentCoroutineContext().ensureActive()
-                        // A single sentence failing to render must not kill the
-                        // book; skip it and read on, as live playback does.
+                        render = ChapterRenderMachine.reduce(
+                            render,
+                            if (result.isSuccess) ChapterRenderEvent.SentenceRendered(samples)
+                            else ChapterRenderEvent.SentenceFailed(engineReady = engine.isReady)
+                        )
+                        if (render is ChapterRender.Failed) break
                         chapterCharsDone += utterance.text.length
                         publish(
                             book = book,
@@ -257,6 +269,16 @@ class AudiobookGenerator @Inject constructor(
                             estimatedBytes = estimatedBytes,
                             status = AudiobookStatus.GENERATING
                         )
+                    }
+                    render = ChapterRenderMachine.reduce(render, ChapterRenderEvent.Finished)
+                    val failed = render
+                    if (failed is ChapterRender.Failed) {
+                        // Never publish near-empty audio as a finished chapter;
+                        // the row stays FAILED and a retry re-renders it.
+                        writer.abort()
+                        markChapterFailed(audiobookId, plan.index, failed.reason)
+                        markFailed(bookId, ENGINE_ERROR)
+                        return
                     }
 
                     val chapterDurationMs = writer.finalize()
@@ -327,7 +349,8 @@ class AudiobookGenerator @Inject constructor(
                 updatedAt = now()
             )
         } finally {
-            engine.release()
+            // Frees the weights only if nobody else (paused narration) holds them.
+            lease.close(freeIfIdle = true)
         }
     }
 
@@ -520,6 +543,13 @@ class AudiobookGenerator @Inject constructor(
         )
     }
 
+    private suspend fun markChapterFailed(audiobookId: Long, chapterIndex: Int, reason: ChapterFailure) {
+        val row = database.audiobookDao.getChapter(audiobookId, chapterIndex) ?: return
+        database.audiobookDao.upsertChapter(
+            row.copy(status = CHAPTER_FAILED, outputUri = null, error = reason.name, updatedAt = now())
+        )
+    }
+
     /** A run stopped by the user: PENDING the in-flight chapter, mark the row PAUSED. */
     private suspend fun markPaused(audiobookId: Long) {
         val row = existingRow(audiobookId) ?: return
@@ -573,6 +603,7 @@ class AudiobookGenerator @Inject constructor(
         private const val CHAPTER_PENDING = "PENDING"
         private const val CHAPTER_GENERATING = "GENERATING"
         private const val CHAPTER_COMPLETE = "COMPLETE"
+        private const val CHAPTER_FAILED = "FAILED"
         /** Before the chosen start chapter — never going to be rendered by this run. */
         private const val CHAPTER_SKIPPED = "SKIPPED"
 
@@ -583,5 +614,6 @@ class AudiobookGenerator @Inject constructor(
         const val DISK_FULL_ERROR = "Not enough storage space to finish this audiobook."
         const val NO_TEXT_ERROR = "This book has no text to read aloud."
         const val GENERIC_ERROR = "Audiobook generation failed."
+        const val ENGINE_ERROR = "The voice engine stopped producing audio. Retry to continue from this chapter."
     }
 }

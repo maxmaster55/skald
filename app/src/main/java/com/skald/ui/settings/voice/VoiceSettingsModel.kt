@@ -163,10 +163,10 @@ class VoiceSettingsModel @Inject constructor(
     fun setTtsProvider(provider: String) = viewModelScope.launch {
         preferences.setTtsProvider(provider)
         // The provider is fixed when the ONNX session is created, so the loaded
-        // engine has to be dropped for the change to take effect. release() now
-        // waits on the engine's own lock, so this can no longer free the handle
-        // while the voice list on this same screen is still loading it.
-        runCatching { engines.engine(preferences.engineId.first()).release() }
+        // engine has to be dropped for the change to take effect. An engine
+        // narration or a generation still holds keeps its session and picks
+        // the new provider up on its next load.
+        engines.evict(preferences.engineId.first())
         refresh.update { it + 1 }
     }
 
@@ -196,7 +196,9 @@ class VoiceSettingsModel @Inject constructor(
 
     fun deleteModel(id: TtsEngineId) = viewModelScope.launch {
         val engine = engines.engine(id)
-        engine.release()
+        // A held engine keeps its weights in memory until its holder lets go;
+        // the files can still go, and the next load reports it uninstalled.
+        engines.evict(id)
         installer.uninstall(engine.model)
         local.update { it.copy(voices = emptyList()) }
         refresh.update { it + 1 }
@@ -217,7 +219,9 @@ class VoiceSettingsModel @Inject constructor(
             return@launch
         }
         local.update { it.copy(loadingVoices = true) }
-        val voices = engines.loaded(id).map { it.voices() }.getOrDefault(emptyList())
+        val voices = engines.acquire(id).getOrNull()
+            ?.let { lease -> try { lease.engine.voices() } finally { lease.close() } }
+            .orEmpty()
         local.update { it.copy(voices = voices, loadingVoices = false) }
     }
 

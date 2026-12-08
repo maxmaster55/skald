@@ -43,17 +43,22 @@ class NarrationBarModel @Inject constructor(
     /**
      * Begin reading aloud at a tapped sentence.
      *
-     * When nothing is playing yet this starts a session at that paragraph;
-     * when narration is already running it just moves the voice, which keeps
-     * the tap cheap instead of rebuilding the whole playlist.
+     * When this book is already narrating it just moves the voice, which keeps
+     * the tap cheap instead of rebuilding the whole playlist; otherwise —
+     * nothing loaded, or another book's session — it starts this book there.
      */
     fun narrateFrom(book: Book, text: List<ReaderText>, readerIndex: Int, charOffset: Int) {
-        if (state.value.total > 0) {
-            controller.seekToText(readerIndex, charOffset)
-        } else {
-            controller.listen(book, text, readerIndex)
+        when (narrateFromAction(state.value, book.id)) {
+            NarrateFromAction.SEEK -> controller.seekToText(readerIndex, charOffset)
+            NarrateFromAction.LISTEN -> controller.listen(book, text, readerIndex)
         }
     }
     fun setSleepTimer(minutes: Int) = controller.setSleepTimer(minutes)
     fun assignVoice(name: String, voiceId: Int) = controller.assignVoice(name, voiceId)
 }
+
+internal enum class NarrateFromAction { SEEK, LISTEN }
+
+/** Seek only inside [bookId]'s own session; paragraph indices mean nothing across books. */
+internal fun narrateFromAction(state: NarrationState, bookId: Int): NarrateFromAction =
+    if (state.total > 0 && state.bookId == bookId) NarrateFromAction.SEEK else NarrateFromAction.LISTEN

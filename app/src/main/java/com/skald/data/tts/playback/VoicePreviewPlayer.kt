@@ -52,11 +52,12 @@ class VoicePreviewPlayer @Inject constructor(
         _playingVoiceId.value = voiceId
         job = scope.launch {
             narration.pause()
-            val engine = engines.loaded(engineId).getOrNull()
-            if (engine == null) {
+            val lease = engines.acquire(engineId).getOrNull()
+            if (lease == null) {
                 if (_playingVoiceId.value == voiceId) _playingVoiceId.value = null
                 return@launch
             }
+            val engine = lease.engine
             val track = createAudioTrack(engine.sampleRate)
             track.play()
             try {
@@ -71,6 +72,7 @@ class VoicePreviewPlayer @Inject constructor(
                     track.stop()
                     track.release()
                 }
+                lease.close()
                 if (_playingVoiceId.value == voiceId) _playingVoiceId.value = null
             }
         }
