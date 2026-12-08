@@ -6,6 +6,8 @@
 
 package com.skald.presentation.online
 
+import com.skald.presentation.core.Transition
+import com.skald.presentation.core.stay
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.skald.data.settings.SettingsManager
@@ -29,29 +31,91 @@ private const val RESULT_CAP = 24
 /** Typing settles before 170 sites are asked anything. */
 private const val DEBOUNCE_MS = 450L
 
+/** Where the shelf's online sweep is; see [OnlineSearchMachine]. */
+sealed interface OnlineSearchPhase {
+    /** Online results are switched off, or there is no query. */
+    data object Off : OnlineSearchPhase
+    data class Searching(val scopeSize: Int) : OnlineSearchPhase
+    data class Results(val hits: List<OnlineBook>, val scopeSize: Int) : OnlineSearchPhase
+    /** Every catalog answered with nothing, or failed. */
+    data class Empty(val scopeSize: Int) : OnlineSearchPhase
+}
+
 data class OnlineSearchState(
     val query: String = "",
-    val results: List<OnlineBook> = emptyList(),
-    val searching: Boolean = false,
-    /** Catalogs this search covered. */
-    val scopeSize: Int = 0,
     /** The user has switched online results into the shelf search. */
     val enabled: Boolean = false,
     /** The sweep covers every catalog rather than the pinned set. */
     val allSources: Boolean = false,
-    /** Every catalog answered with nothing, or failed. */
-    val empty: Boolean = false
-)
+    val phase: OnlineSearchPhase = OnlineSearchPhase.Off
+) {
+    val results: List<OnlineBook> get() = (phase as? OnlineSearchPhase.Results)?.hits.orEmpty()
+    val searching: Boolean get() = phase is OnlineSearchPhase.Searching
+    val empty: Boolean get() = phase is OnlineSearchPhase.Empty
+    /** Catalogs this search covered. */
+    val scopeSize: Int get() = when (val p = phase) {
+        OnlineSearchPhase.Off -> 0
+        is OnlineSearchPhase.Searching -> p.scopeSize
+        is OnlineSearchPhase.Results -> p.scopeSize
+        is OnlineSearchPhase.Empty -> p.scopeSize
+    }
+}
 
-/**
- * The shelf search, asked of the online catalogs.
- *
- * Its own model rather than more state threaded through the library: the
- * library screen passes every field down four composables by hand, and this
- * needs nothing from it but the query string. Kept off by default — searching
- * your own shelf is instant and offline, and nobody should start paying network
- * latency for typing in their library without asking for it.
- */
+sealed interface OnlineSearchEvent {
+    /** The shelf query or the online settings changed; [scope] is the catalogs to ask. */
+    data class QueryChanged(
+        val query: String,
+        val enabled: Boolean,
+        val allSources: Boolean,
+        val scope: List<String>
+    ) : OnlineSearchEvent
+    data class Answered(val query: String, val hits: List<OnlineBook>) : OnlineSearchEvent
+}
+
+sealed interface OnlineSearchEffect {
+    /** Cancel any sweep in flight. */
+    data object Cancel : OnlineSearchEffect
+    /** Cancel any sweep in flight, then ask [scope] for [query] after the debounce. */
+    data class Search(val query: String, val scope: List<String>) : OnlineSearchEffect
+}
+
+object OnlineSearchMachine {
+    fun reduce(
+        state: OnlineSearchState,
+        event: OnlineSearchEvent
+    ): Transition<OnlineSearchState, OnlineSearchEffect> = when (event) {
+        is OnlineSearchEvent.QueryChanged -> {
+            val query = event.query.trim()
+            when {
+                query == state.query && event.enabled == state.enabled -> state.stay()
+                !event.enabled || query.isBlank() || event.scope.isEmpty() -> Transition(
+                    OnlineSearchState(query, event.enabled, event.allSources, OnlineSearchPhase.Off),
+                    listOf(OnlineSearchEffect.Cancel)
+                )
+                else -> Transition(
+                    OnlineSearchState(
+                        query, event.enabled, event.allSources,
+                        OnlineSearchPhase.Searching(event.scope.size)
+                    ),
+                    listOf(OnlineSearchEffect.Search(query, event.scope))
+                )
+            }
+        }
+        // A newer query may have overtaken this one in flight; its answer
+        // must not land on top of the fresher one.
+        is OnlineSearchEvent.Answered -> {
+            val searching = state.phase as? OnlineSearchPhase.Searching
+            if (searching == null || event.query != state.query) {
+                state.stay()
+            } else {
+                val phase = if (event.hits.isEmpty()) OnlineSearchPhase.Empty(searching.scopeSize)
+                else OnlineSearchPhase.Results(event.hits.take(RESULT_CAP), searching.scopeSize)
+                Transition(state.copy(phase = phase))
+            }
+        }
+    }
+}
+
 @HiltViewModel
 class OnlineSearchModel @Inject constructor(
     private val repository: OnlineSourceRepository,
@@ -64,39 +128,37 @@ class OnlineSearchModel @Inject constructor(
     private var searchJob: Job? = null
 
     fun onQuery(raw: String) {
-        val query = raw.trim()
-        val enabled = settingsManager.librarySearchOnline.lastValue
         val all = settingsManager.librarySearchAllSources.lastValue
-        if (query == _state.value.query && enabled == _state.value.enabled) return
+        onEvent(
+            OnlineSearchEvent.QueryChanged(
+                query = raw,
+                enabled = settingsManager.librarySearchOnline.lastValue,
+                allSources = all,
+                scope = scope(all)
+            )
+        )
+    }
 
-        searchJob?.cancel()
-        _state.update {
-            it.copy(query = query, enabled = enabled, allSources = all, empty = false)
+    private fun onEvent(event: OnlineSearchEvent) {
+        var effects: List<OnlineSearchEffect> = emptyList()
+        _state.update { current ->
+            OnlineSearchMachine.reduce(current, event).also { effects = it.effects }.state
         }
-        if (!enabled || query.isBlank()) {
-            _state.update { it.copy(results = emptyList(), searching = false, scopeSize = 0) }
-            return
-        }
-
-        val scope = scope(all)
-        if (scope.isEmpty()) return
-        _state.update { it.copy(searching = true, scopeSize = scope.size, results = emptyList()) }
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(DEBOUNCE_MS)
-            val hits = repository.searchAcross(scope, query).firstOrNull()?.getOrNull().orEmpty()
-            // A newer query may have overtaken this one in flight; its answer
-            // must not land on top of the fresher one.
-            if (_state.value.query != query) return@launch
-            _state.update {
-                it.copy(
-                    results = hits.take(RESULT_CAP),
-                    searching = false,
-                    empty = hits.isEmpty()
-                )
+        effects.forEach { effect ->
+            when (effect) {
+                OnlineSearchEffect.Cancel -> searchJob?.cancel()
+                is OnlineSearchEffect.Search -> {
+                    searchJob?.cancel()
+                    searchJob = viewModelScope.launch(Dispatchers.IO) {
+                        delay(DEBOUNCE_MS)
+                        val hits = repository.searchAcross(effect.scope, effect.query)
+                            .firstOrNull()?.getOrNull().orEmpty()
+                        onEvent(OnlineSearchEvent.Answered(effect.query, hits))
+                    }
+                }
             }
         }
     }
-
     /**
      * Catalogs the search covers: all of them when the user asked for that,
      * otherwise the pinned set, otherwise the selected catalog.

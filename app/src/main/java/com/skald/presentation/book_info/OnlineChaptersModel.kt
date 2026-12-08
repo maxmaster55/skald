@@ -6,6 +6,8 @@
 
 package com.skald.presentation.book_info
 
+import com.skald.presentation.core.stay
+import com.skald.presentation.core.Transition
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,18 +26,48 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** The book's batch download; see [ChapterDownloadMachine]. */
+sealed interface DownloadPhase {
+    data object Idle : DownloadPhase
+    /** A batch runs in [ChapterDownloadService]; [current] is the position being fetched. */
+    data class Running(val current: Int?) : DownloadPhase
+}
+
 data class OnlineChaptersState(
     /** Every chapter of this book, downloaded or not; empty for ordinary files. */
     val chapters: List<OnlineChapterEntity> = emptyList(),
-    /** Position currently being fetched, if any. */
-    val busy: Int? = null,
-    /** A batch download is running in [ChapterDownloadService] for this book. */
-    val downloading: Boolean = false,
+    val download: DownloadPhase = DownloadPhase.Idle,
     /** The link to the source: fresh, re-asking, failed or switched off. */
     val catalog: CatalogPhase = CatalogPhase.Idle
 ) {
     val downloaded: Int get() = chapters.count { it.downloaded }
     val missing: List<Int> get() = chapters.filterNot { it.downloaded }.map { it.position }
+    /** A batch download is running in [ChapterDownloadService] for this book. */
+    val downloading: Boolean get() = download is DownloadPhase.Running
+    /** Position currently being fetched, if any. */
+    val busy: Int? get() = (download as? DownloadPhase.Running)?.current
+}
+
+sealed interface DownloadEvent {
+    /** The download service's batch for this book; [active] false when none runs. */
+    data class ServiceChanged(val current: Int?, val active: Boolean) : DownloadEvent
+    data class Tapped(val positions: List<Int>) : DownloadEvent
+}
+
+sealed interface DownloadEffect {
+    data class Start(val positions: List<Int>) : DownloadEffect
+}
+
+/** One batch at a time; the service is the authority on whether one runs. */
+object ChapterDownloadMachine {
+    fun reduce(state: DownloadPhase, event: DownloadEvent): Transition<DownloadPhase, DownloadEffect> =
+        when (event) {
+            is DownloadEvent.ServiceChanged ->
+                Transition(if (event.active) DownloadPhase.Running(event.current) else DownloadPhase.Idle)
+            is DownloadEvent.Tapped ->
+                if (event.positions.isEmpty() || state is DownloadPhase.Running) state.stay()
+                else Transition(state, listOf(DownloadEffect.Start(event.positions)))
+        }
 }
 
 /**
@@ -90,13 +122,8 @@ class OnlineChaptersModel @Inject constructor(
                 val forThisBook = active?.takeIf { it.bookId == bookId }
                 rows to forThisBook
             }.collect { (rows, active) ->
-                _state.update {
-                    it.copy(
-                        chapters = rows,
-                        busy = active?.currentPosition,
-                        downloading = active != null
-                    )
-                }
+                _state.update { it.copy(chapters = rows) }
+                step(DownloadEvent.ServiceChanged(active?.currentPosition, active != null))
             }
         }
     }
@@ -105,9 +132,20 @@ class OnlineChaptersModel @Inject constructor(
 
     fun downloadMissing() = download(_state.value.missing)
 
-    private fun download(positions: List<Int>) {
-        if (positions.isEmpty() || _state.value.downloading) return
-        ChapterDownloadService.download(application, bookId, positions)
+    private fun download(positions: List<Int>) = step(DownloadEvent.Tapped(positions))
+
+    private fun step(event: DownloadEvent) {
+        var effects: List<DownloadEffect> = emptyList()
+        _state.update {
+            val t = ChapterDownloadMachine.reduce(it.download, event)
+            effects = t.effects
+            it.copy(download = t.state)
+        }
+        effects.forEach { effect ->
+            when (effect) {
+                is DownloadEffect.Start -> ChapterDownloadService.download(application, bookId, effect.positions)
+            }
+        }
     }
 
     /** Stop whatever batch is currently downloading this book. */
