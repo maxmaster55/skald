@@ -11,6 +11,17 @@ import android.net.Uri
 import androidx.compose.runtime.Immutable
 import com.skald.domain.tts.narration.Speaker
 
+/**
+ * The chosen voice stopped and narration moved to [active] so the listener keeps
+ * their place. [detail] is the raw engine message, shown only behind "Details".
+ */
+@Immutable
+data class VoiceFallback(
+    val failed: com.skald.domain.tts.TtsEngineId,
+    val active: com.skald.domain.tts.TtsEngineId,
+    val detail: String?
+)
+
 /** What the player is doing, for the UI and the notification. */
 enum class NarrationStatus { IDLE, PREPARING, PLAYING, PAUSED, ENDED, ERROR }
 
@@ -78,7 +89,13 @@ data class NarrationState(
     val speed: Float = 1f,
 
     /** Error message if status is ERROR, null otherwise. */
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+
+    /**
+     * Set while narration continues on a stand-in voice because the chosen one
+     * failed mid-book. Null on the chosen voice.
+     */
+    val fallback: VoiceFallback? = null
 ) {
     val isActive: Boolean
         get() = status == NarrationStatus.PLAYING ||

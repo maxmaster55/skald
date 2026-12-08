@@ -54,6 +54,14 @@ class NarrationController @Inject constructor(
         }
     }
 
+    /** Go back to the voice that failed; see [NarrationSession.retryPreferredVoice]. */
+    fun retryVoice() {
+        scope.launch {
+            runCatching { session.retryPreferredVoice() }
+                .onFailure { exception -> session.setError("Failed to restart the voice: ${exception.message}") }
+        }
+    }
+
     /** See [NarrationSession.preload]. */
     fun preload() = session.preload()
 

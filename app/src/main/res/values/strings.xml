@@ -1111,4 +1111,20 @@
     <string name="reader_back_to_novel">Back to novel</string>
     <string name="reader_caught_up_title">You\'re caught up</string>
     <string name="reader_caught_up_body">Chapter %1$d is the newest one on %2$s. New chapters show on Up next when Skald finds them.</string>
+    <!-- Player (Direction A) -->
+    <string name="player_header_listening">Listening · Ch. %1$d</string>
+    <string name="player_header_paused">Paused · Ch. %1$d</string>
+    <string name="player_header_up_next">Up next · Ch. %1$d</string>
+    <string name="player_preparing_voice">Warming up %1$s voice</string>
+    <string name="player_preparing_voice_sub">First words in a moment</string>
+    <string name="player_buffering_title">Preparing ch. %1$d</string>
+    <string name="player_buffering_sub">Ch. %1$d finished · picks up in a moment</string>
+    <string name="player_voice_stopped">%1$s voice stopped</string>
+    <string name="player_voice_switched">Switched to %1$s so you keep your place.</string>
+    <string name="player_retry_voice">Retry %1$s</string>
+    <string name="player_details">Details</string>
+    <string name="player_hide_details">Hide details</string>
+    <string name="player_error_body">Your place is saved. Press play to try again.</string>
+    <string name="player_system_voice">System voice</string>
+    <string name="player_sleep">Sleep timer</string>
 </resources>
