@@ -78,9 +78,9 @@ class AnalysisPipelineInvariantTest {
             BookRepository::class.java.classLoader,
             arrayOf(BookRepository::class.java)
         ) { _, method, _ ->
-            // getText is a suspend fun returning Result, so its JVM name is
-            // mangled (getText-<hash>) and it returns the boxed Result directly.
-            if (method.name.startsWith("getText-")) Result.success(fixture)
+            // getText is a suspend fun returning Result: its JVM name is mangled
+            // (getText-<hash>) and a success crosses the proxy unboxed, as the bare value.
+            if (method.name.startsWith("getText-")) fixture
             else error("unexpected call ${method.name}")
         } as BookRepository
         return AnalysisContext(Book.default.copy(id = bookId), db, repository)
