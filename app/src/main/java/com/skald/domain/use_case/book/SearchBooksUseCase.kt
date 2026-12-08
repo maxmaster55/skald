@@ -10,14 +10,12 @@ import com.skald.core.log.logE
 import com.skald.core.log.logI
 import com.skald.domain.model.library.Book
 import com.skald.domain.repository.BookRepository
-import com.skald.domain.repository.HistoryRepository
 import javax.inject.Inject
 
 private const val TAG = "SearchBooks"
 
 class SearchBooksUseCase @Inject constructor(
-    private val bookRepository: BookRepository,
-    private val historyRepository: HistoryRepository
+    private val bookRepository: BookRepository
 ) {
 
     suspend operator fun invoke(query: String): List<Book> {
@@ -26,13 +24,7 @@ class SearchBooksUseCase @Inject constructor(
         return bookRepository.searchBooks(query).fold(
             onSuccess = { books ->
                 logI(TAG, "Successfully found [${books.size}] books.")
-                books.map { book ->
-                    val history = historyRepository.getHistoryForBook(book.id).getOrNull()
-
-                    book.copy(
-                        lastOpened = history?.time
-                    )
-                }
+                books
             },
             onFailure = {
                 logE(TAG, "Could not find books with error: ${it.message}")

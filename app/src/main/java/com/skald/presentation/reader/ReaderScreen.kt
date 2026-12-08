@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.parcelize.Parcelize
 import com.skald.core.helpers.calculateProgress
@@ -374,6 +376,10 @@ data class ReaderScreen(
         }
         LaunchedEffect(listState) {
             screenModel.updateProgress(listState)
+        }
+        // Saves are debounced; the app can be killed in the background before the timer fires.
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+            screenModel.onEvent(ReaderEvent.OnSaveProgress)
         }
 
         DisposableEffect(settings.screenOrientation.value) {

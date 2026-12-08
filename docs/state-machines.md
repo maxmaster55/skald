@@ -64,6 +64,11 @@ Invariants: progress is read/written only in `Reading` (`isReading` guards `upda
 Render: `Empty`/`Error` → `ReaderErrorPlaceholder`; `Loading`/`Reading` → `ReaderScaffold`.
 Behaviour change: a parser exception now lands in `Error` instead of leaving the spinner forever.
 
+Progress save effect (`CoalescingWriter`): `Idle` · `Pending(book, timer)`. Scroll stops, slider frames and
+chapter jumps `submit` → Pending (timer restarts); the timer (1 s quiet) or `flush` → one write of the newest
+book → Idle. `OnSaveProgress` (screen `ON_STOP`), `OnLeave` and opening another book flush. A write marks the
+Library/History `DirtyFlag`; those screens refresh once when next shown instead of after every save.
+
 ## Novel page — chapters: `ChaptersMachine`
 
 States: `Loading` · `Searching` · `Content` · `Empty`. Side machine `AnalysisStatus`: `NotLoaded` → `Loaded(progress?)`.

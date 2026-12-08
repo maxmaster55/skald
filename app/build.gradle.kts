@@ -312,6 +312,7 @@ dependencies {
 
     // Fast JVM unit tests (narration logic has no Android dependencies)
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // Fake HTTP server for source request tests (method, path, body)
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // android.jar ships org.json as throwing stubs; tests need the real one

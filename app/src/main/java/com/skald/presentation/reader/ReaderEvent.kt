@@ -42,6 +42,9 @@ sealed class ReaderEvent {
         val progress: Float
     ) : ReaderEvent()
 
+    /** Write the current position now (the screen stopped); drops the save debounce. */
+    data object OnSaveProgress : ReaderEvent()
+
     data class OnRestoreCheckpoint(
         val checkpoint: Checkpoint
     ) : ReaderEvent()

@@ -6,6 +6,7 @@
 
 package com.skald.presentation.library
 
+import com.skald.presentation.core.DirtyFlag
 import android.os.Parcelable
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.ExperimentalMaterialApi
@@ -46,6 +47,10 @@ object LibraryScreen : Screen, Parcelable {
     @IgnoredOnParcel
     val refreshListChannel: Channel<Long> = Channel(Channel.CONFLATED)
 
+    /** Set by the reader on each save; refreshes once when this screen is next shown. */
+    @IgnoredOnParcel
+    val dirty = DirtyFlag()
+
     @IgnoredOnParcel
     val scrollToPageCompositionChannel: Channel<Int> = Channel(Channel.CONFLATED)
 
@@ -60,6 +65,12 @@ object LibraryScreen : Screen, Parcelable {
         val settings = LocalSettings.current
 
         val state = screenModel.state.collectAsStateWithLifecycle()
+
+        LaunchedEffect(Unit) {
+            if (dirty.consume()) {
+                screenModel.onEvent(LibraryEvent.OnRefreshList(loading = false, hideSearch = false))
+            }
+        }
         val settingsState = settingsModel.state.collectAsStateWithLifecycle()
 
         val showDefaultCategory = remember(

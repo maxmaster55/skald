@@ -26,7 +26,7 @@ fun LibraryListLayout(
     LazyColumnWithScrollbar(
         modifier = Modifier.fillMaxSize(),
         scrollbarSettings = ScrollbarData.primaryScrollbar,
-        contentPadding = PaddingValues(8.dp)
+        contentPadding = LibraryContentPadding
     ) {
         // Optional leading item (the resume card), scrolling with the list.
         if (header != null) {
@@ -44,3 +44,9 @@ fun LibraryListLayout(
         }
     }
 }
+
+/**
+ * The floating companion pill sits over the bottom-end of the tab content (74 dp footprint +
+ * 12 dp margin), so the last row needs that much room to scroll clear of it.
+ */
+internal val LibraryContentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 96.dp)

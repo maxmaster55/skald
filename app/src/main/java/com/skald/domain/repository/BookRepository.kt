@@ -13,6 +13,7 @@ import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 
 interface BookRepository {
+    /** Books whose title matches [query], each with [Book.lastOpened] from its latest history entry. */
     suspend fun searchBooks(
         query: String
     ): Result<List<Book>>
