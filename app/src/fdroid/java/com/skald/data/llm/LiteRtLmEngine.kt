@@ -26,6 +26,9 @@ class LiteRtLmEngine(@Suppress("unused") private val cacheDir: File) {
         Backend.CPU to Result.failure(UnsupportedOperationException(UNSUPPORTED))
     )
 
+    /** Nothing is ever resident in this flavor. */
+    fun release() = Unit
+
     private companion object {
         const val UNSUPPORTED = "LiteRT-LM is not part of this build"
     }

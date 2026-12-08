@@ -442,6 +442,10 @@ data class ReaderScreen(
             fullscreen = settings.fullscreen.value
         )
 
+        // Tell the model which mode owns the position before any page commit runs.
+        val paginatedMode = settings.readingMode.value == com.skald.presentation.reader.model.ReaderReadingMode.PAGINATED
+        androidx.compose.runtime.SideEffect { screenModel.setPaginated(paginatedMode) }
+
         ReaderContent(
             book = state.value.book,
             text = state.value.text,

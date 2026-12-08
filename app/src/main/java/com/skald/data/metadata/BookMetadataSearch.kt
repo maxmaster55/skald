@@ -18,7 +18,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -99,9 +102,10 @@ class BookMetadataSearch @Inject constructor(
     suspend fun searchBest(title: String, author: String): Result<BookCandidate?> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val olCandidates = searchOpenLibrary(title, author)
-                val alCandidates = searchAniList(title)
-                val allCandidates = olCandidates + alCandidates
+                val allCandidates = gatherInOrder(
+                    { searchOpenLibrary(title, author) },
+                    { searchAniList(title) }
+                )
                 rankCandidates(allCandidates, title, author).firstOrNull()
             }
         }
@@ -117,15 +121,25 @@ class BookMetadataSearch @Inject constructor(
     suspend fun searchCovers(title: String, author: String): Result<List<BookCandidate>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val all = searchOpenLibrary(title, author) + searchAniList(title) +
-                    // RanobeDB search results carry no authors; enrich them from
-                    // the detail endpoint so applying a candidate never wipes an
-                    // existing author. Bounded by the results limit, so at most
-                    // 1 search + 5 detail requests — inside the 60 req/min cap.
-                    searchRanobeDB(title).map { candidate ->
-                        candidate.copy(authors = ranobeAuthors(candidate.sourceId))
-                    } +
-                    searchWebNovelDB(title)
+                // Providers run in parallel; the cover picker used to wait for the
+                // sum of up to 14 sequential requests. Concatenation order is kept
+                // (OL, AniList, RanobeDB, WebNovelDB) because ranking ties and the
+                // "ranked + rest" order below depend on it.
+                val all = gatherInOrder(
+                    { searchOpenLibrary(title, author) },
+                    { searchAniList(title) },
+                    {
+                        // RanobeDB search results carry no authors; enrich them from
+                        // the detail endpoint so applying a candidate never wipes an
+                        // existing author. Bounded by the results limit, so at most
+                        // 1 search + 5 detail requests — inside the 60 req/min cap.
+                        // Kept sequential within the provider for that cap.
+                        searchRanobeDB(title).map { candidate ->
+                            candidate.copy(authors = ranobeAuthors(candidate.sourceId))
+                        }
+                    },
+                    { searchWebNovelDB(title) }
+                )
                 val withArtwork = all.filter { it.coverUrl != null }
                 val ranked = rankCandidates(withArtwork, title, author)
                 // Ranked ones first, then the rest — a title that scored below the
@@ -659,3 +673,31 @@ internal fun String.cleanBlurb(): String =
 // Test hooks — package-visible for unit tests
 // ──────────────────────────────────────────────────────────────
 
+
+/** Upper bound for one provider's whole chain (RanobeDB is up to 6 requests). */
+internal const val PROVIDER_TIMEOUT_MS = 20_000L
+
+/**
+ * Runs every provider in parallel and concatenates the results in the order given.
+ *
+ * Each provider is isolated: a throw or a timeout yields an empty list for that
+ * provider only, instead of cancelling its siblings (supervisorScope) or failing the
+ * whole search. Caller cancellation still propagates.
+ */
+internal suspend fun <T> gatherInOrder(
+    vararg providers: suspend () -> List<T>,
+    timeoutMs: Long = PROVIDER_TIMEOUT_MS
+): List<T> = supervisorScope {
+    providers.map { provider ->
+        async {
+            try {
+                withTimeoutOrNull(timeoutMs) { provider() }.orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Providers log their own failures; one bad source must not sink the rest.
+                emptyList()
+            }
+        }
+    }.awaitAll().flatten()
+}

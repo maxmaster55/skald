@@ -31,6 +31,8 @@ class Application : Application(), ImageLoaderFactory {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
+        // First, so it also sees Hilt's component setup in super.onCreate().
+        com.skald.core.strict.DebugStrictMode.install()
         super.onCreate()
         com.skald.data.source.SourceKeys.init(this)
         Thread.setDefaultUncaughtExceptionHandler(CrashHandler(this))
