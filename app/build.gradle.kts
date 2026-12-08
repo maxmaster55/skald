@@ -34,10 +34,11 @@ android {
             useSupportLibrary = true
         }
 
-        // sherpa-onnx ships native libs for these ABIs. Dropping x86 keeps the
-        // APK from carrying an emulator-only 40 MB.
+        // Both target phones are arm64, and LiteRT-LM and llama.cpp ship arm64
+        // only. The mascot submodule always builds three ABIs; this filter is
+        // what keeps the other two (and sherpa-onnx's v7a copy) out of the APK.
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 

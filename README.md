@@ -106,6 +106,10 @@ Without Nix: JDK 17, the Android SDK above (point `sdk.dir` in
 `armv7-linux-androideabi` and `x86_64-linux-android` targets, `cargo-ndk`,
 and `ANDROID_NDK_HOME` set to NDK 27.2.12479018.
 
+The APK ships `arm64-v8a` native libraries only (`abiFilters` in
+`app/build.gradle.kts`). The mascot's cargo build still compiles all three
+targets above, so they stay required; packaging drops the other two.
+
 The sherpa-onnx runtime (~47 MB of native libraries) is not committed; the
 `downloadSherpaOnnx` Gradle task fetches it on first build and fails unless its
 SHA-256 matches `sherpaOnnxSha256` in `app/build.gradle.kts`.
