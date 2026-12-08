@@ -15,10 +15,10 @@ import kotlinx.coroutines.flow.firstOrNull
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 
-private val Context.dataStore by preferencesDataStore("data_store")
+internal val Context.appDataStore by preferencesDataStore("data_store")
 
 class DataStoreImpl @Inject constructor(context: Application) : DataStore {
-    private val dataStore = context.dataStore
+    private val dataStore = context.appDataStore
 
     override suspend fun <T> getNullableData(key: Preferences.Key<T>): T? {
         return try {
