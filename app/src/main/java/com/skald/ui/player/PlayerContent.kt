@@ -89,6 +89,8 @@ import com.skald.ui.settings.general.components.currentMascotConfig
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
 import com.skald.domain.tts.narration.Speaker
+import com.skald.ui.common.components.narration.SleepTimerDialog
+import com.skald.ui.common.components.narration.speakerLabel
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlin.math.roundToInt
@@ -596,43 +598,6 @@ private fun ChapterPickerDialog(
             }
         }
     )
-}
-
-@Composable
-private fun SleepTimerDialog(onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                StyledText(stringResource(id = android.R.string.cancel))
-            }
-        },
-        title = { StyledText(stringResource(id = R.string.tts_sleep_timer)) },
-        text = {
-            Column {
-                listOf(0, 5, 15, 30, 45, 60).forEach { minutes ->
-                    TextButton(
-                        onClick = { onPick(minutes) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        StyledText(
-                            text = if (minutes == 0) stringResource(id = R.string.off)
-                            else "$minutes min",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-        }
-    )
-}
-
-@Composable
-private fun speakerLabel(speaker: com.skald.domain.tts.narration.Speaker): String = when (speaker) {
-    is com.skald.domain.tts.narration.Speaker.Narrator -> "Narrator"
-    is com.skald.domain.tts.narration.Speaker.UnknownSpeaker -> "Dialogue"
-    is com.skald.domain.tts.narration.Speaker.Character -> speaker.name
 }
 
 @Composable
