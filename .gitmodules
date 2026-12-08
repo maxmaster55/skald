@@ -1,0 +1,3 @@
+[submodule "libs/material-mascot"]
+	path = libs/material-mascot
+	url = https://github.com/maxmaster55/material-mascot.git

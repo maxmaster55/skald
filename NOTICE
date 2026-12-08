@@ -1,0 +1,15 @@
+Skald
+Copyright (C) 2026 Youssef Elkashef and the Skald contributors
+
+Skald is a fork of Book's Story by Acclorite
+  https://github.com/Acclorite/book-story
+Book's Story is licensed under the GNU General Public License v3.0-only, and
+Skald keeps that license (see LICENSE). Code taken from Book's Story keeps its
+original copyright; its commit history is preserved in this repository.
+
+Third-party components:
+  - material-mascot (MIT)                            libs/material-mascot (git submodule)
+  - sherpa-onnx (Apache-2.0)                          downloaded at build time (downloadSherpaOnnx)
+  - llama.cpp / ggml (MIT)                            built by scripts/build-llama.sh
+  - TensorFlow Lite, MediaPipe Tasks, LiteRT-LM (Apache-2.0)   Maven dependencies
+  - bloub by jeremy-prt (MIT)                         design reference for the mascot

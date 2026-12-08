@@ -410,6 +410,15 @@ class OnlineBookImporter @Inject constructor(
         }
     }
 
-    private fun String.asSafeFileName(): String =
-        replace(UNSAFE_FILE_CHARS, "_").ifBlank { "book" }
+    private fun String.asSafeFileName(): String = safeFileName(this)
+}
+
+/**
+ * A file name for [raw] that stays inside its parent directory. Dots are allowed
+ * (ids like "1.2"), so a name made only of dots ("..") must be replaced too: as a
+ * chapter directory it would resolve to the parent of the books dir.
+ */
+internal fun safeFileName(raw: String): String {
+    val name = raw.replace(UNSAFE_FILE_CHARS, "_")
+    return if (name.isBlank() || name.all { it == '.' }) "book" else name
 }

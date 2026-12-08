@@ -49,7 +49,7 @@ class OnlineSourceRepositoryImpl @Inject constructor(
         sourceIds: List<String>,
         query: String
     ): Flow<Result<List<OnlineBook>>> = flow {
-        val ids = sourceIds.distinct().filter { it in sourcesById }
+        val ids = sourceIds.distinct().filter { sourcesById[it]?.isEnabled == true }
         if (ids.isEmpty()) {
             emit(Result.success(emptyList()))
             return@flow

@@ -166,8 +166,8 @@ class EmbeddingEngineProvider @Inject constructor(
                     modelFile = modelFile,
                     id = model.id,
                     dimension = model.dimension,
-                    // OpenCL remains available as a safe in-process path when
-                    // Vulkan is not proven. Vulkan always stays in :llamavk.
+                    // In-process GPU layers apply only to backends built in (no OpenCL;
+                    // ggml falls back to the CPU). Vulkan always stays in :llamavk.
                     gpuLayers = if (useVulkan) 0 else analyzers.gpuLayers(isolateAware = false),
                     isolatedVulkan = isolate.takeIf { useVulkan }
                 ).also {

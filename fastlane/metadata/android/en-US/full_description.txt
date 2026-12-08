@@ -1,10 +1,16 @@
-Book's Story — Material You eBook reader built with Jetpack Compose. Free & Open source & Ad-free, with extensive customization options and support for multiple file formats.
+Skald is an eBook reader built for listening. It reads your books aloud with neural voices that run entirely on your phone: no account, no cloud, no tracking.
 
-Main Features:
-* Storage Access Framework
-* 7 supported file formats(.pdf, .txt, .epub, .fb2, .html, .htm, .md)
-* Material You design with unique themes and color presets
-* Organized Library with custom categories and chapters in the Reader
-* Highly customizable
+<b>Features</b>
+<ul>
+<li>Opens EPUB, PDF, FB2, TXT, HTML and Markdown through the Storage Access Framework</li>
+<li>Neural text-to-speech on the device (Kokoro, Piper, Matcha, Kitten voices, downloaded on demand), with the system TextToSpeech engine as a built-in fallback</li>
+<li>Background playback with lock-screen and headset controls</li>
+<li>Per-character voices and on-device semantic search over a book</li>
+<li>Online catalogs (Project Gutenberg and novel sites) to find and import books</li>
+<li>A living companion bot that reacts while it reads along with you</li>
+<li>Material You design, themes and a customizable reader</li>
+</ul>
 
-Enjoy a sleek, customizable reading app with modern design, built with Jetpack Compose. It’s open-source, offering you a personalized, ad-free journey through your favorite books!
+Voice and language models are downloaded only when you choose them. Two online sources (NovelCool, Rulate) need an API key you enter yourself under Settings; they stay off until you do.
+
+Skald is a fork of Book's Story by Acclorite and is licensed under the GPL-3.0.
