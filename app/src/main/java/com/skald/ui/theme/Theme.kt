@@ -12,8 +12,6 @@ import android.view.View
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.Shapes
-import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
@@ -57,16 +55,13 @@ fun BookStoryTheme(
     )
     val animatedColorScheme = animateColorScheme(targetColorScheme = colorScheme)
 
-    // Expressive theme, stock shapes/typography/colors: this opts every
-    // built-in Material3 component (buttons, sheets, top bars, switches...)
-    // into spring-based motion via LocalMotionScheme, with zero change to
-    // how anything currently looks. Colors and shapes stay exactly what they
-    // were — the existing 18-palette theme system is untouched.
+    // Expressive motion opts every built-in Material3 component into
+    // spring-based motion; Figtree type and pill/nested shapes are Direction A.
     MaterialExpressiveTheme(
         colorScheme = animatedColorScheme,
         motionScheme = MotionScheme.expressive(),
-        shapes = Shapes(),
-        typography = Typography(),
+        shapes = SkaldShapes,
+        typography = SkaldTypography,
         content = content
     )
 }

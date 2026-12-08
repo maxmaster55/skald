@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,16 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skald.R
@@ -40,6 +36,7 @@ import com.skald.domain.model.history.History
 import com.skald.ui.common.components.common.AsyncCoverImage
 import com.skald.ui.common.components.common.IconButton
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.components.cover.GeneratedCover
 import com.skald.ui.common.helpers.noRippleClickable
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -87,16 +84,12 @@ fun LazyItemScope.HistoryItem(
                             .clip(RoundedCornerShape(10.dp))
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Default.Image,
-                        contentDescription = stringResource(
-                            id = R.string.cover_image_not_found_content_desc
-                        ),
+                    GeneratedCover(
+                        title = historyEntry.book.title,
+                        author = historyEntry.book.author.asString(),
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth(0.7f)
-                            .aspectRatio(1f),
-                        tint = MaterialTheme.colorScheme.surfaceContainerHigh
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(10.dp))
                     )
                 }
             }

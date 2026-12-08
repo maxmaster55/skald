@@ -8,26 +8,20 @@ package com.skald.ui.book_info
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.skald.R
 import com.skald.domain.model.library.Book
 import com.skald.presentation.book_info.BookInfoEvent
 import com.skald.ui.common.components.common.AsyncCoverImage
+import com.skald.ui.common.components.cover.GeneratedCover
 import com.skald.ui.common.helpers.noRippleClickable
 
 @Composable
@@ -59,14 +53,12 @@ fun BookInfoLayoutInfoCover(
                     .clip(MaterialTheme.shapes.medium)
             )
         } else {
-            Icon(
-                imageVector = Icons.Default.Image,
-                contentDescription = stringResource(id = R.string.cover_image_not_found_content_desc),
+            GeneratedCover(
+                title = book.title,
+                author = book.author.asString(),
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth(0.7f)
-                    .aspectRatio(1f),
-                tint = MaterialTheme.colorScheme.surfaceContainerHigh
+                    .fillMaxSize()
+                    .clip(MaterialTheme.shapes.large)
             )
         }
     }
