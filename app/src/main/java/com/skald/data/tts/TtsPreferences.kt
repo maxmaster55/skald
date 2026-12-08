@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Application.ttsDataStore: DataStore<Preferences> by preferencesDataStore("tts")
+internal val Application.ttsDataStore: DataStore<Preferences> by preferencesDataStore("tts")
 
 /**
  * Narration preferences, kept in their own store rather than mixed into the
