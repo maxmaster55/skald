@@ -98,6 +98,8 @@ import com.skald.domain.model.analysis.SearchResult
 import com.skald.presentation.chat.ChatBook
 import com.skald.presentation.chat.ChatMessage
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.main.inSlot
+import com.skald.ui.main.mascotSlot
 import com.skald.ui.settings.general.components.currentMascotConfig
 import com.maxmaster.materialmascot.live.LocalShakeDizzy
 import com.maxmaster.materialmascot.live.dizzyWobble
@@ -227,8 +229,9 @@ fun ChatContent(
                             MaterialBot(
                                 modifier = Modifier
                                     .padding(8.dp)
-                                    .dizzyWobble(dizzy, enabled = chatMascotConfig.motion),
-                                config = chatMascotConfig.copy(size = 40.dp),
+                                    .dizzyWobble(dizzy, enabled = chatMascotConfig.motion)
+                                    .mascotSlot(40.dp),
+                                config = chatMascotConfig.copy(size = 40.dp).inSlot(),
                                 contentDescription = stringResource(R.string.chat_mascot_content_desc)
                             )
                         }
@@ -440,7 +443,11 @@ fun ChatContent(
                             textColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                MaterialBot(config = mascotConfig.copy(size = 42.dp), contentDescription = null)
+                                MaterialBot(
+                                    modifier = Modifier.mascotSlot(42.dp),
+                                    config = mascotConfig.copy(size = 42.dp).inSlot(),
+                                    contentDescription = null
+                                )
                                 Spacer(Modifier.width(4.dp))
                                 ThinkingIndicator()
                             }

@@ -5,11 +5,13 @@
   ~ SPDX-License-Identifier: GPL-3.0-only
   -->
 
-<!-- One animation frame of the widget flipper; the provider swaps the src. -->
+<!-- One animation frame of the widget flipper; the provider swaps the src.
+     No padding: the Rust renderer already keeps 40% of the bitmap half-side
+     around the ball for ears, props and motion, and a RemoteViews image cannot
+     overflow its view, so padding only shrinks the ball. -->
 <ImageView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/bot_widget_frame_img"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="10dp"
     android:scaleType="fitCenter"
     android:contentDescription="@string/bot_widget_content_desc" />
