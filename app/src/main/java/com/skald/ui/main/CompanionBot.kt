@@ -51,11 +51,10 @@ fun CompanionBot(
     LiveBot(
         config = configured.copy(
             enabled = true,
-            size = size,
             color = color ?: configured.color,
             eyeColor = eyeColor ?: configured.eyeColor
-        ),
-        modifier = modifier,
+        ).inSlot(),
+        modifier = modifier.mascotSlot(size),
         state = effectiveState,
         contentDescription = contentDescription,
         onClick = onClick

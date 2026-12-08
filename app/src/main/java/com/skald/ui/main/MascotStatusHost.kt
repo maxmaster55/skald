@@ -146,7 +146,7 @@ fun MascotStatusHost(
                 } else {
                     // Idle is the bot alone over whatever is behind it: no
                     // pill, no clip. The box reserves the silhouette's real
-                    // footprint — the library draws the bot 1.27x `size`, ears
+                    // footprint — [MascotSlot] draws the ball 1.27x `size`, ears
                     // included — so nothing crops the ears.
                     Modifier.size(BOT_FOOTPRINT)
                 }
@@ -187,7 +187,7 @@ fun MascotStatusHost(
  *
  * [animateContentSize] clips to whatever size it is animating — there is no
  * way to opt out of that in this Compose version — so this footprint has to
- * fit everything the bot ever paints outside [BOT_SIZE] itself: the library
+ * fit everything the bot ever paints outside [BOT_SIZE] itself: [MascotSlot]
  * draws the ball, cat ears included, at `size * 100/158` radius (~53.3dp for
  * a 42dp bot), and a shake reaction on top of that wobbles the whole thing by
  * up to 7dp of translation and 14° of rotation (see `ShakeDizzy.kt`). Sized
