@@ -53,10 +53,11 @@ class OnDeviceLlm @Inject constructor(
 
     /**
      * The GPU path, for models that are LiteRT-LM bundles rather than GGUF.
-     * Built once because it only holds a cache directory; the heavy engine
-     * inside it is created and freed per question.
+     * The heavy engine inside it is kept between questions and freed by
+     * [release] on the same idle timer as the llama.cpp handle.
      */
-    private val liteRtLm by lazy { LiteRtLmEngine(application.cacheDir.resolve("litertlm")) }
+    private val liteRtLmLazy = lazy { LiteRtLmEngine(application.cacheDir.resolve("litertlm")) }
+    private val liteRtLm by liteRtLmLazy
 
     private var handle: Long = 0L
 
@@ -85,7 +86,11 @@ class OnDeviceLlm @Inject constructor(
             // download rather than a preference to honour.
             if (modelFile.isLiteRtLmModel()) {
                 val answer = liteRtLm.generate(modelFile, prompt)
+                scheduleIdleRelease()
                 if (answer.getOrNull()?.isNotBlank() == true) return@withLock answer
+                // Not answering: give the LiteRT engine back before loading a
+                // GGUF copy beside it.
+                liteRtLm.release()
 
                 // LiteRT bundles are picky about the device in ways that cannot
                 // be predicted from the file — a wrong prefill shape refuses to
@@ -185,7 +190,10 @@ class OnDeviceLlm @Inject constructor(
         return if (wanted && accelerators.isNotEmpty()) GPU_LAYERS else 0
     }
 
-    /** Hands the model's native memory back. The next call reloads it. */
+    /**
+     * Hands the model's native memory back (llama.cpp handle and any resident
+     * LiteRT-LM engine). The next call reloads it. Callers hold [mutex].
+     */
     fun release() {
         synchronized(this) {
             if (handle != 0L) {
@@ -193,6 +201,7 @@ class OnDeviceLlm @Inject constructor(
                 handle = 0L
             }
         }
+        if (liteRtLmLazy.isInitialized()) liteRtLm.release()
     }
 
     /**

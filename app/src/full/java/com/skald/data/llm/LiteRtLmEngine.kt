@@ -49,18 +49,71 @@ class LiteRtLmEngine(private val cacheDir: File) {
         get() = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
 
     /**
-     * Answers [prompt] with [modelFile], preferring the GPU.
+     * The one resident engine, keyed by model path and backend.
      *
-     * The engine is built and torn down per call, matching what the llama.cpp
-     * path already does: a resident model is half a gigabyte or more, and a
-     * background deep scan holding its own copy at the same time is where a
-     * phone starts killing processes.
+     * Building and initialising an Engine costs seconds, and it used to happen on
+     * every question. It is now kept between questions and handed back by
+     * [release], which [OnDeviceLlm] calls on the same idle timer (and under the
+     * same mutex) that frees the llama.cpp handle — so the memory profile matches
+     * the GGUF path: held for a conversation, returned when the reader goes quiet.
+     *
+     * Not thread-safe on its own: every caller holds OnDeviceLlm's mutex.
+     */
+    private var cached: Engine? = null
+    private var cachedKey: String? = null
+
+    /**
+     * Models whose GPU attempt wedged. The abandoned thread is still inside JNI
+     * on that engine, so the GPU is not tried again for them this process.
+     */
+    private val wedgedOnGpu = mutableSetOf<String>()
+
+    /**
+     * Answers [prompt] with [modelFile], preferring the GPU.
      */
     suspend fun generate(modelFile: File, prompt: String): Result<String> = runCatching {
-        gpuAttempt(modelFile, prompt) ?: withContext(Dispatchers.IO) {
-            run(modelFile, prompt, Backend.CPU())
+        val gpuAnswer = if (modelFile.absolutePath in wedgedOnGpu) null else gpuAttempt(modelFile, prompt)
+        gpuAnswer ?: withContext(Dispatchers.IO) {
+            ask(engineFor(modelFile, Backend.CPU(), CPU), prompt, CPU)
         }
-    }.onFailure { logE(TAG, "Generation failed: ${it.message}") }
+    }.onFailure {
+        logE(TAG, "Generation failed: ${it.message}")
+        // A failed engine may be half-initialised; never reuse it.
+        release()
+    }
+
+    /** Closes the resident engine, if any. The next question builds a new one. */
+    fun release() {
+        val engine = cached
+        cached = null
+        cachedKey = null
+        engine?.let { runCatching { it.close() } }
+    }
+
+    /** The cached engine for [modelFile] on [backend], building (and replacing) it if needed. */
+    private fun engineFor(modelFile: File, backend: Backend, backendName: String): Engine {
+        val key = keyOf(modelFile, backendName)
+        cached?.let { if (cachedKey == key) return it }
+        // One resident engine at most: a GPU and a CPU copy side by side doubles peak RAM.
+        release()
+        val engine = buildEngine(modelFile, backend)
+        cached = engine
+        cachedKey = key
+        return engine
+    }
+
+    private fun keyOf(modelFile: File, backendName: String) = "${modelFile.absolutePath}|$backendName"
+
+    private fun buildEngine(modelFile: File, backend: Backend): Engine {
+        val engine = newEngine(modelFile, backend)
+        try {
+            engine.initialize()
+        } catch (e: Throwable) {
+            runCatching { engine.close() }
+            throw e
+        }
+        return engine
+    }
 
     /**
      * The GPU attempt, or null if it failed or wedged.
@@ -79,13 +132,32 @@ class LiteRtLmEngine(private val cacheDir: File) {
      * upstream ever makes the native call interruptible.
      */
     private suspend fun gpuAttempt(modelFile: File, prompt: String): String? = coroutineScope {
+        val key = keyOf(modelFile, GPU)
+        val reused = if (cachedKey == key) cached else null
+        // Free whatever else is resident (a CPU copy) before building a GPU one,
+        // and take the GPU engine out of the cache while the attempt runs: if it
+        // wedges, its thread is still inside JNI on it and nothing may touch it again.
+        if (reused == null) release()
+        cached = null
+        cachedKey = null
         val attempt = async(Dispatchers.IO + NonCancellable) {
-            runCatching { run(modelFile, prompt, Backend.GPU()) }
+            var engine: Engine? = reused
+            try {
+                val built = engine ?: buildEngine(modelFile, Backend.GPU()).also { engine = it }
+                Result.success(built to ask(built, prompt, GPU))
+            } catch (e: Throwable) {
+                engine?.let { runCatching { it.close() } }
+                Result.failure(e)
+            }
         }
         val outcome = withTimeoutOrNull(GPU_TIMEOUT_MS) { attempt.await() }
         when {
             outcome == null -> {
                 logE(TAG, "GPU backend produced nothing in ${GPU_TIMEOUT_MS}ms; falling back to CPU")
+                // Abandoned with its thread, never closed (that would free memory
+                // the wedged native call is using). Skip the GPU for this model
+                // from now on rather than wedge, and leak, a second engine.
+                wedgedOnGpu += modelFile.absolutePath
                 null
             }
             outcome.isFailure -> {
@@ -95,7 +167,12 @@ class LiteRtLmEngine(private val cacheDir: File) {
             // An empty string counts as a failure: a wedged engine that does
             // return gives back nothing, and passing that up would surface as
             // a blank answer rather than a CPU retry.
-            else -> outcome.getOrNull()?.takeIf { it.isNotBlank() }
+            else -> {
+                val (engine, answer) = outcome.getOrThrow()
+                cached = engine
+                cachedKey = key
+                answer.takeIf { it.isNotBlank() }
+            }
         }
     }
 
@@ -129,8 +206,33 @@ class LiteRtLmEngine(private val cacheDir: File) {
             }
         }
 
-    private fun run(modelFile: File, prompt: String, backend: Backend): String {
-        val engine = Engine(
+    /** One-shot engine for [probe], which must measure a cold build on each backend. */
+    private fun run(modelFile: File, prompt: String, backend: Backend): String =
+        newEngine(modelFile, backend).use {
+            it.initialize()
+            ask(it, prompt, backend.toString())
+        }
+
+    private fun ask(engine: Engine, prompt: String, backendName: String): String {
+        val startedAt = System.nanoTime()
+        return engine.createConversation().use { conversation ->
+            // Message.toString() is a debug rendering, not the reply. The
+            // text lives in the Content.Text parts, and a reply can carry
+            // more than one.
+            val answer = conversation.sendMessage(prompt).contents.contents
+                .filterIsInstance<Content.Text>()
+                .joinToString("") { it.text }
+            android.util.Log.i(
+                TAG,
+                "backend=$backendName elapsed=%dms chars=%d"
+                    .format((System.nanoTime() - startedAt) / 1_000_000, answer.length)
+            )
+            answer
+        }
+    }
+
+    private fun newEngine(modelFile: File, backend: Backend): Engine =
+        Engine(
             EngineConfig(
                 modelPath = modelFile.absolutePath,
                 backend = backend,
@@ -145,28 +247,11 @@ class LiteRtLmEngine(private val cacheDir: File) {
                 cacheDir = cacheDir.absolutePath
             )
         )
-        return engine.use {
-            val startedAt = System.nanoTime()
-            it.initialize()
-            it.createConversation().use { conversation ->
-                // Message.toString() is a debug rendering, not the reply. The
-                // text lives in the Content.Text parts, and a reply can carry
-                // more than one.
-                val answer = conversation.sendMessage(prompt).contents.contents
-                    .filterIsInstance<Content.Text>()
-                    .joinToString("") { it.text }
-                android.util.Log.i(
-                    TAG,
-                    "backend=$backend elapsed=%dms chars=%d"
-                        .format((System.nanoTime() - startedAt) / 1_000_000, answer.length)
-                )
-                answer
-            }
-        }
-    }
 
     private companion object {
         const val TAG = "SkaldLiteRtLm"
+        const val GPU = "GPU"
+        const val CPU = "CPU"
 
         /**
          * Generous, because the first GPU call compiles OpenCL kernels and that

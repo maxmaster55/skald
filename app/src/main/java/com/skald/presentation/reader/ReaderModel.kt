@@ -111,9 +111,23 @@ class ReaderModel @Inject constructor(
         HistoryScreen.dirty.mark()
     }
 
+    /**
+     * True while the reader shows pages. The list is never laid out then, and its
+     * layoutInfo can be stale from an earlier continuous session, so position and
+     * progress must come from the pager's index instead.
+     */
+    @Volatile
+    private var paginated = false
+
+    /** Called by the screen whenever the reading mode changes. */
+    fun setPaginated(value: Boolean) {
+        paginated = value
+    }
+
     /** Copies the list's visible position into the book. Continuous mode only: paginated never lays the list out. */
     private suspend fun captureListPosition(): Book? {
         if (
+            paginated ||
             !_state.value.phase.isReading ||
             restoreUnsettled ||
             _state.value.listState.layoutInfo.totalItemsCount == 0 ||
@@ -898,6 +912,12 @@ class ReaderModel @Inject constructor(
     }
 
     private fun calculateProgress(firstVisibleItemIndex: Int? = null): Float {
+        // Paginated: the list is not composed (or holds stale layout from an
+        // earlier continuous session), so the explicit index is the only truth.
+        if (paginated && firstVisibleItemIndex != null) {
+            if (!_state.value.phase.isReading || _state.value.text.isEmpty()) return _state.value.book.progress
+            return paginatedProgress(firstVisibleItemIndex, _state.value.text.lastIndex)
+        }
         if (
             !_state.value.phase.isReading ||
             _state.value.listState.layoutInfo.totalItemsCount == 0 ||
@@ -915,6 +935,15 @@ class ReaderModel @Inject constructor(
         return (firstVisibleItemIndex ?: _state.value.listState.firstVisibleItemIndex)
             .div(_state.value.text.lastIndex.toFloat())
             .coerceAndPreventNaN()
+    }
+
+    internal companion object ProgressMath {
+        /** `index / lastIndex`, 1f at or after the last block, 0f for an empty book. */
+        fun paginatedProgress(index: Int, lastIndex: Int): Float {
+            if (lastIndex <= 0) return 0f
+            if (index >= lastIndex) return 1f
+            return (index.coerceAtLeast(0) / lastIndex.toFloat()).coerceIn(0f, 1f)
+        }
     }
 
     private suspend inline fun <T> MutableStateFlow<T>.update(function: (T) -> T) {

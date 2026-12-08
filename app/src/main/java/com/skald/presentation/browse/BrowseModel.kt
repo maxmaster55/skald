@@ -55,6 +55,10 @@ class BrowseModel @Inject constructor(
     private val mutex = Mutex()
     private val refreshMutex = Mutex()
 
+    /** Set once Browse has asked for its list; until then nothing walks SAF. */
+    @Volatile
+    private var listRequested = false
+
     private val _state = MutableStateFlow(BrowseState())
     val state = _state.asStateFlow()
 
@@ -65,6 +69,9 @@ class BrowseModel @Inject constructor(
         /* Observe channel - - - - - - - - - - - */
         viewModelScope.launch {
             BrowseScreen.refreshListChannel.receiveAsFlow().collectLatest {
+                // Before the first Browse visit there is nothing on screen to
+                // refresh; that visit runs the walk itself.
+                if (!listRequested) return@collectLatest
                 onEvent(
                     BrowseEvent.OnRefreshList(
                         loading = _state.value.isLoading,
@@ -73,14 +80,9 @@ class BrowseModel @Inject constructor(
                 )
             }
         }
-        /* Initial load - - - - - - - - - - - - */
-        onEvent(
-            BrowseEvent.OnRefreshList(
-                loading = true,
-                hideSearch = false
-            )
-        )
-        /* - - - - - - - - - - - - - - - - - - - */
+        // No initial load here. This model is created with the activity on
+        // every cold start, and the SAF walk competed with the Library load.
+        // BrowseScreen's first composition requests the list instead.
     }
 
     private var refreshJob: Job? = null
@@ -91,6 +93,7 @@ class BrowseModel @Inject constructor(
         viewModelScope.launch {
             when (event) {
                 is BrowseEvent.OnRefreshList -> {
+                    listRequested = true
                     refreshMutex.withLock {
                         // Never let expensive SAF directory walks overlap. Wait for
                         // the superseded scan to stop before starting its replacement.

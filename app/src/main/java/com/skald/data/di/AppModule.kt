@@ -22,6 +22,7 @@ import org.commonmark.parser.Parser
 import com.skald.data.images.CharacterImageSearch
 import com.skald.data.local.room.BookDatabase
 import com.skald.data.local.room.DatabaseHelper
+import com.skald.data.local.room.DefaultCategoryCallback
 import javax.inject.Singleton
 
 @Module
@@ -68,8 +69,10 @@ object AppModule {
             DatabaseHelper.MANUAL_MIGRATION_14_15, // remove author nullability from BookEntity
             DatabaseHelper.MANUAL_MIGRATION_15_16, // merge CategoryEntity and CategorySortEntity
             DatabaseHelper.MANUAL_MIGRATION_23_24, // drop zero vectors, re-embed short indexes
-        ).allowMainThreadQueries().build().also { database ->
-            database.categoryDao.ensureDefaultCategory()
-        }
+        )
+            // No allowMainThreadQueries(): every DAO method is suspend or Flow, and the
+            // default-category insert now runs in onOpen on Room's own thread.
+            .addCallback(DefaultCategoryCallback)
+            .build()
     }
 }

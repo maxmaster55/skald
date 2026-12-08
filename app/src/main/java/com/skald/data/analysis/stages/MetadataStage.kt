@@ -77,7 +77,9 @@ class MetadataStage(
         }
 
         var description: String? = null
-        var coverUrl: String? = bestMatch.coverUrl
+        // Only fetch a cover when the book has none: a book that only lacked a
+        // blurb must keep its embedded or user-picked cover.
+        val coverUrl: String? = bestMatch.coverUrl.takeIf { needsCover }
         val matchedTitle = bestMatch.title
 
         // Fetch description from Open Library if the match came from there.
@@ -106,10 +108,17 @@ class MetadataStage(
         val current = bookRepository.getBook(book.id).getOrNull()
         current?.let { bookRepository.updateBook(
             it.copy(
-                description = description ?: it.description,
-                coverImage = coverUri ?: it.coverImage
+                // Existing values win, including ones the user set while
+                // this stage was running.
+                description = it.description?.takeIf { d -> d.isNotBlank() } ?: description,
+                coverImage = it.coverImage ?: coverUri
             )
         ) }
+        // A cover appeared meanwhile (user pick), or the book is gone: don't
+        // leave our download on disk.
+        if (coverUri != null && (current == null || current.coverImage != null)) {
+            coverImageHandler.deleteCover(coverUri)
+        }
 
         logD(TAG, "[${book.id}] matched \"$matchedTitle\" (${bestMatch.source}) cover=${coverUri != null}")
         report(StageProgress(1, 1, matchedTitle))
