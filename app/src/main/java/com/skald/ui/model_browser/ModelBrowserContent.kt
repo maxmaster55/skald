@@ -53,7 +53,9 @@ import com.skald.data.models.HuggingFaceFile
 import com.skald.data.models.RecommendationTier
 import com.skald.data.models.HuggingFaceRepo
 import com.skald.data.models.HuggingFaceSuggestion
+import com.skald.presentation.model_browser.HubSearch
 import com.skald.presentation.model_browser.ModelBrowserState
+import com.skald.presentation.model_browser.RepoFiles
 import com.skald.ui.common.components.common.SearchTextField
 import com.skald.ui.common.components.common.StyledText
 
@@ -78,11 +80,12 @@ fun ModelBrowserContent(
     onCancelDownload: () -> Unit,
     onBack: () -> Unit
 ) {
+    val openRepo = (state.repoFiles as? RepoFiles.Open)?.repo
     Scaffold(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = { if (state.openRepo != null) onCloseRepo() else onBack() }) {
+                    IconButton(onClick = { if (openRepo != null) onCloseRepo() else onBack() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.go_back_content_desc)
@@ -90,9 +93,9 @@ fun ModelBrowserContent(
                     }
                 },
                 title = {
-                    if (state.openRepo != null) {
+                    if (openRepo != null) {
                         StyledText(
-                            text = state.openRepo.id,
+                            text = openRepo.id,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1
                         )
@@ -117,7 +120,7 @@ fun ModelBrowserContent(
             // Above the results rather than in the toolbar: the tags change what a
             // search returns, so they belong where the results are, not tucked
             // behind the field that only holds the words.
-            if (state.openRepo == null) {
+            if (openRepo == null) {
                 item(key = "job-tags") {
                     JobTags(selected = state.kinds, onToggle = onToggleKind)
                 }
@@ -132,7 +135,7 @@ fun ModelBrowserContent(
                 }
             }
 
-            if (state.openRepo == null) {
+            if (openRepo == null) {
                 // The curated handful stays on top of an untouched page: they are
                 // the ones verified to load in this app, which is not something
                 // the Hub's download count can tell you.
@@ -163,45 +166,35 @@ fun ModelBrowserContent(
                     }
                 }
 
-                if (state.searching) {
-                    item(key = "loading") { LoadingItem() }
-                }
-
-                state.error?.let { error ->
-                    item(key = "error") { ErrorItem(error) }
-                }
-
-                if (state.repos.isEmpty() && !state.searching && state.error == null) {
-                    item(key = "empty") {
-                        EmptyHint(
-                            text = stringResource(
-                                if (state.searched) R.string.model_browser_no_results
-                                else R.string.model_browser_hint
-                            )
-                        )
+                when (val search = state.search) {
+                    is HubSearch.Searching -> item(key = "loading") { LoadingItem() }
+                    is HubSearch.Failed -> item(key = "error") { ErrorItem(search.message) }
+                    HubSearch.NotSearched -> item(key = "empty") {
+                        EmptyHint(text = stringResource(R.string.model_browser_hint))
+                    }
+                    is HubSearch.Results -> if (search.repos.isEmpty()) {
+                        item(key = "empty") { EmptyHint(text = stringResource(R.string.model_browser_no_results)) }
                     }
                 }
 
-                itemsIndexed(state.repos, key = { _, repo -> repo.id }) { index, repo ->
+                itemsIndexed(state.search.repos, key = { _, repo -> repo.id }) { index, repo ->
                     RepoRow(repo = repo, rank = index + 1, onOpenRepo = onOpenRepo)
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                     )
                 }
             } else {
-                if (state.loadingFiles) {
-                    item(key = "loading") { LoadingItem() }
+                val repoFiles = state.repoFiles
+                when (repoFiles) {
+                    is RepoFiles.Loading -> item(key = "loading") { LoadingItem() }
+                    is RepoFiles.Failed -> item(key = "error") { ErrorItem(repoFiles.message) }
+                    is RepoFiles.Loaded -> if (repoFiles.files.isEmpty()) {
+                        item(key = "no-files") { EmptyHint(stringResource(R.string.model_browser_no_files)) }
+                    }
+                    RepoFiles.Closed -> Unit
                 }
 
-                state.error?.let { error ->
-                    item(key = "error") { ErrorItem(error) }
-                }
-
-                if (state.files.isEmpty() && !state.loadingFiles && state.error == null) {
-                    item(key = "no-files") { EmptyHint(stringResource(R.string.model_browser_no_files)) }
-                }
-
-                items(state.files, key = { it.fileName }) { file ->
+                items((repoFiles as? RepoFiles.Loaded)?.files.orEmpty(), key = { it.fileName }) { file ->
                     FileRow(
                         file = file,
                         recommendation = state.fileRecommendations[file.fileName] ?: RecommendationTier.COMPATIBLE,
