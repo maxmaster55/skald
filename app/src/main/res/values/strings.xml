@@ -399,6 +399,7 @@
     <string name="yellow2_theme">Makemake</string>
     <string name="aqua_theme">Uranus</string>
     <string name="gray_theme">Iapetus</string>
+    <string name="peach_theme">Peach Sorbet</string>
 
     <!-- Toast messages -->
     <string name="press_again_toast">Press back again to exit</string>

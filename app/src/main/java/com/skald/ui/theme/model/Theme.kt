@@ -14,6 +14,7 @@ enum class Theme(
     val hasThemeContrast: Boolean,
     @StringRes val title: Int
 ) {
+    PEACH(hasThemeContrast = false, title = R.string.peach_theme),
     DYNAMIC(hasThemeContrast = false, title = R.string.dynamic_theme),
     BLUE(hasThemeContrast = true, title = R.string.blue_theme),
     GREEN(hasThemeContrast = true, title = R.string.green_theme),
@@ -36,7 +37,7 @@ enum class Theme(
         fun entries(): List<Theme> {
             return when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> entries
-                else -> entries.dropWhile { it == DYNAMIC }
+                else -> entries.filterNot { it == DYNAMIC }
             }
         }
     }

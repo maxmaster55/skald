@@ -25,6 +25,17 @@ android {
     namespace = "com.skald"
     compileSdk = 36
 
+    testOptions {
+        unitTests {
+            // Screenshot tests need real fonts and resources in Robolectric.
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("roborazzi.test.record", "true")
+                it.systemProperty("skald.shots.dir", layout.buildDirectory.dir("outputs/roborazzi").get().asFile.path)
+            }
+        }
+    }
+
     // Default configuration
     defaultConfig {
         applicationId = "com.skald"
@@ -320,6 +331,11 @@ dependencies {
     // In-memory Room for DAO/stage tests on the JVM
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+    // Screenshot tests: Compose rendered by Robolectric's native graphics, no device
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.46.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.46.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4:1.9.3")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.9.3")
 
     // On-device instrumentation (TTS has to be measured on real hardware)
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

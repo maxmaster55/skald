@@ -11,14 +11,12 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -37,6 +35,7 @@ import com.skald.core.helpers.calculateProgress
 import com.skald.presentation.library.model.SelectableBook
 import com.skald.ui.common.components.common.AsyncCoverImage
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.components.cover.GeneratedCover
 
 @Composable
 fun LibraryListItem(
@@ -89,14 +88,12 @@ fun LibraryListItem(
                         .clip(MaterialTheme.shapes.small)
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Default.Image,
-                    contentDescription = stringResource(id = R.string.cover_image_not_found_content_desc),
+                GeneratedCover(
+                    title = book.data.title,
+                    author = book.data.author.asString(),
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxWidth(0.7f)
-                        .aspectRatio(1f),
-                    tint = MaterialTheme.colorScheme.surfaceContainerHigh
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.small)
                 )
             }
         }

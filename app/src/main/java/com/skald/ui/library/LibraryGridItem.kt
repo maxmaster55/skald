@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -44,6 +43,7 @@ import com.skald.presentation.library.model.LibraryTitlePosition
 import com.skald.presentation.library.model.SelectableBook
 import com.skald.ui.common.components.common.AsyncCoverImage
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.components.cover.GeneratedCover
 
 @Composable
 fun LibraryGridItem(
@@ -101,16 +101,12 @@ fun LibraryGridItem(
                         .clip(MaterialTheme.shapes.medium)
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Default.Image,
-                    contentDescription = stringResource(
-                        id = R.string.cover_image_not_found_content_desc
-                    ),
+                GeneratedCover(
+                    title = book.data.title,
+                    author = book.data.author.asString(),
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxWidth(0.7f)
-                        .aspectRatio(1f),
-                    tint = MaterialTheme.colorScheme.surfaceContainerHigh
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.medium)
                 )
             }
 

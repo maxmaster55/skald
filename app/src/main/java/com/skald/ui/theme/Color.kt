@@ -18,6 +18,7 @@ import com.skald.ui.theme.color.greenGrayTheme
 import com.skald.ui.theme.color.greenTheme
 import com.skald.ui.theme.color.lavenderTheme
 import com.skald.ui.theme.color.marshTheme
+import com.skald.ui.theme.color.peachTheme
 import com.skald.ui.theme.color.pink2Theme
 import com.skald.ui.theme.color.pinkTheme
 import com.skald.ui.theme.color.purpleGrayTheme
@@ -38,6 +39,8 @@ fun colorScheme(
     themeContrast: ThemeContrast
 ): ColorScheme {
     val colorScheme = when (theme) {
+        Theme.PEACH -> peachTheme(isDark = darkTheme)
+
         Theme.DYNAMIC -> {
             /* Dynamic Theme */
             dynamicTheme(isDark = darkTheme)
