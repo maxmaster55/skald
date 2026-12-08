@@ -29,7 +29,7 @@ class NnApiEmbeddingEngine(
 
     override suspend fun isReady(): Boolean = false
 
-    override suspend fun embed(text: String): FloatArray =
+    override suspend fun embed(text: String): FloatArray? =
         throw UnsupportedOperationException("TFLite is not part of this build")
 
     companion object {

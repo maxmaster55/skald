@@ -316,6 +316,9 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // android.jar ships org.json as throwing stubs; tests need the real one
     testImplementation("org.json:json:20240303")
+    // In-memory Room for DAO/stage tests on the JVM
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 
     // On-device instrumentation (TTS has to be measured on real hardware)
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

@@ -28,7 +28,7 @@ class MediaPipeEmbeddingEngine(
 
     override suspend fun isReady(): Boolean = false
 
-    override suspend fun embed(text: String): FloatArray =
+    override suspend fun embed(text: String): FloatArray? =
         throw UnsupportedOperationException("MediaPipe is not part of this build")
 
     companion object {

@@ -215,12 +215,12 @@ class MediaPipeEmbeddingEngine(
         Long.MAX_VALUE
     }
 
-    override suspend fun embed(text: String): FloatArray = runCatching {
+    override suspend fun embed(text: String): FloatArray? = runCatching {
         withContext(inference) {
             check(!closing.get()) { "MediaPipe engine is closing" }
             val result = ensureLoaded().embed(text)
             val floats = result.embeddingResult().embeddings().firstOrNull()?.floatEmbedding()
-                ?: return@withContext FloatArray(dimension)
+                ?: error("MediaPipe returned no embedding")
             Vectors.normalise(floats.copyOf())
         }
     }.getOrElse { throwable ->
@@ -228,14 +228,14 @@ class MediaPipeEmbeddingEngine(
         // used to keep a cancelled stage grinding through its whole batch,
         // writing zero vectors as it went, instead of stopping within one chunk.
         if (throwable is CancellationException) throw throwable
-        logE(TAG, "Embedding failed, returning a zero vector: ${throwable.message}")
-        FloatArray(dimension)
+        logE(TAG, "Embedding failed, leaving the row for a retry: ${throwable.message}")
+        null
     }
 
     override fun close() {
         if (!closing.compareAndSet(false, true)) return
         // In-flight inference completes before teardown; queued/later calls see
-        // closing and return a zero vector instead of touching a closed task.
+        // closing and return null instead of touching a closed task.
         runCatching { inferenceThread.submit { closeLoaded() }.get() }
         inference.close()
     }

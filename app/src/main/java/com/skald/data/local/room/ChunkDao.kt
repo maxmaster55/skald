@@ -21,7 +21,12 @@ interface ChunkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChunks(chunks: List<ChunkEntity>): List<Long>
 
-    @Query("SELECT * FROM ChunkEntity WHERE bookId = :bookId ORDER BY `index` ASC")
+    /**
+     * Every chunk of the book in reading order. `index` restarts at 0 in each
+     * chapter, so ordering by it alone interleaves chapters (ch0#0, ch1#0, ...);
+     * the chapter has to lead.
+     */
+    @Query("SELECT * FROM ChunkEntity WHERE bookId = :bookId ORDER BY chapterIndex ASC, `index` ASC")
     suspend fun getChunks(bookId: Int): List<ChunkEntity>
 
     @Query("SELECT * FROM ChunkEntity WHERE id IN (:ids)")
@@ -76,26 +81,39 @@ interface ChunkDao {
     /**
      * Chunks with no vector for this model yet — the resume point of EMBEDDING.
      *
-     * [afterIndex] continues a scan past the batches already embedded (they are
-     * always processed in `index` order), so fetching batch N does not re-probe
-     * the LEFT JOIN for the batches before it. A resumed run starts from -1 and
-     * still skips everything already embedded, via the join itself.
+     * Keyset on the primary key: [afterId] continues a scan past the batches
+     * already handled, so fetching batch N does not re-probe the LEFT JOIN for
+     * the batches before it. It must be a unique key — `index` restarts in every
+     * chapter, and paging on it skipped the rest of any tie a batch split. Ids
+     * are assigned chapter by chapter, so id order is also reading order. A
+     * resumed run starts from 0 and skips everything embedded, via the join.
      */
     @Query(
         "SELECT c.* FROM ChunkEntity c LEFT JOIN EmbeddingEntity e " +
             "ON e.chunkId = c.id AND e.model = :model " +
-            "WHERE c.bookId = :bookId AND c.`index` > :afterIndex AND e.chunkId IS NULL " +
-            "ORDER BY c.`index` ASC LIMIT :limit"
+            "WHERE c.bookId = :bookId AND c.id > :afterId AND e.chunkId IS NULL " +
+            "ORDER BY c.id ASC LIMIT :limit"
     )
     suspend fun getUnembeddedChunks(
         bookId: Int,
         model: String,
         limit: Int,
-        afterIndex: Int = -1
+        afterId: Long = 0L
     ): List<ChunkEntity>
 
     @Query("DELETE FROM EmbeddingEntity WHERE bookId = :bookId")
     suspend fun deleteEmbeddings(bookId: Int)
+
+    /**
+     * Vectors that carry nothing: empty, or every byte zero (an all-0.0f float
+     * array). Earlier builds stored these for failed embeds; they rank 0
+     * against every query and block the row from being re-embedded.
+     */
+    @Query(
+        "DELETE FROM EmbeddingEntity WHERE bookId = :bookId AND " +
+            "(dimension = 0 OR length(vector) = 0 OR vector = zeroblob(length(vector)))"
+    )
+    suspend fun deleteUselessEmbeddings(bookId: Int)
 
     @Query("DELETE FROM EmbeddingEntity WHERE bookId = :bookId AND model != :model")
     suspend fun deleteStaleEmbeddings(bookId: Int, model: String)
