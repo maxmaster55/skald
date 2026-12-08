@@ -74,7 +74,8 @@ fun LibraryContent(
     navigateToBrowse: (LibraryEvent.OnNavigateToBrowse) -> Unit,
     navigateToBookInfo: (LibraryEvent.OnNavigateToBookInfo) -> Unit,
     navigateToReader: (LibraryEvent.OnNavigateToReader) -> Unit,
-    navigateToLibrarySettings: (LibraryEvent.OnNavigateToLibrarySettings) -> Unit
+    navigateToLibrarySettings: (LibraryEvent.OnNavigateToLibrarySettings) -> Unit,
+    refreshList: (LibraryEvent.OnRefreshList) -> Unit
 ) {
     LibraryDialog(
         dialog = dialog,
@@ -139,7 +140,9 @@ fun LibraryContent(
         refreshState = refreshState,
         navigateToBrowse = navigateToBrowse,
         navigateToBookInfo = navigateToBookInfo,
-        navigateToReader = navigateToReader
+        navigateToReader = navigateToReader,
+        navigateToLibrarySettings = navigateToLibrarySettings,
+        refreshList = refreshList
     )
 
     LibraryBackHandler(

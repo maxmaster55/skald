@@ -6,8 +6,6 @@
 
 package com.skald.ui.library
 
-import androidx.compose.ui.res.stringResource
-import com.skald.R
 import com.skald.presentation.library.LibraryPhase
 import com.skald.presentation.library.isLoading
 import com.skald.presentation.library.isRefreshing
@@ -21,7 +19,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
@@ -32,6 +29,14 @@ import com.skald.presentation.library.model.LibraryLayout
 import com.skald.presentation.library.model.LibrarySortOrder
 import com.skald.presentation.library.model.LibraryTitlePosition
 import com.skald.presentation.library.model.SelectableBook
+import com.skald.ui.library.upnext.BecauseYouReadRail
+import com.skald.ui.library.upnext.UpNextEmpty
+import com.skald.ui.library.upnext.UpNextError
+import com.skald.ui.library.upnext.UpNextHeading
+import com.skald.ui.library.upnext.UpNextHero
+import com.skald.ui.library.upnext.UpNextLoading
+import com.skald.ui.library.upnext.becauseYouRead
+import com.skald.ui.library.upnext.isInProgress
 import com.skald.ui.theme.DefaultTransition
 import com.skald.presentation.online.OnlineSearchBus
 
@@ -59,6 +64,8 @@ fun LibraryPager(
     navigateToBrowse: (LibraryEvent.OnNavigateToBrowse) -> Unit,
     navigateToBookInfo: (LibraryEvent.OnNavigateToBookInfo) -> Unit,
     navigateToReader: (LibraryEvent.OnNavigateToReader) -> Unit,
+    navigateToLibrarySettings: (LibraryEvent.OnNavigateToLibrarySettings) -> Unit,
+    refreshList: (LibraryEvent.OnRefreshList) -> Unit,
 ) {
     val categorizedBooks = remember(
         books,
@@ -153,15 +160,21 @@ fun LibraryPager(
                     ) {
                         {
                             Column(Modifier.fillMaxWidth()) {
+                                UpNextHeading(
+                                    inProgress = category.value.count { it.data.isInProgress() },
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
+                                )
                                 if (resume != null) {
-                                    ResumeCompanionCard(
+                                    UpNextHero(
                                         history = resume,
-                                        navigateToReader = { id ->
-                                            navigateToReader(LibraryEvent.OnNavigateToReader(id))
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 4.dp)
+                                        now = System.currentTimeMillis(),
+                                        onContinue = { id -> navigateToReader(LibraryEvent.OnNavigateToReader(id)) },
+                                        onDetails = { id -> navigateToBookInfo(LibraryEvent.OnNavigateToBookInfo(id)) }
+                                    )
+                                    BecauseYouReadRail(
+                                        current = resume.book,
+                                        books = becauseYouRead(resume.book, category.value.map { it.data }),
+                                        onOpen = { id -> navigateToBookInfo(LibraryEvent.OnNavigateToBookInfo(id)) }
                                     )
                                 }
                                 LibraryOfflineRow(
@@ -212,16 +225,29 @@ fun LibraryPager(
             }
 
             when (phase) {
-                is LibraryPhase.Error -> EmptyPlaceholder(
-                    modifier = Modifier.align(Alignment.Center),
-                    message = stringResource(R.string.library_error_load, phase.message)
+                is LibraryPhase.Error -> UpNextError(
+                    message = phase.message,
+                    onRetry = { refreshList(LibraryEvent.OnRefreshList(loading = true, hideSearch = false)) },
+                    onOpenSettings = { navigateToLibrarySettings(LibraryEvent.OnNavigateToLibrarySettings) }
                 )
 
-                LibraryPhase.Loading,
+                LibraryPhase.Loading -> UpNextLoading()
+
+                LibraryPhase.Empty -> if (searchQuery.isBlank() && books.isEmpty()) {
+                    UpNextEmpty(onAddBooks = { navigateToBrowse(LibraryEvent.OnNavigateToBrowse) })
+                } else {
+                    LibraryEmptyPlaceholder(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isBooksEmpty = category.value.isEmpty(),
+                        searchQuery = searchQuery,
+                        navigateToBrowse = navigateToBrowse
+                    )
+                }
+
                 LibraryPhase.Refreshing,
-                LibraryPhase.Content,
-                LibraryPhase.Empty -> LibraryEmptyPlaceholder(
-                    isLoading = phase.isLoading,
+                LibraryPhase.Content -> LibraryEmptyPlaceholder(
+                    isLoading = false,
                     isRefreshing = phase.isRefreshing,
                     isBooksEmpty = category.value.isEmpty(),
                     searchQuery = searchQuery,

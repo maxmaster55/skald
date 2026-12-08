@@ -70,6 +70,8 @@ fun LibraryScaffold(
     navigateToBrowse: (LibraryEvent.OnNavigateToBrowse) -> Unit,
     navigateToBookInfo: (LibraryEvent.OnNavigateToBookInfo) -> Unit,
     navigateToReader: (LibraryEvent.OnNavigateToReader) -> Unit,
+    navigateToLibrarySettings: (LibraryEvent.OnNavigateToLibrarySettings) -> Unit,
+    refreshList: (LibraryEvent.OnRefreshList) -> Unit,
 ) {
     Scaffold(
         Modifier
@@ -131,7 +133,9 @@ fun LibraryScaffold(
                 selectBook = selectBook,
                 navigateToBrowse = navigateToBrowse,
                 navigateToReader = navigateToReader,
-                navigateToBookInfo = navigateToBookInfo
+                navigateToBookInfo = navigateToBookInfo,
+                navigateToLibrarySettings = navigateToLibrarySettings,
+                refreshList = refreshList
             )
 
             // The empty-state companion already turns into its working
