@@ -7,6 +7,9 @@
 
 package com.skald.data.metadata
 
+import com.skald.core.helpers.suspendRunCatching
+import com.skald.core.log.logW
+import kotlin.coroutines.cancellation.CancellationException
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -98,11 +101,8 @@ class BookMetadataSearch @Inject constructor(
      */
     suspend fun searchBest(title: String, author: String): Result<BookCandidate?> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val olCandidates = searchOpenLibrary(title, author)
-                val alCandidates = searchAniList(title)
-                val allCandidates = olCandidates + alCandidates
-                rankCandidates(allCandidates, title, author).firstOrNull()
+            anySucceeded(listOf(searchOpenLibrary(title, author), searchAniList(title))).map { all ->
+                rankCandidates(all, title, author).firstOrNull()
             }
         }
 
@@ -116,16 +116,19 @@ class BookMetadataSearch @Inject constructor(
      */
     suspend fun searchCovers(title: String, author: String): Result<List<BookCandidate>> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val all = searchOpenLibrary(title, author) + searchAniList(title) +
-                    // RanobeDB search results carry no authors; enrich them from
-                    // the detail endpoint so applying a candidate never wipes an
-                    // existing author. Bounded by the results limit, so at most
-                    // 1 search + 5 detail requests — inside the 60 req/min cap.
-                    searchRanobeDB(title).map { candidate ->
-                        candidate.copy(authors = ranobeAuthors(candidate.sourceId))
-                    } +
-                    searchWebNovelDB(title)
+            val sources = listOf(
+                searchOpenLibrary(title, author),
+                searchAniList(title),
+                // RanobeDB search results carry no authors; enrich them from
+                // the detail endpoint so applying a candidate never wipes an
+                // existing author. Bounded by the results limit, so at most
+                // 1 search + 5 detail requests — inside the 60 req/min cap.
+                searchRanobeDB(title).map { found ->
+                    found.map { candidate -> candidate.copy(authors = ranobeAuthors(candidate.sourceId)) }
+                },
+                searchWebNovelDB(title)
+            )
+            anySucceeded(sources).map { all ->
                 val withArtwork = all.filter { it.coverUrl != null }
                 val ranked = rankCandidates(withArtwork, title, author)
                 // Ranked ones first, then the rest — a title that scored below the
@@ -136,9 +139,9 @@ class BookMetadataSearch @Inject constructor(
         }
 
     /** Searches Open Library and returns raw candidates (unranked). */
-    suspend fun searchOpenLibrary(title: String, author: String): List<BookCandidate> =
+    suspend fun searchOpenLibrary(title: String, author: String): Result<List<BookCandidate>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            suspendRunCatching {
                 val query = buildString {
                     append("title=").append(URLEncoder.encode(title.trim(), "UTF-8"))
                     if (author.isNotBlank()) {
@@ -166,19 +169,19 @@ class BookMetadataSearch @Inject constructor(
                             sourceUrl = "https://openlibrary.org$workKey"
                         )
                     }
-            }.getOrDefault(emptyList())
+            }
         }
 
     /** Searches AniList (MANGA type, which includes novels) and returns raw candidates. */
-    suspend fun searchAniList(title: String): List<BookCandidate> =
+    suspend fun searchAniList(title: String): Result<List<BookCandidate>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            suspendRunCatching {
                 val body = aniListPost(
                     query = ANILIST_MEDIA_QUERY,
                     variables = buildJsonObject { put("search", title.trim()) }
                 )
                 val page = body["data"]?.jsonObject?.get("Page")?.jsonObject
-                val mediaList = page?.get("media")?.jsonArray ?: return@runCatching emptyList()
+                val mediaList = page?.get("media")?.jsonArray ?: return@suspendRunCatching emptyList()
 
                 mediaList.mapNotNull { element ->
                     val media = element.jsonObject
@@ -206,7 +209,7 @@ class BookMetadataSearch @Inject constructor(
                         sourceUrl = siteUrl
                     )
                 }
-            }.getOrDefault(emptyList())
+            }
         }
 
     /**
@@ -218,9 +221,9 @@ class BookMetadataSearch @Inject constructor(
      * part of the query: the API returns nothing when one is appended, so the
      * title alone is the query and authors are filled in from the detail lookup.
      */
-    suspend fun searchRanobeDB(title: String): List<BookCandidate> =
+    suspend fun searchRanobeDB(title: String): Result<List<BookCandidate>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            suspendRunCatching {
                 val query = URLEncoder.encode(title.trim(), "UTF-8")
                 val body = get(
                     "$RANOBEDB_HOST/books?q=$query&limit=$RANOBEDB_MAX_RESULTS"
@@ -259,7 +262,7 @@ class BookMetadataSearch @Inject constructor(
                         sourceUrl = "https://ranobedb.org/book/$id"
                     )
                 }
-            }.getOrDefault(emptyList())
+            }
         }
 
     /**
@@ -269,7 +272,7 @@ class BookMetadataSearch @Inject constructor(
      * when applying metadata; a Japanese-only record returns null.
      */
     suspend fun ranobeDescription(bookId: String): Result<String?> = withContext(Dispatchers.IO) {
-        runCatching {
+        suspendRunCatching {
             val body = get("$RANOBEDB_HOST/book/$bookId")
             json.parseToJsonElement(body).jsonObject["book"]?.jsonObject
                 ?.get("description")?.jsonPrimitive?.content?.cleanBlurb()
@@ -282,9 +285,9 @@ class BookMetadataSearch @Inject constructor(
      */
     suspend fun ranobeAuthors(bookId: String): List<String> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            suspendRunCatching {
                 val body = get("$RANOBEDB_HOST/book/$bookId")
-                val book = json.parseToJsonElement(body).jsonObject["book"]?.jsonObject ?: return@runCatching emptyList()
+                val book = json.parseToJsonElement(body).jsonObject["book"]?.jsonObject ?: return@suspendRunCatching emptyList()
                 book["editions"]?.jsonArray.orEmpty()
                     .mapNotNull { edition -> edition.jsonObject["staff"]?.jsonArray }
                     .flatten()
@@ -305,9 +308,9 @@ class BookMetadataSearch @Inject constructor(
      * is embedded as schema.org JSON-LD on each novel's page, which [webNovelDBBook]
      * parses.
      */
-    suspend fun searchWebNovelDB(title: String): List<BookCandidate> =
+    suspend fun searchWebNovelDB(title: String): Result<List<BookCandidate>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            suspendRunCatching {
                 val query = URLEncoder.encode(title.trim(), "UTF-8")
                 val body = get(
                     "$WEBNOVELDB_HOST/wp-json/wp/v2/search?search=$query&per_page=$WEBNOVELDB_MAX_RESULTS"
@@ -331,7 +334,7 @@ class BookMetadataSearch @Inject constructor(
                             sourceUrl = url
                         )
                     }
-            }.getOrDefault(emptyList())
+            }
         }
 
     /**
@@ -341,7 +344,7 @@ class BookMetadataSearch @Inject constructor(
      * a page without one returns null.
      */
     suspend fun webNovelDBDescription(url: String): Result<String?> = withContext(Dispatchers.IO) {
-        runCatching {
+        suspendRunCatching {
             webNovelDBBook(url)?.get("description")?.jsonPrimitive?.content
                 ?.cleanBlurb()?.takeIf { it.isNotBlank() }
         }
@@ -350,11 +353,11 @@ class BookMetadataSearch @Inject constructor(
     /** Fetches a WebNovelDB novel page and returns its schema.org Book record. */
     private suspend fun webNovelDBBook(url: String): kotlinx.serialization.json.JsonObject? =
         withContext(Dispatchers.IO) {
-            runCatching {
+            suspendRunCatching {
                 val html = get(url)
                 Jsoup.parse(html).select("script[type=\"application/ld+json\"]")
                     .firstNotNullOfOrNull { script ->
-                        runCatching {
+                        suspendRunCatching {
                             json.parseToJsonElement(script.data()).jsonObject
                         }.getOrNull()?.takeIf { it["@type"]?.jsonPrimitive?.content == "Book" }
                     }
@@ -373,7 +376,7 @@ class BookMetadataSearch @Inject constructor(
      * a `value`, depending on the record's age, so both shapes are handled.
      */
     suspend fun description(workKey: String): Result<String?> = withContext(Dispatchers.IO) {
-        runCatching {
+        suspendRunCatching {
             val body = get("$OL_HOST$workKey.json")
             val description = json.parseToJsonElement(body).jsonObject["description"]
             when {
@@ -387,7 +390,7 @@ class BookMetadataSearch @Inject constructor(
 
     /** Downloads a cover image from any source URL. */
     suspend fun fetchCover(url: String): Result<Bitmap> = withContext(Dispatchers.IO) {
-        runCatching {
+        suspendRunCatching {
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
@@ -659,3 +662,19 @@ internal fun String.cleanBlurb(): String =
 // Test hooks — package-visible for unit tests
 // ──────────────────────────────────────────────────────────────
 
+/**
+ * Joins the candidates of every source that answered. Fails only when every
+ * source failed, so being offline reads as an error rather than "no results".
+ */
+internal fun anySucceeded(
+    sources: List<Result<List<BookCandidate>>>,
+    onSourceFailed: (Throwable) -> Unit = { logW("BookMetadataSearch", "A metadata source failed: $it") }
+): Result<List<BookCandidate>> {
+    val failures = sources.mapNotNull { it.exceptionOrNull() }
+    failures.firstOrNull { it is CancellationException }?.let { throw it }
+    if (sources.isNotEmpty() && failures.size == sources.size) {
+        return Result.failure(failures.first())
+    }
+    failures.forEach(onSourceFailed)
+    return Result.success(sources.flatMap { it.getOrNull().orEmpty() })
+}
