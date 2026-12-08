@@ -460,11 +460,7 @@
     <string name="contributors_option">Contributors</string>
     <string name="slava_ukraini">Slava Ukraini!</string>
     <!-- Badges -->
-    <string name="reddit_badge" translatable="false">Reddit</string>
     <string name="github_badge" translatable="false">GitHub</string>
-    <string name="gitlab_badge" translatable="false">GitLab</string>
-    <string name="codeberg_badge" translatable="false">Codeberg</string>
-    <string name="tryzub_badge">Tryzub</string>
 
     <!-- Credits -->
     <string name="credits_design">Design</string>
@@ -525,7 +521,6 @@
     <string name="library_content_desc">Your library</string>
     <string name="history_content_desc">Reading history</string>
     <string name="browse_content_desc">Add books</string>
-    <string name="arrow_content_desc">Arrow</string>
     <string name="reset_start_content_desc">Reset start guide</string>
     <string name="open_in_web_content_desc">Open in web</string>
     <string name="delete_color_preset_content_desc">Delete color preset</string>
@@ -536,7 +531,6 @@
     <string name="checkpoint_back_content_desc">Checkpoint back</string>
     <string name="checkpoint_forward_content_desc">Checkpoint forward</string>
     <string name="chapters_content_desc">Chapters</string>
-    <string name="more_content_desc">More</string>
     <string name="pin_content_desc">Pin</string>
     <string name="show_less_content_desc">Show less</string>
     <string name="show_more_content_desc">Show more</string>
@@ -551,17 +545,12 @@
     <string name="ai_voice_settings">AI &amp; Voice</string>
     <string name="ai_voice_settings_desc">On-device models and narration voice</string>
     <string name="tts_settings">Voice</string>
-    <string name="tts_settings_desc">Narration model, voice and speed</string>
-    <string name="tts_model">Narration model</string>
     <string name="tts_download_channel">Voice model downloads</string>
     <string name="tts_download_starting">Starting download…</string>
     <string name="tts_download_progress">Downloading… %1$d%%</string>
     <string name="tts_download_extracting">Extracting…</string>
     <string name="tts_download">Download</string>
     <string name="tts_delete_model">Delete</string>
-    <string name="tts_installed">Installed</string>
-    <string name="tts_realtime_ok">Fast enough for live playback</string>
-    <string name="tts_realtime_slow">Convert ahead only — slower than playback</string>
     <string name="tts_voice">Voice</string>
     <string name="tts_speed">Speed</string>
     <string name="tts_pitch">Pitch</string>
@@ -583,31 +572,17 @@
     <string name="tts_character_voices">Character voices</string>
     <string name="tts_character_voices_desc">Give each character their own voice</string>
     <string name="tts_cast">Cast</string>
-    <string name="tts_scan_characters">Scan for characters</string>
     <string name="tts_no_cast">No characters detected yet</string>
-    <string name="tts_deep_scan_model">Character AI model</string>
     <string name="tts_deep_scan">Deep character scan (AI)</string>
     <string name="tts_deep_scan_desc">Use an on-device AI model for more accurate speaker and gender detection. Runs in the background.</string>
-    <string name="tts_deep_scan_download">Download AI model (~550 MB)</string>
-    <string name="tts_deep_scan_ready">AI model installed</string>
     <string name="off">Off</string>
 
     <string name="stop">Stop</string>
-    <string name="tts_open_player">Open player</string>
 
     <string name="tts_now_playing">Now playing</string>
     <string name="tts_chapter_picker">Chapters</string>
     <string name="highlighted_reading_alpha_option">Reading highlight opacity</string>
 
-    <string name="tts_compute">Compute</string>
-    <string name="tts_nnapi">Use the NPU (NNAPI)</string>
-    <string name="tts_nnapi_desc">Runs synthesis through the device\'s neural accelerator. Live narration is already faster than playback, so this mainly speeds up audiobook generation. Falls back to CPU if the driver refuses.</string>
-    <string name="tts_xnnpack">Use XNNPACK (optimized CPU)</string>
-    <string name="tts_xnnpack_desc">Optimized CPU execution via XNNPACK. Often faster than plain CPU on mobile without driver dependency. Recommended default for most devices.</string>
-    <string name="tts_cpu">Plain CPU</string>
-    <string name="tts_cpu_desc">Standard CPU execution. Compatible everywhere but slower than XNNPACK on most devices.</string>
-    <string name="tts_provider">Speech execution provider</string>
-    <string name="tts_provider_desc">Choose the ONNX Runtime backend for neural TTS. Auto uses the fastest from the last hardware test.</string>
     <string name="tts_change_voice">Change</string>
     <string name="tts_voice_default">Default voice</string>
     <string name="tts_voices_loading">Loading voices…</string>
@@ -634,8 +609,6 @@
     <string name="character_replace_image">Replace image</string>
     <string name="character_remove_image">Remove image</string>
     <string name="character_pick_image">Pick an image</string>
-    <string name="character_mentions_where">Where does this character appear?</string>
-    <string name="character_mentions_showing_n_of_m">Showing %1$d of %2$d mentions</string>
 
     <!-- Model browser -->
     <string name="model_browser">Add model</string>
@@ -644,19 +617,15 @@
     <string name="model_browser_no_files">No single-file GGUF models in this repository.</string>
     <string name="model_browser_unknown_size">Size unknown</string>
     <string name="model_browser_add">Add</string>
-    <string name="model_browser_added">Added</string>
     <string name="model_backend">Compute</string>
     <string name="model_backend_gpu">Running on GPU (%1$s)</string>
-    <string name="model_backend_cpu">Running on CPU</string>
     <string name="model_backend_gpu_search_only">GPU available for search models. Generation models run on CPU — llama.cpp cannot use this GPU.</string>
     <string name="model_backend_none">No GPU this device can use</string>
     <string name="model_backend_unavailable">Native runtime unavailable</string>
 
     <!-- AI settings -->
     <string name="ai_settings">AI</string>
-    <string name="ai_settings_desc">On-device models for characters, search and images</string>
     <string name="settings_advanced">Advanced</string>
-    <string name="ai_models">Models</string>
     <string name="ai_features">Features</string>
     <string name="ai_storage_note">Models are stored on this device and run offline. Nothing you read is uploaded.</string>
     <string name="ai_model_installed">Installed</string>
@@ -675,18 +644,9 @@
     <string name="ai_job_narration_desc">Turns the book into spoken audio, live or as an audiobook.</string>
     <string name="ai_model_none">No model selected</string>
     <string name="ai_gpu">GPU acceleration</string>
-    <string name="ai_gpu_desc">Offload model layers to the GPU. Turn off if answers look wrong or playback stutters.</string>
-    <string name="ai_gpu_unavailable">No GPU backend on this device; running on CPU.</string>
-    <string name="ai_qa_model_title">Question answering</string>
-    <string name="ai_qa_model_desc">Which model answers questions about a novel. Can differ from the one used to scan characters.</string>
-    <string name="ai_character_model_title">Character AI model</string>
-    <string name="ai_character_model_desc">Reads dialogue in context to work out who is speaking and their gender. ~550 MB.</string>
-    <string name="ai_search_model_title">Semantic search model</string>
-    <string name="ai_search_model_desc">Matches passages by meaning rather than exact words. ~6 MB.</string>
     <string name="ai_deep_scan_requires">Requires the character AI model</string>
 
     <!-- Hardware benchmark -->
-    <string name="ai_hardware">Hardware</string>
     <string name="ai_hardware_untested">Not tested</string>
     <string name="ai_hardware_run">Run hardware test</string>
     <string name="ai_hardware_ranking">View ranking</string>
@@ -709,7 +669,6 @@
     <string name="ai_priority_speed">Speed</string>
     <string name="ai_priority_quality">Quality</string>
     <string name="ai_tts_provider">Speech execution provider</string>
-    <string name="ai_tts_provider_desc">Choose the ONNX Runtime backend for neural TTS. Auto uses the fastest from the last hardware test.</string>
     <string name="ai_tts_provider_cpu">CPU</string>
     <string name="ai_tts_provider_xnnpack">XNNPACK</string>
     <string name="ai_tts_provider_nnapi">NNAPI</string>
@@ -731,7 +690,6 @@
     <string name="analysis_stage_embedding">Search indexing</string>
     <string name="analysis_stage_images">Image discovery</string>
     <string name="analysis_stage_complete">Complete</string>
-    <string name="analysis_title">Analysis</string>
     <string name="analysis_progress_stage">Stage: %1$s</string>
     <string name="analysis_progress_percent">Progress: %1$d%%</string>
     <string name="analysis_start">Analyse novel</string>
@@ -747,9 +705,6 @@
     <string name="audiobook_title">Audiobook</string>
     <string name="audiobook_generate">Generate audiobook</string>
     <string name="audiobook_estimating">Measuring book…</string>
-    <string name="audiobook_estimate_title">Generate an audiobook?</string>
-    <string name="audiobook_estimate_body">This will create about %1$s of audio — roughly %2$s of listening. It plays offline and can be deleted to reclaim the space.</string>
-    <string name="audiobook_estimate_start">Start</string>
     <string name="audiobook_pick_voice_title">Choose a voice</string>
     <string name="audiobook_pick_voice_subtitle">Pick which voice converts this book. Times are estimates for this device.</string>
     <string name="audiobook_pick_voice_empty">No voice models are installed. Download one in Voice settings first.</string>
@@ -798,7 +753,6 @@
     <string name="audiobook_generation_failed">Audiobook generation failed.</string>
 
     <!-- Chapters screen -->
-    <string name="chapters_search_hint">Search chapters</string>
     <string name="chapters_empty">No chapters yet. Analyse the novel to build the chapter list.</string>
     <string name="chapters_no_results">No chapters match \"%1$s\"</string>
     <string name="chapter_numbered">Chapter %1$d</string>
@@ -807,10 +761,8 @@
 
     <!-- Novel search -->
     <string name="novel_search">Search novel</string>
-    <string name="novel_search_hint">Search or ask a question</string>
     <string name="novel_search_empty">Search this novel by meaning, not just words.</string>
     <string name="novel_search_no_results">Nothing found for \"%1$s\"</string>
-    <string name="novel_search_indexing">Indexing novel…</string>
     <string name="novel_search_filter_all">All</string>
     <string name="novel_search_filter_chapters">Chapters</string>
     <string name="novel_search_filter_passages">Passages</string>
@@ -825,19 +777,14 @@
     <string name="novel_search_semantic_model">Semantic search model</string>
     <string name="novel_search_semantic_model_desc">A 6 MB on-device model that matches by meaning rather than exact words.</string>
     <string name="novel_search_download_model">Download search model (~6 MB)</string>
-    <string name="novel_search_model_ready">Search model installed</string>
 
     <!-- Reader selection and highlights -->
     <string name="selection_highlight">Highlight</string>
     <string name="selection_remove_highlight">Remove</string>
     <string name="selection_ask_ai">Ask AI</string>
     <string name="selection_search">Search</string>
-    <string name="selection_copy">Copy</string>
     <string name="selection_save_quote">Save quote</string>
-    <string name="selection_copied">Copied</string>
-    <string name="selection_quote_saved">Quote saved</string>
     <string name="selection_highlight_colour">Colour</string>
-    <string name="highlights">Highlights</string>
     <string name="highlight_note_hint">Note (optional)</string>
     <string name="ask_ai_title">Ask about this passage</string>
     <string name="ask_ai_hint">What would you like to know?</string>
@@ -845,10 +792,6 @@
 
     <!-- Chat screen strings -->
     <string name="chat_content_desc">Open AI chat</string>
-    <string name="chat_no_questions">No questions yet. Ask about the book to get started.</string>
-    <string name="chat_ask_ai_unavailable">The on-device AI model is not installed. Download it in AI settings.</string>
-    <string name="chat_choose_book">Choose book</string>
-    <string name="send_content_desc">Send</string>
 
     <!-- Model browser (suggestions, download progress, states) -->
     <string name="model_browser_suggested_title">Try one of these</string>
@@ -866,20 +809,6 @@
     <string name="suggestion_why_smollm">A different model family (SmolLM2) that speaks the same chat format, slightly larger and a touch stronger than the 0.5B.</string>
 
     <!-- AI settings redesign -->
-    <string name="ai_job_character_analysis">Character analysis</string>
-    <string name="ai_job_character_analysis_desc">Reads dialogue in context to work out who is speaking and their gender. Enables deep scan and character voices.</string>
-    <string name="ai_job_question_answering">Question answering</string>
-    <string name="ai_job_question_answering_desc">Which model answers questions about a novel. Can differ from the one used to scan characters.</string>
-    <string name="ai_job_semantic_search">Semantic search</string>
-    <string name="ai_job_semantic_search_desc">Matches passages by meaning rather than exact words. Powers \"Ask AI\" and semantic search in novels.</string>
-    <string name="ai_model_picker_title_character">Character analysis model</string>
-    <string name="ai_model_picker_title_qa">Question answering model</string>
-    <string name="ai_model_picker_title_search">Semantic search model</string>
-    <string name="ai_model_same_as_character">Same as character analysis</string>
-    <string name="ai_model_size_mb">%1$d MB</string>
-    <string name="ai_model_disk_mb">%1$d MB on disk</string>
-    <string name="ai_model_downloading">Downloading… %1$d / %2$d MB</string>
-    <string name="ai_model_download_failed">Download failed</string>
     <string name="model_can_use_cpu">CPU</string>
     <string name="model_can_use_npu">NPU</string>
     <string name="model_can_use_gpu">GPU</string>
@@ -887,10 +816,8 @@
     <string name="model_browser_filter_hint">Runs on</string>
     <string name="model_browser_most_downloaded">Most downloaded</string>
     <string name="model_browser_recommended_for_device">Recommended for your device</string>
-    <string name="model_browser_compatible">Compatible</string>
     <string name="model_browser_may_be_slow">May be slow on your device</string>
     <string name="model_browser_too_large">Too large for your device</string>
-    <string name="model_browser_sort_by">Sort by</string>
     <string name="online_cover">Find cover online</string>
     <string name="online_cover_desc">Search Open Library and AniList for artwork</string>
     <string name="online_cover_title">Pick a cover</string>
@@ -903,7 +830,6 @@
     <string name="search_metadata">Search</string>
     <string name="searching">Searching…</string>
     <string name="applying_metadata">Applying…</string>
-    <string name="has_description">Has blurb</string>
     <string name="chat_empty">Ask anything about this book. Answers come from its own text.</string>
     <string name="chat_hint">Ask a question</string>
     <string name="chat_send">Send</string>
@@ -927,13 +853,6 @@
     <string name="mascot_enabled_option">Reading companion</string>
     <string name="mascot_enabled_option_desc">Show a friendly companion in chat and empty states</string>
     <string name="mascot_color_option">Companion color</string>
-    <string name="mascot_style_option">Companion style</string>
-    <string name="mascot_style_book_wisp">Book wisp</string>
-    <string name="mascot_style_spark">Spark</string>
-    <string name="mascot_style_circle">Circle</string>
-    <string name="mascot_style_soft_blob">Soft blob</string>
-    <string name="mascot_style_hexagon">Hexagon</string>
-    <string name="mascot_style_triangle">Triangle</string>
     <string name="mascot_expression_option">Companion expression</string>
     <string name="mascot_motion_option">Companion motion</string>
     <string name="mascot_motion_option_desc">Allow a gentle bobbing motion (turn off for reduced motion)</string>
@@ -999,7 +918,6 @@
     <string name="source_picker_title">Choose a catalog</string>
     <string name="source_picker_search">Search catalogs</string>
     <string name="source_picker_count">%1$d catalogs available</string>
-    <string name="source_picker_change">Change</string>
     <string name="tts_playback_errors_channel">Narration errors</string>
     <string name="source_picker_no_matches">No catalog matches that name.</string>
     <!-- Mascot finish -->

@@ -400,7 +400,6 @@
     <string name="contributors_option">Контриб\'ютори</string>
     <string name="slava_ukraini">Слава Україні!</string>
     <!-- Badges -->
-    <string name="tryzub_badge">Тризуб</string>
 
     <!-- Credits -->
     <string name="credits_design">Дизайн</string>
@@ -454,7 +453,6 @@
     <string name="library_content_desc">Ваша бібліотека</string>
     <string name="history_content_desc">Історія читання</string>
     <string name="browse_content_desc">Додавайте книги</string>
-    <string name="arrow_content_desc">Стрілка</string>
     <string name="reset_start_content_desc">Скинути початковий посібник</string>
     <string name="open_in_web_content_desc">Відкрити в браузері</string>
     <string name="delete_color_preset_content_desc">Видалити пресет кольорів</string>
@@ -465,7 +463,6 @@
     <string name="checkpoint_back_content_desc">Чекпоінт назад</string>
     <string name="checkpoint_forward_content_desc">Чекпоінт вперед</string>
     <string name="chapters_content_desc">Розділи</string>
-    <string name="more_content_desc">Більше</string>
     <string name="pin_content_desc">Закріпити</string>
     <string name="show_less_content_desc">Показати менше</string>
     <string name="show_more_content_desc">Показати більше</string>

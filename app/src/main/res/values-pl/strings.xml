@@ -177,7 +177,6 @@
     <string name="add_files_content_desc">Dodaj pliki</string>
     <string name="delete_history_element_content_desc">Usuń element historii</string>
     <string name="library_content_desc">Twoja biblioteka</string>
-    <string name="arrow_content_desc">Strzałka</string>
     <string name="open_in_web_content_desc">Otwórz w sieci</string>
     <string name="drag_content_desc">Przeciągnij</string>
     <string name="start_theme_preferences">Ustawienia wyglądu</string>
@@ -253,7 +252,6 @@
     <string name="show_less_content_desc">Pokaż mniej</string>
     <string name="edit_content_desc">Edycja pola</string>
     <string name="checkpoint_back_content_desc">Powrót do punktu kontrolnego</string>
-    <string name="more_content_desc">Więcej</string>
     <string name="vertical_padding_option">Marginesy pionowe</string>
     <string name="bottom_bar_padding_option">Margines dolnego paska</string>
     <string name="slava_ukraini">Sława Ukrainie!</string>
