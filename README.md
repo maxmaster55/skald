@@ -97,14 +97,24 @@ git add third_party/material-mascot
 nix flake update
 
 # after changing any Gradle dependency or plugin version, rewrite and commit
-# the lockfiles in gradle/dependency-locks/
-./gradlew :app:assembleDebug --write-locks
+# the lockfiles in gradle/dependency-locks/ (one worker: two variants' KSP
+# runs in parallel crash the KSP2 analysis API)
+./gradlew :app:assembleDebug :app:assembleShrunk --write-locks --max-workers=1
 ```
+
+`:app:assembleShrunk` builds the debug app (same id and signing, so it
+installs over it) with R8 and resource shrinking. Its keep rules are in
+`app/proguard-rules.pro`; R8 breakage only shows at run time, so try it on a
+device before relying on it.
 
 Without Nix: JDK 17, the Android SDK above (point `sdk.dir` in
 `local.properties` at it), Rust with the `aarch64-linux-android`,
 `armv7-linux-androideabi` and `x86_64-linux-android` targets, `cargo-ndk`,
 and `ANDROID_NDK_HOME` set to NDK 27.2.12479018.
+
+The APK ships `arm64-v8a` native libraries only (`abiFilters` in
+`app/build.gradle.kts`). The mascot's cargo build still compiles all three
+targets above, so they stay required; packaging drops the other two.
 
 The sherpa-onnx runtime (~47 MB of native libraries) is not committed; the
 `downloadSherpaOnnx` Gradle task fetches it on first build and fails unless its

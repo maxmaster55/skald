@@ -44,7 +44,7 @@ data class BackendTrial(
 data class ComputeReport(
     val job: ComputeJob,
     val engineId: String,
-    /** The inference stack, e.g. "llama.cpp", "TFLite", "MediaPipe". */
+    /** The inference stack, e.g. "llama.cpp", "TFLite". */
     val runtime: String,
     val trials: List<BackendTrial>,
     val chosen: Backend
