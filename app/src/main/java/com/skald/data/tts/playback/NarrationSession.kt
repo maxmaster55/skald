@@ -11,6 +11,8 @@ import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsPreferences
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
+import com.skald.domain.use_case.book.GetBookUseCase
+import com.skald.domain.use_case.book.UpdateBookUseCase
 import com.skald.domain.tts.TtsVoice
 import com.skald.domain.tts.narration.CharacterVoiceRegistry
 import com.skald.domain.tts.narration.GenderInferrer
@@ -21,6 +23,7 @@ import com.skald.domain.tts.narration.Utterance
 import com.skald.presentation.mascot.MascotOperation
 import com.skald.presentation.mascot.MascotStatusController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,7 +58,9 @@ class NarrationSession @Inject constructor(
     private val engines: TtsEngineProvider,
     private val preferences: TtsPreferences,
     private val analyzers: com.skald.data.tts.CharacterAnalyzerProvider,
-    private val mascotStatus: MascotStatusController
+    private val mascotStatus: MascotStatusController,
+    private val getBook: GetBookUseCase,
+    private val updateBook: UpdateBookUseCase
 ) {
 
     private val segmenter = NarrationSegmenter()
@@ -93,6 +98,19 @@ class NarrationSession @Inject constructor(
     private var chapters: List<ChapterMark> = emptyList()
     private var utterances: List<Utterance> = emptyList()
     private var book: Book = Book.default
+    private var readerLastIndex: Int = 0
+
+    private val positionTracker = ListeningPositionTracker(now = System::currentTimeMillis)
+
+    // Conflated and drained by one coroutine, so writes stay ordered and a
+    // slow database only ever has the newest position waiting.
+    private val positionWrites = Channel<ListeningPosition>(Channel.CONFLATED)
+
+    init {
+        sessionScope.launch {
+            for (position in positionWrites) writePosition(position)
+        }
+    }
 
     /** Where a chapter starts, in reader-list terms. */
     private data class ChapterMark(val readerIndex: Int, val title: String)
@@ -121,7 +139,9 @@ class NarrationSession @Inject constructor(
         // a late emission from the old player would otherwise be decorated
         // with the new book's chapters and flash wrong metadata.
         mirrorJob?.cancel()
+        savePosition()
         this.book = book
+        readerLastIndex = readerText.lastIndex
         chapters = readerText.mapIndexedNotNull { index, entry ->
             if (entry is ReaderText.Chapter) ChapterMark(index, entry.title) else null
         }
@@ -182,7 +202,12 @@ class NarrationSession @Inject constructor(
         mirrorJob = sessionScope.launch {
             var previousStatus: NarrationStatus? = null
             newPlayer.state.collect { playerState ->
-                _state.value = playerState.withMetadata()
+                val decorated = playerState.withMetadata()
+                _state.value = decorated
+                positionTracker.onUpdate(
+                    position = decorated.listeningPosition(),
+                    playing = decorated.status == NarrationStatus.PLAYING
+                )?.let(positionWrites::trySend)
                 if (playerState.status == NarrationStatus.ERROR && previousStatus != NarrationStatus.ERROR) {
                     mascotStatus.begin(MascotOperation.NARRATION).also(mascotStatus::error)
                 }
@@ -308,6 +333,41 @@ class NarrationSession @Inject constructor(
         return chapters.indexOfLast { it.readerIndex <= blockIndex }
     }
 
+    /**
+     * Write the last audible block now if it has not been written yet. For
+     * stop and teardown paths, where the state mirror will not run again.
+     */
+    fun savePosition() {
+        positionTracker.flush()?.let(positionWrites::trySend)
+    }
+
+    private fun NarrationState.listeningPosition(): ListeningPosition? {
+        if (readingBlockIndex < 0 || bookId < 0) return null
+        return ListeningPosition(
+            bookId = bookId,
+            blockIndex = readingBlockIndex,
+            chapterIndex = chapters.indexOfLast { it.readerIndex <= readingBlockIndex },
+            progress = if (readerLastIndex <= 0) 0f
+            else (readingBlockIndex.toFloat() / readerLastIndex).coerceIn(0f, 1f)
+        )
+    }
+
+    // Re-reads the row so fields the reader changed since start are kept.
+    private suspend fun writePosition(position: ListeningPosition) {
+        val stored = getBook(position.bookId)
+        if (stored == null) {
+            android.util.Log.e("SkaldNar", "Book ${position.bookId} not found; listening position not saved")
+            return
+        }
+        updateBook(
+            stored.copy(
+                scrollIndex = position.blockIndex,
+                scrollOffset = 0,
+                progress = position.progress
+            )
+        )
+    }
+
     /** Attach book, chapter and artwork to a player-level state snapshot. */
     private fun NarrationState.withMetadata(): NarrationState {
         // The reader highlight follows what is actually audible, so it stays
@@ -406,6 +466,7 @@ class NarrationSession @Inject constructor(
         player?.stop()
         // The mirror would otherwise leave the last playing snapshot on screen.
         mirrorJob?.cancel()
+        savePosition()
         _state.value = NarrationState()
     }
 
@@ -413,6 +474,7 @@ class NarrationSession @Inject constructor(
     fun setError(message: String) {
         player?.stop()
         mirrorJob?.cancel()
+        savePosition()
         _state.value = _state.value.copy(
             status = NarrationStatus.ERROR,
             errorMessage = message
@@ -423,6 +485,7 @@ class NarrationSession @Inject constructor(
         startGeneration++
         scanJob?.cancel()
         mirrorJob?.cancel()
+        savePosition()
         player?.release()
         player = null
         registry = null
