@@ -11,7 +11,7 @@ import androidx.compose.runtime.Immutable
 import android.net.Uri
 
 /** What a media player is doing, in terms the audiobook card and the shade care about. */
-enum class AudiobookPlaybackStatus { LOADING, PLAYING, PAUSED, STOPPED }
+enum class AudiobookPlaybackStatus { LOADING, PLAYING, PAUSED, STOPPED, ERROR }
 
 /**
  * The playable state of a generated audiobook, published by the playback
@@ -28,7 +28,9 @@ data class AudiobookPlaybackState(
     val speed: Float = 1f,
     val bookTitle: String = "",
     val chapterTitle: String = "",
-    val coverUri: Uri? = null
+    val coverUri: Uri? = null,
+    /** Why playback failed; set only with [AudiobookPlaybackStatus.ERROR]. */
+    val errorMessage: String? = null
 ) {
     val isPlaying: Boolean get() = status == AudiobookPlaybackStatus.PLAYING
     val isActive: Boolean get() = status != AudiobookPlaybackStatus.STOPPED
