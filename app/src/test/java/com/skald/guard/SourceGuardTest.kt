@@ -33,7 +33,7 @@ class SourceGuardTest {
     )
 
     /** Unit tests run with the module directory as working directory. */
-    private val moduleDir: File = File("src").takeIf { it.isDirectory }?.parentFile?.absoluteFile
+    private val moduleDir: File = File("src").absoluteFile.takeIf { it.isDirectory }?.parentFile
         ?: File("app").absoluteFile
 
     private fun appSources(): List<File> = listOf("main", "full", "fdroid")
