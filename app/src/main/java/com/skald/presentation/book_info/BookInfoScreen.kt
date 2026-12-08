@@ -6,6 +6,7 @@
 
 package com.skald.presentation.book_info
 
+import com.skald.ui.book_info.BookInfoLoadingPlaceholder
 import android.os.Parcelable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,63 +80,70 @@ data class BookInfoScreen(val bookId: Int) : Screen, Parcelable {
 
         Box(Modifier.fillMaxSize())
 
-        if (state.value.book.id == bookId) {
-            BookInfoContent(
-                book = state.value.book,
-                file = state.value.file,
-                loadingFile = state.value.loadingFile,
-                categories = categories,
-                bottomSheet = state.value.bottomSheet,
-                dialog = state.value.dialog,
-                listState = listState,
-                canResetCover = state.value.canResetCover,
-                openChat = {
-                    navigator.push(
-                        com.skald.presentation.chat.ChatScreen(
-                            bookId = state.value.book.id,
-                            bookTitle = state.value.book.title
+        // The view model is shared, so a state for another book is still loading as far as this page is concerned.
+        val load = state.value.load
+        val phase = load.phase.takeIf { state.value.book.id == bookId } ?: BookInfoPhase.Loading
+        when (phase) {
+            BookInfoPhase.Loading -> BookInfoLoadingPlaceholder()
+
+            BookInfoPhase.Content -> {
+                BookInfoContent(
+                    book = state.value.book,
+                    file = (load.file as? FileStatus.Resolved)?.file,
+                    loadingFile = load.file is FileStatus.Resolving,
+                    categories = categories,
+                    bottomSheet = state.value.bottomSheet,
+                    dialog = state.value.dialog,
+                    listState = listState,
+                    canResetCover = state.value.canResetCover,
+                    openChat = {
+                        navigator.push(
+                            com.skald.presentation.chat.ChatScreen(
+                                bookId = state.value.book.id,
+                                bookTitle = state.value.book.title
+                            )
                         )
-                    )
-                },
-                coverCandidates = state.value.coverCandidates,
-                searchingCovers = state.value.searchingCovers,
-                coverSearchFailed = state.value.coverSearchFailed,
-                searchOnlineCovers = screenModel::onEvent,
-                pickOnlineCover = screenModel::onEvent,
-                showTitleDialog = screenModel::onEvent,
-                actionTitleDialog = screenModel::onEvent,
-                showAuthorDialog = screenModel::onEvent,
-                actionAuthorDialog = screenModel::onEvent,
-                showDescriptionDialog = screenModel::onEvent,
-                actionDescriptionDialog = screenModel::onEvent,
-                showPathDialog = screenModel::onEvent,
-                actionPathDialog = screenModel::onEvent,
-                checkCoverReset = screenModel::onEvent,
-                changeCover = screenModel::onEvent,
-                resetCover = screenModel::onEvent,
-                deleteCover = screenModel::onEvent,
-                dismissBottomSheet = screenModel::onEvent,
-                dismissDialog = screenModel::onEvent,
-                showChangeCoverBottomSheet = screenModel::onEvent,
-                showDetailsBottomSheet = screenModel::onEvent,
-                showMoveDialog = screenModel::onEvent,
-                actionMoveDialog = screenModel::onEvent,
-                showDeleteDialog = screenModel::onEvent,
-                actionDeleteDialog = screenModel::onEvent,
-                navigateToReader = screenModel::onEvent,
-                navigateToLibrarySettings = screenModel::onEvent,
-                navigateBack = screenModel::onEvent,
-                // Book metadata search (manual, on-demand)
-                metadataSearchQueryTitle = state.value.metadataSearchQueryTitle,
-                metadataSearchQueryAuthor = state.value.metadataSearchQueryAuthor,
-                metadataCandidates = state.value.metadataCandidates,
-                searchingMetadata = state.value.searchingMetadata,
-                metadataSearchFailed = state.value.metadataSearchFailed,
-                showMetadataSearchBottomSheet = screenModel::onEvent,
-                searchMetadata = screenModel::onEvent,
-                applyMetadataCandidate = screenModel::onEvent,
-                dismissMetadataSearchBottomSheet = screenModel::onEvent
-            )
+                    },
+                    coverCandidates = state.value.coverSearch.candidates,
+                    searchingCovers = state.value.coverSearch.isBusy,
+                    coverSearchFailed = state.value.coverSearch.hasFailed,
+                    searchOnlineCovers = screenModel::onEvent,
+                    pickOnlineCover = screenModel::onEvent,
+                    showTitleDialog = screenModel::onEvent,
+                    actionTitleDialog = screenModel::onEvent,
+                    showAuthorDialog = screenModel::onEvent,
+                    actionAuthorDialog = screenModel::onEvent,
+                    showDescriptionDialog = screenModel::onEvent,
+                    actionDescriptionDialog = screenModel::onEvent,
+                    showPathDialog = screenModel::onEvent,
+                    actionPathDialog = screenModel::onEvent,
+                    checkCoverReset = screenModel::onEvent,
+                    changeCover = screenModel::onEvent,
+                    resetCover = screenModel::onEvent,
+                    deleteCover = screenModel::onEvent,
+                    dismissBottomSheet = screenModel::onEvent,
+                    dismissDialog = screenModel::onEvent,
+                    showChangeCoverBottomSheet = screenModel::onEvent,
+                    showDetailsBottomSheet = screenModel::onEvent,
+                    showMoveDialog = screenModel::onEvent,
+                    actionMoveDialog = screenModel::onEvent,
+                    showDeleteDialog = screenModel::onEvent,
+                    actionDeleteDialog = screenModel::onEvent,
+                    navigateToReader = screenModel::onEvent,
+                    navigateToLibrarySettings = screenModel::onEvent,
+                    navigateBack = screenModel::onEvent,
+                    // Book metadata search (manual, on-demand)
+                    metadataSearchQueryTitle = state.value.metadataSearchQueryTitle,
+                    metadataSearchQueryAuthor = state.value.metadataSearchQueryAuthor,
+                    metadataCandidates = state.value.metadataLookup.candidates,
+                    searchingMetadata = state.value.metadataLookup.isBusy,
+                    metadataSearchFailed = state.value.metadataLookup.hasFailed,
+                    showMetadataSearchBottomSheet = screenModel::onEvent,
+                    searchMetadata = screenModel::onEvent,
+                    applyMetadataCandidate = screenModel::onEvent,
+                    dismissMetadataSearchBottomSheet = screenModel::onEvent
+                )
+            }
         }
     }
 }

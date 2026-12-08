@@ -6,6 +6,7 @@
 
 package com.skald.ui.library
 
+import com.skald.presentation.library.LibraryPhase
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.pullrefresh.PullRefreshState
@@ -40,8 +41,7 @@ fun LibraryContent(
     bookCount: Int,
     focusRequester: FocusRequester,
     pagerState: PagerState,
-    isLoading: Boolean,
-    isRefreshing: Boolean,
+    phase: LibraryPhase,
     doublePressExit: Boolean,
     categories: List<Category>,
     showDefaultCategory: Boolean,
@@ -117,8 +117,7 @@ fun LibraryContent(
         bookCount = bookCount,
         focusRequester = focusRequester,
         pagerState = pagerState,
-        isLoading = isLoading,
-        isRefreshing = isRefreshing,
+        phase = phase,
         layout = layout,
         gridSize = gridSize,
         autoGridSize = autoGridSize,

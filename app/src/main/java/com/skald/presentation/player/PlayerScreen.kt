@@ -7,6 +7,7 @@
 
 package com.skald.presentation.player
 
+import com.skald.ui.player.PlayerNothingPlaying
 import android.os.Parcelable
 import androidx.compose.runtime.Composable
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -25,32 +26,52 @@ data object PlayerScreen : Screen, Parcelable {
         val screenModel = hiltViewModel<PlayerModel>()
         val navigator = LocalNavigator.current
 
-        val state = screenModel.state.collectAsStateWithLifecycle()
+        val state = screenModel.uiState.collectAsStateWithLifecycle()
         val cast = screenModel.cast.collectAsStateWithLifecycle()
         val engineId = screenModel.engineId.collectAsStateWithLifecycle()
         val installedVoices = screenModel.installedVoices.collectAsStateWithLifecycle()
 
-        PlayerContent(
-            state = state.value,
-            cast = cast.value,
-            engineId = engineId.value,
-            installedVoices = installedVoices.value,
-            onEngineChange = screenModel::setEngine,
-            onTogglePlayPause = screenModel::togglePlayPause,
-            onPreviousChapter = screenModel::previousChapter,
-            onNextChapter = screenModel::nextChapter,
-            onSkipBackward = { screenModel.skip(forward = false) },
-            onSkipForward = { screenModel.skip(forward = true) },
-            onSeekToChapter = screenModel::seekToChapter,
-            onSeek = screenModel::seekToMs,
-            onSpeedChange = screenModel::setSpeed,
-            onSetSleepTimer = screenModel::setSleepTimer,
-            onAssignVoice = screenModel::assignVoice,
-            onStop = {
-                screenModel.stop()
-                navigator.pop()
-            },
-            onBack = { navigator.pop() }
-        )
+        val skipMs = screenModel.skipIntervalSeconds.collectAsStateWithLifecycle().value * 1000L
+
+        val content: @Composable (PlayerUiState) -> Unit = { ui ->
+            PlayerContent(
+                state = ui.narration,
+                cast = cast.value,
+                engineId = engineId.value,
+                installedVoices = installedVoices.value,
+                onEngineChange = screenModel::setEngine,
+                onTogglePlayPause = { screenModel.onEvent(PlayerEvent.TogglePlayPause) },
+                onPreviousChapter = { screenModel.onEvent(PlayerEvent.PreviousChapter) },
+                onNextChapter = { screenModel.onEvent(PlayerEvent.NextChapter) },
+                onSkipBackward = { screenModel.onEvent(PlayerEvent.Skip(forward = false, intervalMs = skipMs)) },
+                onSkipForward = { screenModel.onEvent(PlayerEvent.Skip(forward = true, intervalMs = skipMs)) },
+                onSeekToChapter = { screenModel.onEvent(PlayerEvent.SeekToChapter(it)) },
+                onSeek = { screenModel.onEvent(PlayerEvent.SeekTo(it)) },
+                onSpeedChange = screenModel::setSpeed,
+                onSetSleepTimer = screenModel::setSleepTimer,
+                onAssignVoice = screenModel::assignVoice,
+                onStop = {
+                    screenModel.onEvent(PlayerEvent.Stop)
+                    navigator.pop()
+                },
+                onBack = { navigator.pop() }
+            )
+        }
+
+        when (val ui = state.value) {
+            // Idle with no book: the controls would act on nothing.
+            is PlayerUiState.Idle -> if (ui.narration.bookId < 0) {
+                PlayerNothingPlaying(onBack = { navigator.pop() })
+            } else {
+                content(ui)
+            }
+
+            is PlayerUiState.Preparing,
+            is PlayerUiState.Playing,
+            is PlayerUiState.Paused,
+            is PlayerUiState.Ended,
+            // Error keeps the full player: PlayerContent shows its ErrorBanner.
+            is PlayerUiState.Error -> content(ui)
+        }
     }
 }

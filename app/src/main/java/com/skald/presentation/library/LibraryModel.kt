@@ -90,6 +90,14 @@ class LibraryModel @Inject constructor(
     }
 
     private var refreshJob: Job? = null
+
+    /**
+     * Steps the load machine. The only effect it emits is [LibraryLoadEffect.Scan],
+     * which the caller is already running — the scan *is* the refresh job — so
+     * there is nothing further to dispatch here.
+     */
+    private fun reduce(phase: LibraryPhase, event: LibraryLoadEvent): LibraryPhase =
+        LibraryMachine.reduce(phase, event).state
     private var searchQueryChange: Job? = null
 
     fun onEvent(event: LibraryEvent) {
@@ -105,8 +113,7 @@ class LibraryModel @Inject constructor(
                         refreshJob = viewModelScope.launch(Dispatchers.Default) {
                             _state.update {
                                 it.copy(
-                                    isRefreshing = true,
-                                    isLoading = event.loading,
+                                    phase = reduce(it.phase, LibraryLoadEvent.Refresh(event.loading)),
                                     showSearch = if (event.hideSearch) false else it.showSearch
                                 )
                             }
@@ -129,8 +136,7 @@ class LibraryModel @Inject constructor(
                                         books = books,
                                         resume = resume,
                                         hasSelectedItems = false,
-                                        isLoading = false,
-                                        isRefreshing = false
+                                        phase = reduce(it.phase, LibraryLoadEvent.Loaded(books.size))
                                     )
                                 }
                             } catch (cancelled: CancellationException) {
@@ -142,8 +148,13 @@ class LibraryModel @Inject constructor(
                                 // an empty result must never spin forever.
                                 _state.update {
                                     it.copy(
-                                        isLoading = false,
-                                        isRefreshing = false
+                                        phase = reduce(
+                                            it.phase,
+                                            LibraryLoadEvent.Failed(
+                                                message = error.message ?: error.javaClass.simpleName,
+                                                hasBooks = it.books.isNotEmpty()
+                                            )
+                                        )
                                     )
                                 }
                             }

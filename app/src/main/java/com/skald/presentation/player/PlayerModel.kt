@@ -13,13 +13,14 @@ import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsPreferences
 import com.skald.data.tts.playback.CastMember
 import com.skald.data.tts.playback.NarrationController
-import com.skald.data.tts.playback.NarrationState
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -40,7 +41,30 @@ class PlayerModel @Inject constructor(
     private val engines: TtsEngineProvider
 ) : ViewModel() {
 
-    val state: StateFlow<NarrationState> = controller.state
+    /** The screen's state machine, stepped by every controller snapshot. */
+    private val _uiState = MutableStateFlow(PlayerMachine.fromNarration(controller.state.value))
+    val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            controller.state.collect { onEvent(PlayerEvent.NarrationChanged(it)) }
+        }
+    }
+
+    fun onEvent(event: PlayerEvent) {
+        val transition = PlayerMachine.reduce(_uiState.value, event)
+        _uiState.value = transition.state
+        transition.effects.forEach { effect ->
+            when (effect) {
+                PlayerEffect.TogglePlayPause -> controller.togglePlayPause()
+                is PlayerEffect.SeekTo -> controller.seekToMs(effect.positionMs)
+                PlayerEffect.NextChapter -> controller.nextChapter()
+                PlayerEffect.PreviousChapter -> controller.previousChapter()
+                is PlayerEffect.SeekToChapter -> controller.seekToChapter(effect.chapterIndex)
+                PlayerEffect.Stop -> controller.stop()
+            }
+        }
+    }
     val cast: StateFlow<List<CastMember>> = controller.cast
     val skipIntervalSeconds: StateFlow<Int> = ttsPreferences.skipIntervalSeconds
         .stateIn(viewModelScope, SharingStarted.Eagerly, 10)
@@ -81,22 +105,7 @@ class PlayerModel @Inject constructor(
         viewModelScope.launch { ttsPreferences.setEngine(id) }
     }
 
-    fun togglePlayPause() = controller.togglePlayPause()
-    fun nextChapter() = controller.nextChapter()
-    fun previousChapter() = controller.previousChapter()
-    fun seekToChapter(chapterIndex: Int) = controller.seekToChapter(chapterIndex)
-    fun seekToMs(positionMs: Long) = controller.seekToMs(positionMs)
     fun setSpeed(speed: Float) = controller.setSpeed(speed)
     fun setSleepTimer(minutes: Int) = controller.setSleepTimer(minutes)
     fun assignVoice(name: String, voiceId: Int) = controller.assignVoice(name, voiceId)
-    fun stop() = controller.stop()
-
-    /** Skip forward/backward by the user's configured interval, clamped to the book's bounds. */
-    fun skip(forward: Boolean) {
-        val deltaMs = skipIntervalSeconds.value * 1000L
-        val current = state.value
-        val target = (current.positionMs + if (forward) deltaMs else -deltaMs)
-            .coerceIn(0L, current.durationMs.coerceAtLeast(0L))
-        controller.seekToMs(target)
-    }
 }

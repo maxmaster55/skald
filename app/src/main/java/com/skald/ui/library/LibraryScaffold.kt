@@ -6,6 +6,9 @@
 
 package com.skald.ui.library
 
+import com.skald.presentation.library.LibraryPhase
+import com.skald.presentation.library.isLoading
+import com.skald.presentation.library.isRefreshing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -44,8 +47,7 @@ fun LibraryScaffold(
     bookCount: Int,
     focusRequester: FocusRequester,
     pagerState: PagerState,
-    isLoading: Boolean,
-    isRefreshing: Boolean,
+    phase: LibraryPhase,
     refreshState: PullRefreshState,
     layout: LibraryLayout,
     gridSize: Int,
@@ -86,8 +88,8 @@ fun LibraryScaffold(
                 bookCount = bookCount,
                 focusRequester = focusRequester,
                 pagerState = pagerState,
-                isLoading = isLoading,
-                isRefreshing = isRefreshing,
+                isLoading = phase.isLoading,
+                isRefreshing = phase.isRefreshing,
                 categories = categories,
                 showDefaultCategory = showDefaultCategory,
                 searchVisibility = searchVisibility,
@@ -125,8 +127,7 @@ fun LibraryScaffold(
                 titlePosition = titlePosition,
                 readButton = readButton,
                 showProgress = showProgress,
-                isLoading = isLoading,
-                isRefreshing = isRefreshing,
+                phase = phase,
                 selectBook = selectBook,
                 navigateToBrowse = navigateToBrowse,
                 navigateToReader = navigateToReader,
@@ -138,7 +139,7 @@ fun LibraryScaffold(
             // it when the library has no books.
             if (books.isNotEmpty()) {
                 BotRefreshIndicator(
-                    isRefreshing = isRefreshing,
+                    isRefreshing = phase.isRefreshing,
                     refreshState = refreshState
                 )
             }
