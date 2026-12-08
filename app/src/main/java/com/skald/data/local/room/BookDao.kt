@@ -13,6 +13,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.skald.data.local.dto.BookEntity
+import com.skald.data.local.dto.BookWithLastOpened
 
 @Dao
 interface BookDao {
@@ -29,6 +30,21 @@ interface BookDao {
     """
     )
     suspend fun searchBooks(query: String): List<BookEntity>
+
+    /**
+     * [searchBooks] with each book's latest history time, in one query. The LEFT JOIN keeps the
+     * outer scan on bookentity, so order and filter match [searchBooks].
+     */
+    @Query(
+        """
+        SELECT b.*, h.lastOpened AS lastOpened FROM bookentity AS b
+        LEFT JOIN (
+            SELECT bookId, MAX(time) AS lastOpened FROM historyentity GROUP BY bookId
+        ) AS h ON h.bookId = b.id
+        WHERE LOWER(b.title) LIKE '%' || LOWER(:query) || '%'
+    """
+    )
+    suspend fun searchBooksWithLastOpened(query: String): List<BookWithLastOpened>
 
     @Query("SELECT * FROM bookentity WHERE id=:id")
     suspend fun findBookById(id: Int): BookEntity?

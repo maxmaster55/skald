@@ -7,9 +7,11 @@
 package com.skald.data.local.dto
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity
+/** Indexed on (bookId, time): the library reads each book's latest open with one grouped MAX(time). */
+@Entity(indices = [Index(value = ["bookId", "time"])])
 data class HistoryEntity(
     @PrimaryKey(true)
     val id: Int = 0,

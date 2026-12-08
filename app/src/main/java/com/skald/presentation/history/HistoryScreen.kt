@@ -8,6 +8,8 @@
 
 package com.skald.presentation.history
 
+import androidx.compose.runtime.LaunchedEffect
+import com.skald.presentation.core.DirtyFlag
 import android.os.Parcelable
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.ExperimentalMaterialApi
@@ -35,6 +37,10 @@ object HistoryScreen : Screen, Parcelable {
     @IgnoredOnParcel
     val refreshListChannel: Channel<Long> = Channel(Channel.CONFLATED)
 
+    /** Set by the reader on each save; refreshes once when this screen is next shown. */
+    @IgnoredOnParcel
+    val dirty = DirtyFlag()
+
     @IgnoredOnParcel
     val insertHistoryChannel: Channel<Int> = Channel(Channel.CONFLATED)
 
@@ -49,6 +55,12 @@ object HistoryScreen : Screen, Parcelable {
         val screenModel = hiltViewModel<HistoryModel>()
 
         val state = screenModel.state.collectAsStateWithLifecycle()
+
+        LaunchedEffect(Unit) {
+            if (dirty.consume()) {
+                screenModel.onEvent(HistoryEvent.OnRefreshList(loading = false, hideSearch = false))
+            }
+        }
 
         val listState = rememberLazyListState(
             initialFirstVisibleItemIndex = initialIndex,

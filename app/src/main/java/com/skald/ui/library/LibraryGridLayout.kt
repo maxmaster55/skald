@@ -32,7 +32,7 @@ fun LibraryGridLayout(
         else GridCells.Fixed(gridSize.coerceAtLeast(1)),
         modifier = Modifier.fillMaxSize(),
         scrollbarSettings = ScrollbarData.primaryScrollbar,
-        contentPadding = PaddingValues(8.dp)
+        contentPadding = LibraryContentPadding
     ) {
         // Optional full-width leading item (the resume card): rendered inside
         // the scrolling container so it scrolls away with the content instead

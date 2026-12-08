@@ -41,7 +41,9 @@ class BookRepositoryImpl @Inject constructor(
 
     override suspend fun searchBooks(query: String): Result<List<Book>> = runCatching {
         withContext(Dispatchers.IO) {
-            database.bookDao.searchBooks(query).map { bookMapper.toBook(it) }
+            database.bookDao.searchBooksWithLastOpened(query).map { row ->
+                bookMapper.toBook(row.book).copy(lastOpened = row.lastOpened)
+            }
         }
     }
 

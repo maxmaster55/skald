@@ -44,6 +44,8 @@ import com.skald.domain.use_case.book.GetChapterProgressUseCase
 import com.skald.domain.use_case.book.GetTextUseCase
 import com.skald.domain.use_case.book.UpdateBookUseCase
 import com.skald.domain.use_case.history.GetHistoryForBookUseCase
+import com.skald.domain.model.library.Book
+import com.skald.presentation.core.CoalescingWriter
 import com.skald.presentation.history.HistoryScreen
 import com.skald.presentation.library.LibraryScreen
 import com.skald.presentation.reader.model.Checkpoint
@@ -92,6 +94,49 @@ class ReaderModel @Inject constructor(
     private var scrollJob: Job? = null
     private var highlightsJob: Job? = null
     private val eventStack = mutableListOf<Job>()
+
+    /**
+     * The position-save effect. Scrolling and slider drags submit the book on every
+     * change; only the newest one is written, once the position has settled for
+     * [PROGRESS_QUIET_MS] or at once when the reader stops or is left.
+     */
+    private val progressWriter = CoalescingWriter<Book>(viewModelScope, PROGRESS_QUIET_MS) { book ->
+        updateBookUseCase(book)
+        markListsDirty()
+    }
+
+    /** Library and History reload when next shown, not on every save while the reader is open. */
+    private fun markListsDirty() {
+        LibraryScreen.dirty.mark()
+        HistoryScreen.dirty.mark()
+    }
+
+    /** Copies the list's visible position into the book. Continuous mode only: paginated never lays the list out. */
+    private suspend fun captureListPosition(): Book? {
+        if (
+            !_state.value.phase.isReading ||
+            restoreUnsettled ||
+            _state.value.listState.layoutInfo.totalItemsCount == 0 ||
+            _state.value.text.isEmpty()
+        ) return null
+
+        _state.update {
+            it.copy(
+                book = it.book.copy(
+                    progress = calculateProgress(),
+                    scrollIndex = _state.value.listState.firstVisibleItemIndex,
+                    scrollOffset = _state.value.listState.firstVisibleItemScrollOffset
+                )
+            )
+        }
+        return _state.value.book
+    }
+
+    /** Saves the current position now. */
+    private suspend fun saveProgressNow() {
+        captureListPosition()?.let { progressWriter.submit(it) }
+        progressWriter.flush()
+    }
 
     /** Steps the load machine and runs the effects it asks for. */
     private suspend fun dispatchLoad(event: ReaderLoadEvent) {
@@ -318,9 +363,7 @@ class ReaderModel @Inject constructor(
                         }
 
                         updateBookUseCase(_state.value.book)
-
-                        LibraryScreen.refreshListChannel.trySend(0)
-                        HistoryScreen.refreshListChannel.trySend(0)
+                        markListsDirty()
                     }
                 }
 
@@ -399,10 +442,7 @@ class ReaderModel @Inject constructor(
                             )
                         }
 
-                        updateBookUseCase(_state.value.book)
-
-                        LibraryScreen.refreshListChannel.trySend(300)
-                        HistoryScreen.refreshListChannel.trySend(300)
+                        progressWriter.submit(_state.value.book)
                     }
                 }
 
@@ -490,6 +530,8 @@ class ReaderModel @Inject constructor(
                     }
                 }
 
+                ReaderEvent.OnSaveProgress -> saveProgressNow()
+
                 is ReaderEvent.OnLeave -> {
                     _state.update {
                         it.copy(
@@ -497,30 +539,7 @@ class ReaderModel @Inject constructor(
                         )
                     }
 
-                    // Was `!= null`, which meant the final position was saved
-                    // only when the book had *failed* to load — i.e. never for a
-                    // book actually being read. Leaving the reader now persists
-                    // the position, as the other three guards always intended.
-                    if (
-                        _state.value.phase.isReading &&
-                        _state.value.listState.layoutInfo.totalItemsCount > 0 &&
-                        _state.value.text.isNotEmpty()
-                    ) {
-                        _state.update {
-                            it.copy(
-                                book = it.book.copy(
-                                    progress = calculateProgress(),
-                                    scrollIndex = _state.value.listState.firstVisibleItemIndex,
-                                    scrollOffset = _state.value.listState.firstVisibleItemScrollOffset
-                                )
-                            )
-                        }
-
-                        updateBookUseCase(_state.value.book)
-
-                        LibraryScreen.refreshListChannel.trySend(0)
-                        HistoryScreen.refreshListChannel.trySend(0)
-                    }
+                    saveProgressNow()
 
                     _effects.emit(
                         ReaderEffect.OnSystemBarsVisibility(
@@ -720,6 +739,7 @@ class ReaderModel @Inject constructor(
 
     fun clearAsync() {
         viewModelScope.launch {
+            progressWriter.flush()
             eventStack.forEach { job ->
                 job.cancel()
             }
@@ -728,6 +748,7 @@ class ReaderModel @Inject constructor(
     }
 
     suspend fun clear() {
+        progressWriter.flush()
         eventStack.forEach { job ->
             job.cancel()
             job.join()
@@ -786,10 +807,7 @@ class ReaderModel @Inject constructor(
             )
         }
 
-        updateBookUseCase(_state.value.book)
-
-        LibraryScreen.refreshListChannel.trySend(0)
-        HistoryScreen.refreshListChannel.trySend(0)
+        progressWriter.submit(_state.value.book)
     }
 
     fun findChapterIndexAndLength(index: Int): Pair<Int, Int> {
@@ -906,3 +924,6 @@ class ReaderModel @Inject constructor(
         }
     }
 }
+
+/** How long the position must stay put before it is written. */
+private const val PROGRESS_QUIET_MS = 1_000L
