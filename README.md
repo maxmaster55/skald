@@ -32,9 +32,19 @@ Until then this table renders as broken-image placeholders on purpose.
 - **Organized library** — custom categories, reading progress, search and sorting across your collection.
 - **A reader you can make yours** — Material You theming, fonts, padding, per-book customization and text selection with highlights and saved quotes.
 
+### Online
+
+- **Online sources and web-novel import** — browse, search and import web novels from Project Gutenberg, WuxiaWorld, WTR-LAB, Genesis, Foxteller, FictionZone, Novelight, StorySeedling, Mvlempyr, Mynovels and the HTML sites in `SiteTables.kt`; chapters download to the phone.
+- **Model downloads** — TTS voices and AI models are fetched on demand from Hugging Face and GitHub.
+- **Online metadata search** — covers, descriptions and character pictures are looked up on Open Library, AniList, RanobeDB, WebNovelDB and Wikipedia.
+
+### Network use
+
+Skald uses the network only for the three features above. It sends search terms, book titles and character names to those services, and downloads pages, files and images from them. Parsing, narration, audiobook generation, analysis, embeddings and Q&A run on the phone and need no network; book files and the text you read are not uploaded.
+
 ### Listening
 
-- **On-device neural TTS narration** — streaming synthesis generates audio sentence by sentence, so playback starts within seconds instead of after a full-book conversion. Nothing leaves your phone.
+- **On-device neural TTS narration** — streaming synthesis generates audio sentence by sentence, so playback starts within seconds instead of after a full-book conversion. Synthesis runs on the phone; book text is not sent to any server.
 - **Pluggable engines** — Matcha, Piper, Kitten and Kokoro models downloaded on demand, with measured real-time trade-offs shown in plain language.
 - **Audiobook generation** — let analysis run ahead and keep chapters ready before you reach them.
 
