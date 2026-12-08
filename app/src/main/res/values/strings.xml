@@ -798,6 +798,10 @@
 
     <!-- Chapters screen -->
     <string name="chapters_search_hint">Search chapters</string>
+    <string name="library_error_load">Could not load your library: %1$s. Pull down to try again.</string>
+    <string name="player_nothing_playing">Nothing is playing. Open a book and press play to start narration.</string>
+    <string name="player_go_back">Go back</string>
+    <string name="book_info_loading">Loading book…</string>
     <string name="chapters_empty">No chapters yet. Analyse the novel to build the chapter list.</string>
     <string name="chapters_no_results">No chapters match \"%1$s\"</string>
     <string name="chapter_numbered">Chapter %1$d</string>

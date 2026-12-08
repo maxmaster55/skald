@@ -6,6 +6,12 @@
 
 package com.skald.ui.library
 
+import androidx.compose.ui.res.stringResource
+import com.skald.R
+import com.skald.presentation.library.LibraryPhase
+import com.skald.presentation.library.isLoading
+import com.skald.presentation.library.isRefreshing
+import com.skald.ui.common.components.placeholder.EmptyPlaceholder
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,8 +53,7 @@ fun LibraryPager(
     titlePosition: LibraryTitlePosition,
     readButton: Boolean,
     showProgress: Boolean,
-    isLoading: Boolean,
-    isRefreshing: Boolean,
+    phase: LibraryPhase,
     searchQuery: String,
     selectBook: (LibraryEvent.OnSelectBook) -> Unit,
     navigateToBrowse: (LibraryEvent.OnNavigateToBrowse) -> Unit,
@@ -134,7 +139,7 @@ fun LibraryPager(
 
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize()) {
-                DefaultTransition(visible = !isLoading) {
+                DefaultTransition(visible = !phase.isLoading) {
                     LibraryLayout(
                     books = category.value,
                     gridSize = gridSize,
@@ -143,7 +148,7 @@ fun LibraryPager(
                     // The resume companion and the offline row scroll WITH the
                     // grid: they are the leading item inside the scrolling
                     // container rather than a pinned header above it.
-                    header = if (!isLoading && !isRefreshing && !hasSelectedItems &&
+                    header = if (!phase.isRefreshing && !hasSelectedItems &&
                         category.value.isNotEmpty()
                     ) {
                         {
@@ -206,13 +211,23 @@ fun LibraryPager(
                 }
             }
 
-            LibraryEmptyPlaceholder(
-                isLoading = isLoading,
-                isRefreshing = isRefreshing,
-                isBooksEmpty = category.value.isEmpty(),
-                searchQuery = searchQuery,
-                navigateToBrowse = navigateToBrowse
-            )
+            when (phase) {
+                is LibraryPhase.Error -> EmptyPlaceholder(
+                    modifier = Modifier.align(Alignment.Center),
+                    message = stringResource(R.string.library_error_load, phase.message)
+                )
+
+                LibraryPhase.Loading,
+                LibraryPhase.Refreshing,
+                LibraryPhase.Content,
+                LibraryPhase.Empty -> LibraryEmptyPlaceholder(
+                    isLoading = phase.isLoading,
+                    isRefreshing = phase.isRefreshing,
+                    isBooksEmpty = category.value.isEmpty(),
+                    searchQuery = searchQuery,
+                    navigateToBrowse = navigateToBrowse
+                )
+            }
             }
         }
     }

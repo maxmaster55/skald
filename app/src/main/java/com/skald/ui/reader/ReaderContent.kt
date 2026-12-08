@@ -6,6 +6,9 @@
 
 package com.skald.ui.reader
 
+import com.skald.presentation.reader.ReaderPhase
+import com.skald.presentation.reader.ReaderMachine
+import com.skald.presentation.reader.isLoading
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -20,7 +23,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import com.skald.core.BottomSheet
 import com.skald.core.Drawer
-import com.skald.core.ui.UIText
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.model.reader.ReaderText.Chapter
@@ -54,8 +56,7 @@ fun ReaderContent(
     horizontalLimiterRuler: Boolean,
     horizontalLimiterDimming: Float,
     currentChapterProgress: Float,
-    isLoading: Boolean,
-    errorMessage: UIText?,
+    phase: ReaderPhase,
     checkpoints: List<Checkpoint>,
     showMenu: Boolean,
     lockMenu: Boolean,
@@ -137,14 +138,15 @@ fun ReaderContent(
         dismissBottomSheet = dismissBottomSheet
     )
 
-    if (errorMessage != null) {
-        ReaderErrorPlaceholder(
-            errorMessage = errorMessage,
+    when (phase) {
+        ReaderPhase.Empty, is ReaderPhase.Error -> ReaderErrorPlaceholder(
+            errorMessage = if (phase is ReaderPhase.Error) phase.message else ReaderMachine.noTextMessage,
             leave = leave,
             navigateToBookInfo = navigateToBookInfo,
             navigateBack = navigateBack
         )
-    } else {
+
+        ReaderPhase.Loading, ReaderPhase.Reading -> {
         ReaderScaffold(
             book = book,
             text = text,
@@ -162,7 +164,7 @@ fun ReaderContent(
             horizontalLimiterRulerThickness = horizontalLimiterRulerThickness,
             horizontalLimiterDimming = horizontalLimiterDimming,
             currentChapterProgress = currentChapterProgress,
-            isLoading = isLoading,
+            isLoading = phase.isLoading,
             checkpoints = checkpoints,
             showMenu = showMenu,
             lockMenu = lockMenu,
@@ -228,6 +230,7 @@ fun ReaderContent(
             navigateToBookInfo = navigateToBookInfo,
             onProgressIndexChange = onProgressIndexChange
         )
+        }
     }
 
     ReaderDrawer(

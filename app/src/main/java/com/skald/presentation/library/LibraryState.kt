@@ -22,8 +22,8 @@ data class LibraryState(
     /** Downloaded chapter count per book id; only books with content on disk. */
     val offlineCounts: Map<Int, Int> = emptyMap(),
 
-    val isLoading: Boolean = true,
-    val isRefreshing: Boolean = false,
+    /** The book list's load lifecycle; the only source of loading/empty/error. */
+    val phase: LibraryPhase = LibraryPhase.Loading,
 
     val selectedItemsCount: Int = 0,
     val hasSelectedItems: Boolean = false,

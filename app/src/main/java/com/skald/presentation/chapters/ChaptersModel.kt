@@ -76,19 +76,29 @@ class ChaptersModel @Inject constructor(
                 launch {
                     analysisRepository.observeChapters(bookId).collectLatest { chapters ->
                         allChapters = chapters
-                        if (_state.value.query.isBlank()) {
-                            _state.update {
-                                it.copy(chapters = chapters.map(::toItem), loading = false)
+                        val query = _state.value.query
+                        val transition = ChaptersMachine.reduce(
+                            _state.value.phase,
+                            ChaptersLoadEvent.ChaptersArrived(chapters.size, query)
+                        )
+                        _state.update {
+                            if (query.isBlank()) {
+                                it.copy(chapters = chapters.map(::toItem), phase = transition.state)
+                            } else {
+                                it.copy(phase = transition.state)
                             }
-                        } else {
-                            runSearch(bookId, _state.value.query)
+                        }
+                        transition.effects.forEach { effect ->
+                            when (effect) {
+                                is ChaptersLoadEffect.RunSearch -> runSearch(bookId, effect.query)
+                            }
                         }
                     }
                 }
 
                 launch {
                     analysisRepository.observeProgress(bookId).collectLatest { progress ->
-                        _state.update { it.copy(progress = progress, progressLoaded = true) }
+                        _state.update { it.copy(analysis = AnalysisStatus.Loaded(progress)) }
                     }
                 }
 
@@ -116,7 +126,12 @@ class ChaptersModel @Inject constructor(
     fun onEvent(event: ChaptersEvent) {
         when (event) {
             is ChaptersEvent.OnSearch -> {
-                _state.update { it.copy(query = event.query, searching = event.query.isNotBlank()) }
+                _state.update {
+                    it.copy(
+                        query = event.query,
+                        phase = ChaptersMachine.reduce(it.phase, ChaptersLoadEvent.QueryChanged(event.query)).state
+                    )
+                }
                 queries.value = event.query
             }
 
@@ -139,7 +154,13 @@ class ChaptersModel @Inject constructor(
         searchJob?.cancel()
         if (query.isBlank()) {
             _state.update {
-                it.copy(chapters = allChapters.map(::toItem), searching = false)
+                it.copy(
+                    chapters = allChapters.map(::toItem),
+                    phase = ChaptersMachine.reduce(
+                        it.phase,
+                        ChaptersLoadEvent.SearchFinished(allChapters.size)
+                    ).state
+                )
             }
             return
         }
@@ -168,7 +189,13 @@ class ChaptersModel @Inject constructor(
                 .filterNot { chapter -> matched.any { it.chapter.index == chapter.index } }
                 .map(::toItem)
 
-            _state.update { it.copy(chapters = matched + titleOnly, searching = false) }
+            val found = matched + titleOnly
+            _state.update {
+                it.copy(
+                    chapters = found,
+                    phase = ChaptersMachine.reduce(it.phase, ChaptersLoadEvent.SearchFinished(found.size)).state
+                )
+            }
         }
     }
 

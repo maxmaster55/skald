@@ -8,7 +8,6 @@
 package com.skald.presentation.chapters
 
 import androidx.compose.runtime.Immutable
-import com.skald.domain.model.analysis.AnalysisProgress
 import com.skald.domain.model.analysis.BookChapter
 import com.skald.domain.model.library.Book
 
@@ -27,11 +26,9 @@ data class ChaptersState(
     val book: Book = Book.default,
     val chapters: List<ChapterListItem> = emptyList(),
     val query: String = "",
-    val searching: Boolean = false,
-    val loading: Boolean = true,
-    val progress: AnalysisProgress? = null,
-    /** False until the stored progress has been read at least once. */
-    val progressLoaded: Boolean = false,
+    /** The list's lifecycle; the only source of loading/searching/empty. */
+    val phase: ChaptersPhase = ChaptersPhase.Loading,
+    val analysis: AnalysisStatus = AnalysisStatus.NotLoaded,
     /** Whether this book is shelved from an online catalog and so has a Catalog tab. */
     val hasOnlineSource: Boolean = false
 )

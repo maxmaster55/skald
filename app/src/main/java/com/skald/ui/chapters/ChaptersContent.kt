@@ -7,6 +7,8 @@
 
 package com.skald.ui.chapters
 
+import com.skald.presentation.chapters.ChaptersPhase
+import com.skald.presentation.chapters.AnalysisStatus
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,11 +135,11 @@ fun ChaptersContent(
             // Keyed, like every other item in this list. Without keys the card
             // appearing or disappearing re-indexes all 500-odd chapter rows
             // beneath it, which is what made the list jump while analysis ran.
-            val progress = state.progress
-            if (state.progressLoaded && progress?.isFinished != true) {
+            val analysis = state.analysis
+            if (analysis is AnalysisStatus.Loaded && analysis.progress?.isFinished != true) {
                 item(key = "analysis-progress") {
                     AnalysisProgressCard(
-                        progress = progress,
+                        progress = analysis.progress,
                         modifier = Modifier.padding(16.dp),
                         onStart = { onEvent(ChaptersEvent.OnAnalyse) },
                         onRetry = { onEvent(ChaptersEvent.OnAnalyse) },
@@ -147,44 +149,56 @@ fun ChaptersContent(
                 }
             }
 
-            if (state.loading && state.chapters.isEmpty()) {
-                item(key = "chapters-loading") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(48.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
+            when (state.phase) {
+                ChaptersPhase.Loading -> {
+                    item(key = "chapters-loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
                     }
                 }
-            }
 
-            if (state.chapters.isEmpty() && !state.loading) {
-                item(key = "chapters-empty") {
-                    // The shared placeholder, so an empty chapter list looks like
-                    // an empty library or history rather than a stray sentence.
-                    EmptyPlaceholder(
-                        // fillParentMaxSize, not a bare call: EmptyPlaceholder
-                        // scrolls internally, and a lazy item measures its child
-                        // with an unbounded height — which Compose rejects at
-                        // draw time with "Vertically scrollable component was
-                        // measured with an infinity maximum height constraints".
-                        modifier = Modifier.fillParentMaxSize(),
-                        message = if (state.query.isBlank()) {
-                            stringResource(R.string.chapters_empty)
-                        } else {
-                            stringResource(R.string.chapters_no_results, state.query)
-                        },
-                        icon = rememberVectorPainter(
-                            if (state.query.isBlank()) {
-                                Icons.Outlined.AutoStories
-                            } else {
-                                Icons.Outlined.SearchOff
-                            }
-                        )
+                ChaptersPhase.Searching -> item(key = "chapters-searching") {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
                     )
                 }
+
+                ChaptersPhase.Empty -> {
+                    item(key = "chapters-empty") {
+                        // The shared placeholder, so an empty chapter list looks like
+                        // an empty library or history rather than a stray sentence.
+                        EmptyPlaceholder(
+                            // fillParentMaxSize, not a bare call: EmptyPlaceholder
+                            // scrolls internally, and a lazy item measures its child
+                            // with an unbounded height — which Compose rejects at
+                            // draw time with "Vertically scrollable component was
+                            // measured with an infinity maximum height constraints".
+                            modifier = Modifier.fillParentMaxSize(),
+                            message = if (state.query.isBlank()) {
+                                stringResource(R.string.chapters_empty)
+                            } else {
+                                stringResource(R.string.chapters_no_results, state.query)
+                            },
+                            icon = rememberVectorPainter(
+                                if (state.query.isBlank()) {
+                                    Icons.Outlined.AutoStories
+                                } else {
+                                    Icons.Outlined.SearchOff
+                                }
+                            )
+                        )
+                    }
+                }
+
+                ChaptersPhase.Content -> Unit
             }
 
             items(state.chapters, key = { it.chapter.id }) { item ->

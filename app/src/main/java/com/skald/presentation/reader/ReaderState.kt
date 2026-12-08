@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Immutable
 import com.skald.core.BottomSheet
 import com.skald.core.Drawer
-import com.skald.core.ui.UIText
 import com.skald.domain.model.analysis.Highlight
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
@@ -29,8 +28,8 @@ data class ReaderState(
     val currentChapter: Chapter? = null,
     val currentChapterProgress: Float = 0f,
 
-    val errorMessage: UIText? = null,
-    val isLoading: Boolean = true,
+    /** The text's load lifecycle; the only source of loading/empty/error. */
+    val phase: ReaderPhase = ReaderPhase.Loading,
 
     val showMenu: Boolean = false,
     val checkpoints: List<Checkpoint> = emptyList(),

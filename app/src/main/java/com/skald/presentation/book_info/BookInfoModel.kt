@@ -78,9 +78,7 @@ class BookInfoModel @Inject constructor(
                     _state.update {
                         it.copy(
                             bottomSheet = BookInfoScreen.ONLINE_COVER_BOTTOM_SHEET,
-                            searchingCovers = true,
-                            coverSearchFailed = false,
-                            coverCandidates = emptyList()
+                            coverSearch = CandidateSearchMachine.reduce(it.coverSearch, CandidateEvent.Start)
                         )
                     }
                     withContext(Dispatchers.IO) {
@@ -90,9 +88,7 @@ class BookInfoModel @Inject constructor(
                             .getOrDefault(emptyList())
                         _state.update {
                             it.copy(
-                                coverCandidates = found,
-                                searchingCovers = false,
-                                coverSearchFailed = found.isEmpty()
+                                coverSearch = CandidateSearchMachine.reduce(it.coverSearch, CandidateEvent.Results(found))
                             )
                         }
                     }
@@ -100,7 +96,7 @@ class BookInfoModel @Inject constructor(
 
                 is BookInfoEvent.OnPickOnlineCover -> {
                     val url = event.candidate.coverUrl ?: return@launch
-                    _state.update { it.copy(searchingCovers = true) }
+                    _state.update { it.copy(coverSearch = CandidateSearchMachine.reduce(it.coverSearch, CandidateEvent.Apply)) }
                     withContext(Dispatchers.IO) {
                         metadataSearch.fetchCover(url)
                             .onSuccess { bitmap ->
@@ -110,14 +106,14 @@ class BookInfoModel @Inject constructor(
                                     it.copy(
                                         book = it.book.copy(coverImage = updated),
                                         bottomSheet = null,
-                                        searchingCovers = false,
+                                        coverSearch = CandidateSearchMachine.reduce(it.coverSearch, CandidateEvent.ApplySucceeded),
                                         canResetCover = canResetCoverImageUseCase(it.book.id)
                                     )
                                 }
                             }
                             .onFailure {
                                 _state.update { state ->
-                                    state.copy(searchingCovers = false, coverSearchFailed = true)
+                                    state.copy(coverSearch = CandidateSearchMachine.reduce(state.coverSearch, CandidateEvent.ApplyFailed))
                                 }
                             }
                     }
@@ -222,9 +218,7 @@ class BookInfoModel @Inject constructor(
                             bottomSheet = BookInfoScreen.METADATA_SEARCH_BOTTOM_SHEET,
                             metadataSearchQueryTitle = _state.value.book.title,
                             metadataSearchQueryAuthor = _state.value.book.author.getAsString().orEmpty(),
-                            metadataCandidates = emptyList(),
-                            searchingMetadata = false,
-                            metadataSearchFailed = false
+                            metadataLookup = CandidateSearchMachine.reduce(it.metadataLookup, CandidateEvent.Dismiss)
                         )
                     }
                 }
@@ -232,9 +226,7 @@ class BookInfoModel @Inject constructor(
                 is BookInfoEvent.OnSearchMetadata -> {
                     _state.update {
                         it.copy(
-                            searchingMetadata = true,
-                            metadataSearchFailed = false,
-                            metadataCandidates = emptyList()
+                            metadataLookup = CandidateSearchMachine.reduce(it.metadataLookup, CandidateEvent.Start)
                         )
                     }
                     withContext(Dispatchers.IO) {
@@ -243,9 +235,7 @@ class BookInfoModel @Inject constructor(
                             .getOrDefault(emptyList())
                         _state.update {
                             it.copy(
-                                metadataCandidates = found,
-                                searchingMetadata = false,
-                                metadataSearchFailed = found.isEmpty()
+                                metadataLookup = CandidateSearchMachine.reduce(it.metadataLookup, CandidateEvent.Results(found))
                             )
                         }
                     }
@@ -253,7 +243,7 @@ class BookInfoModel @Inject constructor(
 
                 is BookInfoEvent.OnApplyMetadataCandidate -> {
                     val candidate = event.candidate
-                    _state.update { it.copy(searchingMetadata = true) }
+                    _state.update { it.copy(metadataLookup = CandidateSearchMachine.reduce(it.metadataLookup, CandidateEvent.Apply)) }
                     withContext(Dispatchers.IO) {
                         // Fetch description if available from a source that provides one
                         val description = when (candidate.source) {
@@ -294,9 +284,7 @@ class BookInfoModel @Inject constructor(
                             state.copy(
                                 book = refreshed ?: updatedBook,
                                 bottomSheet = null,
-                                searchingMetadata = false,
-                                metadataSearchFailed = false,
-                                metadataCandidates = emptyList(),
+                                metadataLookup = CandidateSearchMachine.reduce(state.metadataLookup, CandidateEvent.ApplySucceeded),
                                 canResetCover = canResetCoverImageUseCase(state.book.id)
                             )
                         }
@@ -319,9 +307,7 @@ class BookInfoModel @Inject constructor(
                             bottomSheet = null,
                             metadataSearchQueryTitle = "",
                             metadataSearchQueryAuthor = "",
-                            metadataCandidates = emptyList(),
-                            searchingMetadata = false,
-                            metadataSearchFailed = false
+                            metadataLookup = CandidateSearchMachine.reduce(it.metadataLookup, CandidateEvent.Dismiss)
                         )
                     }
                 }
@@ -418,8 +404,7 @@ class BookInfoModel @Inject constructor(
                             it.copy(
                                 book = it.book.copy(
                                     filePath = event.path
-                                ),
-                                loadingFile = true
+                                )
                             )
                         }
                         updateBookUseCase(_state.value.book)
@@ -429,13 +414,7 @@ class BookInfoModel @Inject constructor(
 
                         _effects.emit(BookInfoEffect.OnPathChanged)
 
-                        val file = getFileFromBookUseCase(_state.value.book.id)
-                        _state.update {
-                            it.copy(
-                                file = file,
-                                loadingFile = false
-                            )
-                        }
+                        dispatchLoad(BookInfoLoadEvent.PathChanged)
                     }
                 }
 
@@ -525,7 +504,7 @@ class BookInfoModel @Inject constructor(
             val book = getBookUseCase(bookId)
 
             if (book == null) {
-                _effects.emit(BookInfoEffect.OnNavigateBack)
+                dispatchLoad(BookInfoLoadEvent.BookLoaded(found = false))
                 return@launch
             }
 
@@ -540,11 +519,19 @@ class BookInfoModel @Inject constructor(
             if (changePath) onEvent(BookInfoEvent.OnShowPathDialog)
             onEvent(BookInfoEvent.OnCheckCoverReset)
 
-            val file = getFileFromBookUseCase(bookId)
-            _state.update {
-                it.copy(
-                    file = file,
-                    loadingFile = false
+            dispatchLoad(BookInfoLoadEvent.BookLoaded(found = true))
+        }
+    }
+
+    /** Steps the load machine and runs its effects, feeding results back in. */
+    private suspend fun dispatchLoad(event: BookInfoLoadEvent) {
+        val transition = BookInfoMachine.reduce(_state.value.load, event)
+        _state.update { it.copy(load = transition.state) }
+        transition.effects.forEach { effect ->
+            when (effect) {
+                BookInfoLoadEffect.NavigateBack -> _effects.emit(BookInfoEffect.OnNavigateBack)
+                BookInfoLoadEffect.ResolveFile -> dispatchLoad(
+                    BookInfoLoadEvent.FileResolved(getFileFromBookUseCase(_state.value.book.id))
                 )
             }
         }

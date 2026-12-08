@@ -78,7 +78,7 @@ object LibraryScreen : Screen, Parcelable {
 
         val focusRequester = remember { FocusRequester() }
         val refreshState = rememberPullRefreshState(
-            refreshing = state.value.isRefreshing,
+            refreshing = state.value.phase.isRefreshing,
             onRefresh = {
                 screenModel.onEvent(
                     LibraryEvent.OnRefreshList(
@@ -131,8 +131,7 @@ object LibraryScreen : Screen, Parcelable {
             bookCount = state.value.books.count(),
             focusRequester = focusRequester,
             pagerState = pagerState,
-            isLoading = state.value.isLoading,
-            isRefreshing = state.value.isRefreshing,
+            phase = state.value.phase,
             doublePressExit = settings.doublePressExit.value,
             layout = settings.libraryLayout.value,
             gridSize = settings.libraryGridSize.value,
