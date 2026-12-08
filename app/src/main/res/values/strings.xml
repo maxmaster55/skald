@@ -980,4 +980,18 @@
     <string name="settings_library_search_all">Search every catalog</string>
     <string name="settings_library_search_all_desc">Sweep all sources instead of only the pinned ones. Slower.</string>
     <string name="settings_online_search">Online search</string>
+    <string name="library_backup_settings">Backup</string>
+    <string name="library_backup_export">Export library</string>
+    <string name="library_backup_export_desc">Save books list, progress, history, highlights, categories and settings to a file. Book files are not included.</string>
+    <string name="library_backup_import">Import library</string>
+    <string name="library_backup_import_desc">Replace the current library and settings with a backup file.</string>
+    <string name="library_backup_no_picker">No file picker app found.</string>
+    <string name="library_backup_confirm_title">Replace library?</string>
+    <string name="library_backup_confirm_desc">The current library, progress, highlights and settings will be replaced by this backup: %1$d books and %2$d highlights, made %3$s by Skald %4$s. Books whose files are not on this phone stay listed as missing.</string>
+    <string name="library_backup_exporting">Exporting library…</string>
+    <string name="library_backup_importing">Importing library…</string>
+    <string name="library_backup_exported">Exported %1$d books. Tap to dismiss.</string>
+    <string name="library_backup_imported">Imported %1$d books. Tap to dismiss.</string>
+    <string name="library_backup_export_failed">Export failed: %1$s</string>
+    <string name="library_backup_import_failed">Import failed: %1$s</string>
 </resources>
