@@ -8,6 +8,8 @@ package com.skald.data.source
 
 import com.skald.domain.model.source.OnlineBook
 import com.skald.domain.model.source.OnlineChapter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -81,8 +83,11 @@ open class SpecSource(
         book: com.skald.domain.model.source.OnlineBook,
         chapter: com.skald.domain.model.source.OnlineChapter
     ): Result<String> = runCatching {
-        val url = chapter.url ?: error("Chapter ${chapter.index} has no address")
-        fetchChapterText(url).ifBlank { error("Chapter page was empty") }
+        // Callers may sit on Main (catalog sheet); the fetch below is blocking IO.
+        withContext(Dispatchers.IO) {
+            val url = chapter.url ?: error("Chapter ${chapter.index} has no address")
+            fetchChapterText(url).ifBlank { error("Chapter page was empty") }
+        }
     }
 
     override suspend fun fetchChapterText(url: String): String {

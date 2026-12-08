@@ -22,8 +22,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** JSON REST catalogue: `/api/novels` for listings, `/api/novels/{slug}` for detail. */
-class ChikariSource : HtmlSource(
-    SiteConfig(id = "chikari", name = "Chikari", baseUrl = "https://chikari.moe")
+class ChikariSource(baseUrl: String = "https://chikari.moe") : HtmlSource(
+    SiteConfig(id = "chikari", name = "Chikari", baseUrl = baseUrl)
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -62,7 +62,8 @@ class ChikariSource : HtmlSource(
     }
 
     override suspend fun fetchChapterText(url: String): String =
-        fetchJson(url.removePrefix(config.site).trimStart('/')).str("body")
+        // Chapter URLs are already absolute; stripping the site left a scheme-less path.
+        fetchJson(absolute(url)).str("body")
             .split('\n')
             .mapNotNull { paragraph ->
                 paragraph.trim().takeIf { it.isNotEmpty() }

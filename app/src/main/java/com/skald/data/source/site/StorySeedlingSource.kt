@@ -13,6 +13,7 @@ import com.skald.data.source.SiteConfig
 import com.skald.domain.model.source.OnlineBook
 import com.skald.domain.model.source.OnlineChapter
 import org.json.JSONObject
+import org.jsoup.Connection
 import org.jsoup.Jsoup
 
 /**
@@ -20,8 +21,8 @@ import org.jsoup.Jsoup
  * tables of contents and even chapter bodies are POSTs, and chapter bodies come
  * back character-shifted by ~12030 code points to discourage scraping.
  */
-class StorySeedlingSource : HtmlSource(
-    SiteConfig(id = "storyseedling", name = "StorySeedling", baseUrl = "https://storyseedling.com/")
+class StorySeedlingSource(baseUrl: String = "https://storyseedling.com/") : HtmlSource(
+    SiteConfig(id = "storyseedling", name = "StorySeedling", baseUrl = baseUrl)
 ) {
     private var nonce: String? = null
 
@@ -39,8 +40,8 @@ class StorySeedlingSource : HtmlSource(
         val marker = call.getOrNull(2) ?: return emptyList()
 
         val payload = runCatching {
-            JSONObject(fetchString(formPost(url = "${config.site}/ajax", referer = book.url, params = listOf(
-                "post" to marker, "id" to novelId, "action" to "series_toc"))))
+            JSONObject(formPost(url = "${config.site}/ajax", referer = book.url, params = listOf(
+                "post" to marker, "id" to novelId, "action" to "series_toc")))
         }.getOrNull() ?: return emptyList()
 
         val entries = payload.optJSONArray("data") ?: return emptyList()
@@ -76,6 +77,7 @@ class StorySeedlingSource : HtmlSource(
                 ?: return ""
         }
         val response = Jsoup.connect("$url/content")
+            .method(Connection.Method.POST)
             .userAgent(BROWSER_UA)
             .referrer("$url/")
             .header("X-Nonce", nonce ?: return "")
@@ -104,17 +106,15 @@ class StorySeedlingSource : HtmlSource(
             ?.groupValues?.get(1) ?: return emptyList()
         val payload = runCatching {
             JSONObject(
-                fetchString(
-                    formPost(
-                        url = "${config.site}/ajax",
-                        referer = "${config.site}/browse",
-                        params = listOf(
-                            "search" to searchTerm,
-                            "orderBy" to "recent",
-                            "curpage" to "1",
-                            "post" to marker,
-                            "action" to "fetch_browse"
-                        )
+                formPost(
+                    url = "${config.site}/ajax",
+                    referer = "${config.site}/browse",
+                    params = listOf(
+                        "search" to searchTerm,
+                        "orderBy" to "recent",
+                        "curpage" to "1",
+                        "post" to marker,
+                        "action" to "fetch_browse"
                     )
                 )
             )
@@ -131,6 +131,7 @@ class StorySeedlingSource : HtmlSource(
         }
     }
 
+    /** POSTs [params] as a form and returns the response body itself, not a URL. */
     private fun formPost(url: String, referer: String, params: List<Pair<String, String>>): String =
         fetchString(url, referer = referer, postBody = params.joinToString("&") { (k, v) -> "${encode(k)}=${encode(v)}" })
 

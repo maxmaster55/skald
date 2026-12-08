@@ -25,6 +25,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.jsoup.Connection
 import org.jsoup.Jsoup
 
 /**
@@ -33,8 +34,8 @@ import org.jsoup.Jsoup
  * the novel/chapter ids so the text fetch can re-route through the same
  * proxy.
  */
-class FictionZoneSource : HtmlSource(
-    SiteConfig(id = "fictionzone", name = "Fiction Zone", baseUrl = "https://fictionzone.net")
+class FictionZoneSource(baseUrl: String = "https://fictionzone.net") : HtmlSource(
+    SiteConfig(id = "fictionzone", name = "Fiction Zone", baseUrl = baseUrl)
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -101,6 +102,8 @@ class FictionZoneSource : HtmlSource(
 
         val body = try {
             Jsoup.connect(config.site + "/api/__api_party/fictionzone")
+                // The proxy envelope is a POST; its inner "method" names the proxied GET.
+                .method(Connection.Method.POST)
                 .requestBody(payload)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")

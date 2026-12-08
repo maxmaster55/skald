@@ -13,6 +13,8 @@ import com.skald.data.source.SiteConfig
 import com.skald.domain.model.source.OnlineBook
 import com.skald.domain.model.source.OnlineChapter
 import java.io.IOException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -20,6 +22,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.jsoup.Connection
 import org.jsoup.Jsoup
 
 /**
@@ -27,11 +30,24 @@ import org.jsoup.Jsoup
  * public Supabase REST table whose publishable key is embedded in one of the
  * viewer page's script bundles.
  */
-class GenesisSource : HtmlSource(
-    SiteConfig(id = "genesistudio", name = "Genesis", baseUrl = "https://genesistudio.com")
+class GenesisSource(baseUrl: String = "https://genesistudio.com") : HtmlSource(
+    SiteConfig(id = "genesistudio", name = "Genesis", baseUrl = baseUrl)
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Supabase endpoint + publishable key scraped from the viewer bundles. */
+    private class SupabaseKey(val base: String, val key: String)
+
+    /**
+     * Cached for the session: scraping it costs the viewer page plus up to
+     * [MAX_SCRIPT_PROBES] bundles, which used to happen on every chapter.
+     */
+    @Volatile
+    private var cachedKey: SupabaseKey? = null
+
+    /** One scrape at a time, so parallel chapter fetches share the result. */
+    private val keyMutex = Mutex()
 
     private val api = "https://api.genesistudio.com"
 
@@ -73,7 +89,56 @@ class GenesisSource : HtmlSource(
         val id = url.substringAfter("/viewer/", "")
         if (id.isEmpty()) return ""
 
-        // The viewer bundles carry the publishable Supabase key; probe them.
+        var key = supabaseKey(url, stale = null)
+        var response = chapterRequest(key, id)
+        if (response.statusCode() in KEY_REJECTED) {
+            // The key rotates on site deploys: drop it, re-scrape once, retry.
+            key = supabaseKey(url, stale = key)
+            response = chapterRequest(key, id)
+        }
+        if (response.statusCode() !in 200..299) {
+            throw IOException("Genesis chapter request failed with HTTP ${response.statusCode()}.")
+        }
+        val body = response.body().orEmpty()
+
+        val rows = runCatching { json.parseToJsonElement(body) as? JsonArray }.getOrNull() ?: return ""
+        return (rows.firstOrNull() as? JsonObject)
+            ?.str("chapter_content")
+            ?.trim()
+            .orEmpty()
+    }
+
+    /**
+     * The cached key, or a freshly scraped one when there is none yet or the
+     * cached one is [stale] (rejected by Supabase). A caller that lost the race
+     * reuses the key another fetch already refreshed instead of scraping again.
+     */
+    private suspend fun supabaseKey(viewerUrl: String, stale: SupabaseKey?): SupabaseKey =
+        keyMutex.withLock {
+            val current = cachedKey
+            if (current != null && current !== stale) return@withLock current
+            cachedKey = null
+            scrapeKey(viewerUrl).also { cachedKey = it }
+        }
+
+    private fun chapterRequest(key: SupabaseKey, id: String): Connection.Response {
+        val query = "select=id,chapter_title,chapter_number,chapter_content,status,novel" +
+            "&id=eq.$id&status=eq.released"
+        return try {
+            Jsoup.connect("${key.base}/rest/v1/chapters?$query")
+                .header("apikey", key.key)
+                .header("x-client-info", "supabase-ssr/0.7.0 createBrowserClient")
+                .referrer(config.site)
+                .ignoreContentType(true)
+                .ignoreHttpErrors(true)
+                .execute()
+        } catch (e: Exception) {
+            throw IOException("Genesis chapter request failed.", e)
+        }
+    }
+
+    /** The viewer bundles carry the publishable Supabase key; probe them. */
+    private fun scrapeKey(url: String): SupabaseKey {
         var externalApi: String? = null
         var apiKey: String? = null
         run loop@{
@@ -87,7 +152,7 @@ class GenesisSource : HtmlSource(
                 for (segment in code.split(';')) {
                     if (segment.contains("sb_publishable")) {
                         for (part in segment.split('"')) {
-                            if (part.contains("https")) externalApi = part
+                            if (part.contains("https") || part.startsWith("http://")) externalApi = part
                             if (part.contains("sb_publishable")) apiKey = part
                         }
                         return@loop
@@ -97,27 +162,7 @@ class GenesisSource : HtmlSource(
         }
         val base = externalApi ?: throw IOException("Genesis API key not found.")
         val key = apiKey ?: throw IOException("Genesis API key not found.")
-
-        val query = "select=id,chapter_title,chapter_number,chapter_content,status,novel" +
-            "&id=eq.$id&status=eq.released"
-        val body = try {
-            Jsoup.connect("$base/rest/v1/chapters?$query")
-                .header("apikey", key)
-                .header("x-client-info", "supabase-ssr/0.7.0 createBrowserClient")
-                .referrer(config.site)
-                .ignoreContentType(true)
-                .execute()
-                .body()
-                .orEmpty()
-        } catch (e: Exception) {
-            throw IOException("Genesis chapter request failed.", e)
-        }
-
-        val rows = runCatching { json.parseToJsonElement(body) as? JsonArray }.getOrNull() ?: return ""
-        return (rows.firstOrNull() as? JsonObject)
-            ?.str("chapter_content")
-            ?.trim()
-            .orEmpty()
+        return SupabaseKey(base.trimEnd('/'), key)
     }
 
     private fun catalogue(): List<OnlineBook> =
@@ -158,5 +203,7 @@ class GenesisSource : HtmlSource(
 
     private companion object {
         const val MAX_SCRIPT_PROBES = 15
+        /** Supabase answers a rotated/invalid publishable key with one of these. */
+        val KEY_REJECTED = setOf(401, 403)
     }
 }
