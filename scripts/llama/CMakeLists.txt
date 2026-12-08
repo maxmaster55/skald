@@ -50,6 +50,9 @@ set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 
+# ggml-vulkan find_package()s SPIRV-Headers but never links the target, so
+# the include path has to be global.
+include_directories(SYSTEM "${SKALD_ROOT}/third_party/SPIRV-Headers/include")
 add_subdirectory(${LLAMA_SRC} llama)
 
 add_library(skald_llama SHARED llama_jni.cpp)

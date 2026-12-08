@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<incidents format="6" by="lint 8.11.1" type="incidents">
+
+    <incident
+        id="GradleDependency"
+        severity="warning"
+        message="A newer version of androidx.compose.material:material than 1.9.3 is available: 1.13.1">
+        <fix-replace
+            description="Change to 1.13.1"
+            family="Update versions"
+            oldString="1.9.3"
+            replacement="1.13.1"
+            priority="0"/>
+        <location
+            file="${:lazycolumnscrollbar*projectDir}/build.gradle.kts"
+            line="32"
+            column="20"
+            startOffset="1056"
+            endLine="32"
+            endColumn="62"
+            endOffset="1098"/>
+    </incident>
+
+    <incident
+        id="GradleDependency"
+        severity="warning"
+        message="A newer version of androidx.compose.ui:ui than 1.9.3 is available: 1.13.1">
+        <fix-replace
+            description="Change to 1.13.1"
+            family="Update versions"
+            oldString="1.9.3"
+            replacement="1.13.1"
+            priority="0"/>
+        <location
+            file="${:lazycolumnscrollbar*projectDir}/build.gradle.kts"
+            line="33"
+            column="20"
+            startOffset="1119"
+            endLine="33"
+            endColumn="50"
+            endOffset="1149"/>
+    </incident>
+
+    <incident
+        id="GradleDependency"
+        severity="warning"
+        message="A newer version of androidx.compose.ui:ui-tooling-preview than 1.9.3 is available: 1.13.1">
+        <fix-replace
+            description="Change to 1.13.1"
+            family="Update versions"
+            oldString="1.9.3"
+            replacement="1.13.1"
+            priority="0"/>
+        <location
+            file="${:lazycolumnscrollbar*projectDir}/build.gradle.kts"
+            line="34"
+            column="20"
+            startOffset="1170"
+            endLine="34"
+            endColumn="66"
+            endOffset="1216"/>
+    </incident>
+
+    <incident
+        id="ModifierParameter"
+        severity="warning"
+        message="Modifier parameter should be named modifier">
+        <fix-replace
+            description="Change name to modifier"
+            robot="true"
+            independent="true"
+            oldString="draggableModifier"
+            replacement="modifier"
+            priority="0"/>
+        <location
+            file="${:lazycolumnscrollbar*debug*MAIN*sourceProvider*0*javaDir*1}/my/nanihadesuka/compose/foundation/HorizontalScrollbarLayout.kt"
+            line="32"
+            column="5"
+            startOffset="1231"
+            endLine="32"
+            endColumn="22"
+            endOffset="1248"/>
+    </incident>
+
+    <incident
+        id="ModifierParameter"
+        severity="warning"
+        message="Modifier parameter should be named modifier">
+        <fix-replace
+            description="Change name to modifier"
+            robot="true"
+            independent="true"
+            oldString="draggableModifier"
+            replacement="modifier"
+            priority="0"/>
+        <location
+            file="${:lazycolumnscrollbar*debug*MAIN*sourceProvider*0*javaDir*1}/my/nanihadesuka/compose/generic/ScrollbarLayout.kt"
+            line="18"
+            column="5"
+            startOffset="618"
+            endLine="18"
+            endColumn="22"
+            endOffset="635"/>
+    </incident>
+
+    <incident
+        id="ModifierParameter"
+        severity="warning"
+        message="Modifier parameter should be named modifier">
+        <fix-replace
+            description="Change name to modifier"
+            robot="true"
+            independent="true"
+            oldString="draggableModifier"
+            replacement="modifier"
+            priority="0"/>
+        <location
+            file="${:lazycolumnscrollbar*debug*MAIN*sourceProvider*0*javaDir*1}/my/nanihadesuka/compose/foundation/VerticalScrollbarLayout.kt"
+            line="31"
+            column="5"
+            startOffset="1187"
+            endLine="31"
+            endColumn="22"
+            endOffset="1204"/>
+    </incident>
+
+</incidents>

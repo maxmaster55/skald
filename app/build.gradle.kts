@@ -53,7 +53,14 @@ android {
                 abiFilters += "arm64-v8a"
                 // Debug-built ggml is too slow to use, and the debug APK is
                 // what gets tested on devices.
-                arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_static")
+                // ggml-vulkan calls Vulkan 1.1 entry points that the NDK's
+                // libvulkan.so stub only exports from API 28. On 26-27 the
+                // library fails to load and LlamaJni reports unavailable.
+                arguments += listOf(
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DANDROID_STL=c++_static",
+                    "-DANDROID_PLATFORM=android-28"
+                )
             }
         }
     }
