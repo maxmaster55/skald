@@ -29,6 +29,7 @@ data object PlayerScreen : Screen, Parcelable {
         val cast = screenModel.cast.collectAsStateWithLifecycle()
         val engineId = screenModel.engineId.collectAsStateWithLifecycle()
         val installedVoices = screenModel.installedVoices.collectAsStateWithLifecycle()
+        val defaultSleepMinutes = screenModel.defaultSleepMinutes.collectAsStateWithLifecycle()
 
         PlayerContent(
             state = state.value,
@@ -44,6 +45,7 @@ data object PlayerScreen : Screen, Parcelable {
             onSeekToChapter = screenModel::seekToChapter,
             onSeek = screenModel::seekToMs,
             onSpeedChange = screenModel::setSpeed,
+            defaultSleepMinutes = defaultSleepMinutes.value,
             onSetSleepTimer = screenModel::setSleepTimer,
             onAssignVoice = screenModel::assignVoice,
             onStop = {

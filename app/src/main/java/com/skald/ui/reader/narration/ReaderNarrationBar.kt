@@ -79,6 +79,7 @@ fun ReaderNarrationBar(
     val navigator = LocalNavigator.current
     val state by model.state.collectAsStateWithLifecycle()
     val cast by model.cast.collectAsStateWithLifecycle()
+    val defaultSleepMinutes by model.defaultSleepMinutes.collectAsStateWithLifecycle()
 
     var showCast by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
@@ -213,6 +214,7 @@ fun ReaderNarrationBar(
 
     if (showSleep) {
         SleepTimerDialog(
+            defaultMinutes = defaultSleepMinutes,
             onPick = { minutes ->
                 model.setSleepTimer(minutes)
                 showSleep = false

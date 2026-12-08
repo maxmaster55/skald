@@ -120,6 +120,7 @@ fun PlayerContent(
     onSeekToChapter: (Int) -> Unit,
     onSeek: (Long) -> Unit,
     onSpeedChange: (Float) -> Unit,
+    defaultSleepMinutes: Int,
     onSetSleepTimer: (Int) -> Unit,
     onAssignVoice: (String, Int) -> Unit,
     onStop: () -> Unit,
@@ -271,6 +272,7 @@ fun PlayerContent(
 
     if (showSleep) {
         SleepTimerDialog(
+            defaultMinutes = defaultSleepMinutes,
             onPick = { minutes ->
                 onSetSleepTimer(minutes)
                 showSleep = false

@@ -8,23 +8,32 @@
 package com.skald.ui.reader.narration
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.skald.data.tts.TtsPreferences
 import com.skald.data.tts.playback.CastMember
 import com.skald.data.tts.playback.NarrationController
 import com.skald.data.tts.playback.NarrationState
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 /** Drives the in-reader mini player. All real work lives in the controller. */
 @HiltViewModel
 class NarrationBarModel @Inject constructor(
-    private val controller: NarrationController
+    private val controller: NarrationController,
+    ttsPreferences: TtsPreferences
 ) : ViewModel() {
 
     val state: StateFlow<NarrationState> = controller.state
     val cast: StateFlow<List<CastMember>> = controller.cast
+
+    /** Default from voice settings, preselected in the sleep-timer dialog. */
+    val defaultSleepMinutes: StateFlow<Int> = ttsPreferences.sleepTimerMinutes
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     init {
         // The reader screen opening is the app's best guess that narration is
