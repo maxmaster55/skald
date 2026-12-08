@@ -93,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.ui.MaterialBot
 import androidx.compose.ui.unit.dp
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.R
 import com.skald.domain.model.analysis.SearchResult
 import com.skald.presentation.chat.ChatBook
@@ -100,6 +101,7 @@ import com.skald.presentation.chat.ChatMessage
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.main.inSlot
 import com.skald.ui.main.mascotSlot
+import com.skald.ui.main.MascotSurroundings
 import com.skald.ui.settings.general.components.currentMascotConfig
 import com.maxmaster.materialmascot.live.LocalShakeDizzy
 import com.maxmaster.materialmascot.live.dizzyWobble
@@ -139,8 +141,8 @@ fun ChatContent(
     val chatMascotConfig = mascotConfig.copy(
         state = when {
             dizzy != null && dizzy.level.floatValue > 0.25f -> BotState.Silly
-            generating -> BotState.Thinking
-            messages.lastOrNull() is ChatMessage.Assistant -> BotState.Smile
+            generating -> MascotMeaning.Thinking.state
+            messages.lastOrNull() is ChatMessage.Assistant -> MascotMeaning.Pleased.state
             else -> mascotConfig.state
         }
     )
@@ -230,8 +232,8 @@ fun ChatContent(
                                 modifier = Modifier
                                     .padding(8.dp)
                                     .dizzyWobble(dizzy, enabled = chatMascotConfig.motion)
-                                    .mascotSlot(40.dp),
-                                config = chatMascotConfig.copy(size = 40.dp).inSlot(),
+                                    .mascotSlot(40.dp, MascotSurroundings.BesideText),
+                                config = chatMascotConfig.copy(size = 40.dp).inSlot(MascotSurroundings.BesideText),
                                 contentDescription = stringResource(R.string.chat_mascot_content_desc)
                             )
                         }
@@ -444,8 +446,8 @@ fun ChatContent(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 MaterialBot(
-                                    modifier = Modifier.mascotSlot(42.dp),
-                                    config = mascotConfig.copy(size = 42.dp).inSlot(),
+                                    modifier = Modifier.mascotSlot(42.dp, MascotSurroundings.BesideText),
+                                    config = mascotConfig.copy(size = 42.dp).inSlot(MascotSurroundings.BesideText),
                                     contentDescription = null
                                 )
                                 Spacer(Modifier.width(4.dp))

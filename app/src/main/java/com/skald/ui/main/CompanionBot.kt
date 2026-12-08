@@ -7,27 +7,30 @@
 package com.skald.ui.main
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import com.maxmaster.materialmascot.engine.BotState
-import com.maxmaster.materialmascot.live.LiveBot
+import com.maxmaster.materialmascot.live.DIZZY_FACE_THRESHOLD
+import com.maxmaster.materialmascot.live.LocalMascotStatus
+import com.maxmaster.materialmascot.live.LocalShakeDizzy
+import com.maxmaster.materialmascot.live.dizzyWobble
+import com.maxmaster.materialmascot.ui.MaterialBot
+import com.skald.presentation.mascot.mascotExpression
 import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.settings.general.components.currentMascotConfig
 
 /**
- * Skald's face of the mascot library's [LiveBot]: the single composable every
- * screen renders, so exactly one place decides what the bot feels.
- *
- * Library [LiveBot] already owns the universal reactions — shake-dizzy face
- * and wobble for every instance, and the app-wide status bus mood (analysis,
- * chat, downloads...) when no explicit state is given. This wrapper only
- * adds Skald's own settings: themed colors, size, and whether the user
- * opted into status reactions at all.
+ * Skald's one mascot composable. It resolves what the bot shows — a shake's
+ * dizzy spell, then the screen's [state], then the app-wide status bus, then
+ * the configured rest state — and [MascotSurroundings] decides whether that
+ * state may paint outside the body.
  */
 @Composable
 fun CompanionBot(
     size: Dp,
+    surroundings: MascotSurroundings,
     modifier: Modifier = Modifier,
     state: BotState? = null,
     color: Color? = null,
@@ -36,26 +39,29 @@ fun CompanionBot(
     onClick: (() -> Unit)? = null
 ) {
     val settings = LocalSettings.current
-    // The kill switch wins everywhere: LiveBot/MaterialBot force enabled=true
-    // internally, so without this early-out the preview, refresh indicator and
-    // splash bots stayed on screen with the mascot disabled.
+    // MaterialBot forces enabled=true internally, so the kill switch has to win here.
     if (!settings.mascotEnabled.value) return
     val configured = currentMascotConfig(size)
+    val bus = LocalMascotStatus.current?.state?.collectAsState()?.value
+    val dizzy = LocalShakeDizzy.current
+    val requested = when {
+        dizzy != null && dizzy.level.floatValue > DIZZY_FACE_THRESHOLD -> BotState.Dizzy
+        state != null -> state
+        settings.mascotReactToStatus.value && bus != null ->
+            mascotExpression(bus.status) ?: configured.state
+        else -> configured.state
+    }
 
-    // Status reactions opted out: pin the configured state so the bus cannot
-    // reach the bot; otherwise pass the override through (null = let the
-    // library's bus drive).
-    val reactsToStatus = settings.mascotReactToStatus.value
-    val effectiveState = state ?: if (reactsToStatus) null else configured.state
-
-    LiveBot(
+    MaterialBot(
         config = configured.copy(
             enabled = true,
+            state = requested,
             color = color ?: configured.color,
             eyeColor = eyeColor ?: configured.eyeColor
-        ).inSlot(),
-        modifier = modifier.mascotSlot(size),
-        state = effectiveState,
+        ).inSlot(surroundings),
+        modifier = modifier
+            .dizzyWobble(dizzy, enabled = configured.motion)
+            .mascotSlot(size, surroundings),
         contentDescription = contentDescription,
         onClick = onClick
     )

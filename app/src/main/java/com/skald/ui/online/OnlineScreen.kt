@@ -6,6 +6,7 @@
 
 package com.skald.ui.online
 
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.ui.theme.SkaldTokens
 
 import androidx.compose.foundation.background
@@ -92,10 +93,10 @@ import com.skald.ui.navigator.LocalNavigator
 import com.skald.ui.navigator.NavigatorBackIconButton
 import com.skald.presentation.mascot.SetMascotAction
 import androidx.compose.runtime.DisposableEffect
-import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
 import com.skald.presentation.reader.ReaderScreen
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 
 /** Fallback browse genres when the local shelf has none yet. */
 private val BROWSE_GENRES = listOf(
@@ -232,7 +233,8 @@ fun OnlineScreenContent(
                             }
                             CompanionBot(
                                 size = 96.dp,
-                                state = BotState.Sad,
+                                surroundings = MascotSurroundings.Open,
+                                state = MascotMeaning.Failure.state,
                                 modifier = Modifier.padding(bottom = 12.dp)
                             )
                             // A dead pinned sweep and a dead single catalog
@@ -265,7 +267,8 @@ fun OnlineScreenContent(
                             }
                             CompanionBot(
                                 size = 96.dp,
-                                state = BotState.Thinking,
+                                surroundings = MascotSurroundings.Open,
+                                state = MascotMeaning.Searching.state,
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
                             StyledText(
@@ -292,7 +295,8 @@ fun OnlineScreenContent(
                             }
                             CompanionBot(
                                 size = 96.dp,
-                                state = BotState.Confused,
+                                surroundings = MascotSurroundings.Open,
+                                state = MascotMeaning.NothingFound.state,
                                 modifier = Modifier.padding(bottom = 12.dp)
                             )
                             StyledText(

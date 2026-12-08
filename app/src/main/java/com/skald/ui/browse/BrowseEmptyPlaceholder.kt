@@ -15,13 +15,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.R
 import com.skald.presentation.browse.BrowseEvent
 import com.skald.ui.common.components.common.AnimatedVisibility
 import com.skald.ui.common.components.placeholder.EmptyPlaceholder
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import com.skald.ui.theme.SkaldTokens
 import com.skald.ui.theme.Transitions
 
@@ -55,7 +56,8 @@ fun BoxScope.BrowseEmptyPlaceholder(
             // It went looking and found nothing — puzzled, not asleep.
             CompanionBot(
                 size = 120.dp,
-                state = if (busy) BotState.Comet else BotState.Confused,
+                surroundings = MascotSurroundings.Open,
+                state = if (busy) MascotMeaning.Downloading.state else MascotMeaning.NothingFound.state,
                 modifier = Modifier.padding(bottom = SkaldTokens.space3)
             )
             if (!busy) {

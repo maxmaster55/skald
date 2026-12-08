@@ -42,8 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.R
-import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
 import com.skald.data.source.PinnedSources
 import com.skald.data.source.SourceCatalog
@@ -51,6 +51,7 @@ import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.online.SourcePickerSheet
 import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 
 @Composable
 fun StartDoneLayout(
@@ -90,7 +91,7 @@ fun StartDoneLayout(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
                 )
-                CompanionBot(size = 240.dp, state = BotState.Smile)
+                CompanionBot(size = 240.dp, surroundings = MascotSurroundings.Open, state = MascotMeaning.Celebrating.state)
             }
             Spacer(modifier = Modifier.height(16.dp))
             StyledText(
