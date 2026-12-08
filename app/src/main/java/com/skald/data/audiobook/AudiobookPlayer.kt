@@ -11,6 +11,7 @@ import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.net.Uri
 import java.io.File
+import com.skald.data.audio.PlaybackFocusFactory
 import com.skald.domain.audiobook.AudiobookPlaybackState
 import com.skald.domain.audiobook.AudiobookPlaybackStatus
 import com.skald.domain.model.library.Book
@@ -40,7 +41,8 @@ import javax.inject.Singleton
 @Singleton
 class AudiobookPlayer @Inject constructor(
     private val storage: AudiobookStorage,
-    private val preferences: AudiobookPreferences
+    private val preferences: AudiobookPreferences,
+    focusFactory: PlaybackFocusFactory
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -60,6 +62,9 @@ class AudiobookPlayer @Inject constructor(
      * tell it is stale and must not resurrect playback.
      */
     private var playToken = 0
+
+    // Acts on the media directly so a system pause is not taken for the user's.
+    private val focus = focusFactory.create(pausePlayback = ::pauseMedia, resumePlayback = ::resumeMedia)
 
     /** Load a book's audiobook at [chapterIndex], resuming from [startMs] at [speed]. */
     fun load(
@@ -89,6 +94,16 @@ class AudiobookPlayer @Inject constructor(
     }
 
     fun play() {
+        if (mediaPlayer == null || _state.value.status == AudiobookPlaybackStatus.PLAYING) return
+        if (focus.onPlay()) resumeMedia()
+    }
+
+    fun pause() {
+        focus.onPause()
+        pauseMedia()
+    }
+
+    private fun resumeMedia() {
         val player = mediaPlayer ?: return
         if (_state.value.status == AudiobookPlaybackStatus.PLAYING) return
         player.start()
@@ -96,7 +111,7 @@ class AudiobookPlayer @Inject constructor(
         _state.update { it.copy(status = AudiobookPlaybackStatus.PLAYING) }
     }
 
-    fun pause() {
+    private fun pauseMedia() {
         val player = mediaPlayer ?: return
         if (_state.value.status != AudiobookPlaybackStatus.PLAYING) return
         player.pause()
@@ -150,6 +165,7 @@ class AudiobookPlayer @Inject constructor(
 
     fun stop() {
         playToken++
+        focus.onStop()
         stopPositionSaver()
         persistPosition()
         mediaPlayer?.release()
@@ -159,6 +175,7 @@ class AudiobookPlayer @Inject constructor(
 
     fun release() {
         playToken++
+        focus.onStop()
         stopPositionSaver()
         mediaPlayer?.release()
         mediaPlayer = null
@@ -224,6 +241,13 @@ class AudiobookPlayer @Inject constructor(
         player.setOnCompletionListener { advanceOrFinish() }
         player.setPlaybackParams(PlaybackParams().setSpeed(_state.value.speed))
         if (startMs > 0) player.seekTo(startMs.toInt())
+        if (!focus.onPlay()) {
+            // Refused (a call is up): stay prepared and paused for the user.
+            _state.update {
+                it.copy(status = AudiobookPlaybackStatus.PAUSED, durationMs = player.duration.toLong().coerceAtLeast(0))
+            }
+            return
+        }
         player.start()
         _state.update {
             it.copy(
@@ -246,6 +270,7 @@ class AudiobookPlayer @Inject constructor(
         } else {
             mediaPlayer?.release()
             mediaPlayer = null
+            focus.onStop()
             _state.update { it.copy(status = AudiobookPlaybackStatus.PAUSED) }
         }
     }

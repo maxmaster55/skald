@@ -7,6 +7,7 @@
 
 package com.skald.data.tts.playback
 
+import com.skald.data.audio.PlaybackFocusFactory
 import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsPreferences
 import com.skald.domain.model.library.Book
@@ -60,13 +61,21 @@ class NarrationSession @Inject constructor(
     private val analyzers: com.skald.data.tts.CharacterAnalyzerProvider,
     private val mascotStatus: MascotStatusController,
     private val getBook: GetBookUseCase,
-    private val updateBook: UpdateBookUseCase
+    private val updateBook: UpdateBookUseCase,
+    focusFactory: PlaybackFocusFactory
 ) {
 
     private val segmenter = NarrationSegmenter()
     private val genderInferrer = GenderInferrer()
 
     private var player: NarrationPlayer? = null
+
+    // Acts on the player directly: going through pause()/play() here would
+    // record the system's pause as the user's.
+    private val focus = focusFactory.create(
+        pausePlayback = { player?.pause() },
+        resumePlayback = { player?.play() }
+    )
     private var registry: CharacterVoiceRegistry? = null
 
     /**
@@ -208,6 +217,9 @@ class NarrationSession @Inject constructor(
                     position = decorated.listeningPosition(),
                     playing = decorated.status == NarrationStatus.PLAYING
                 )?.let(positionWrites::trySend)
+                if (playerState.status == NarrationStatus.ENDED || playerState.status == NarrationStatus.ERROR) {
+                    focus.onStop()
+                }
                 if (playerState.status == NarrationStatus.ERROR && previousStatus != NarrationStatus.ERROR) {
                     mascotStatus.begin(MascotOperation.NARRATION).also(mascotStatus::error)
                 }
@@ -216,6 +228,7 @@ class NarrationSession @Inject constructor(
         }
         android.util.Log.i("SkaldNar", "startIndex=$startIndex, starting playback")
         newPlayer.setPlaylist(utterances, startIndex)
+        check(focus.onPlay()) { FOCUS_REFUSED }
         newPlayer.play()
         mascotStatus.success(preparationToken)
         } catch (cancelled: CancellationException) {
@@ -255,9 +268,19 @@ class NarrationSession @Inject constructor(
         }
     }
 
-    fun play() = player?.play()
-    fun pause() = player?.pause()
-    fun togglePlayPause() = player?.togglePlayPause()
+    fun play() {
+        val player = player ?: return
+        if (focus.onPlay()) player.play() else setError(FOCUS_REFUSED)
+    }
+
+    fun pause() {
+        focus.onPause()
+        player?.pause()
+    }
+
+    fun togglePlayPause() {
+        if (_state.value.status == NarrationStatus.PLAYING) pause() else play()
+    }
     fun next() = player?.next()
     fun previous() = player?.previous()
     fun seekTo(index: Int) = player?.seekTo(index)
@@ -467,6 +490,7 @@ class NarrationSession @Inject constructor(
         // The mirror would otherwise leave the last playing snapshot on screen.
         mirrorJob?.cancel()
         savePosition()
+        focus.onStop()
         _state.value = NarrationState()
     }
 
@@ -475,6 +499,7 @@ class NarrationSession @Inject constructor(
         player?.stop()
         mirrorJob?.cancel()
         savePosition()
+        focus.onStop()
         _state.value = _state.value.copy(
             status = NarrationStatus.ERROR,
             errorMessage = message
@@ -486,6 +511,7 @@ class NarrationSession @Inject constructor(
         scanJob?.cancel()
         mirrorJob?.cancel()
         savePosition()
+        focus.onStop()
         player?.release()
         player = null
         registry = null
@@ -574,6 +600,8 @@ class NarrationSession @Inject constructor(
         }
     }
 }
+
+private const val FOCUS_REFUSED = "Another app is using audio (a call?). Press play again when it ends."
 
 /** How close to a chapter's start "previous" means the one before it. */
 private const val RESTART_WINDOW = 8
