@@ -208,7 +208,6 @@
     <string name="file_details">ファイルの詳細</string>
     <string name="file_path">パス</string>
     <string name="contributors_option">貢献者</string>
-    <string name="tryzub_badge">トルィーズブ</string>
     <string name="credits_design">デザイン</string>
     <string name="credits_icon">アイコン</string>
     <string name="no_chapters">チャプターなし</string>
@@ -275,7 +274,6 @@
     <string name="edit_content_desc">編集フィールド</string>
     <string name="checkpoint_back_content_desc">チェックポイントに戻る</string>
     <string name="chapters_content_desc">チャプター</string>
-    <string name="more_content_desc">もっと</string>
     <string name="show_more_content_desc">表示を増やす</string>
     <string name="expand_content_desc">拡大する</string>
     <string name="note_content_desc">備考</string>

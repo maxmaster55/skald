@@ -469,13 +469,6 @@ installer.installFile(
             context.startForegroundService(intent)
         }
 
-        fun downloadDeepScanModel(context: Context, modelId: String) {
-            val intent = Intent(context, ModelDownloadService::class.java)
-                .setAction(ACTION_DEEP_SCAN_MODEL)
-                .putExtra(EXTRA_MODEL_ID, modelId)
-            context.startForegroundService(intent)
-        }
-
         fun downloadSearchModel(context: Context) {
             val intent = Intent(context, ModelDownloadService::class.java)
                 .setAction(ACTION_SEARCH_MODEL)

@@ -14,7 +14,6 @@ import androidx.room.Query
 import com.skald.data.local.dto.EntityMentionEntity
 import com.skald.data.local.dto.EntityRelationshipEntity
 import com.skald.data.local.dto.NovelEntityEntity
-import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NovelEntityDao {
@@ -25,17 +24,11 @@ interface NovelEntityDao {
     @Query("SELECT * FROM NovelEntityEntity WHERE bookId = :bookId ORDER BY mentionCount DESC")
     suspend fun getEntities(bookId: Int): List<NovelEntityEntity>
 
-    @Query("SELECT * FROM NovelEntityEntity WHERE bookId = :bookId ORDER BY mentionCount DESC")
-    fun observeEntities(bookId: Int): Flow<List<NovelEntityEntity>>
-
     @Query(
         "SELECT * FROM NovelEntityEntity WHERE bookId = :bookId AND type = :type " +
             "ORDER BY mentionCount DESC"
     )
     suspend fun getEntitiesOfType(bookId: Int, type: String): List<NovelEntityEntity>
-
-    @Query("SELECT COUNT(*) FROM NovelEntityEntity WHERE bookId = :bookId AND type = :type")
-    suspend fun countEntitiesOfType(bookId: Int, type: String): Int
 
     @Query("DELETE FROM NovelEntityEntity WHERE bookId = :bookId")
     suspend fun deleteEntities(bookId: Int)
@@ -43,23 +36,8 @@ interface NovelEntityDao {
     @Query("SELECT * FROM NovelEntityEntity WHERE id = :id")
     suspend fun getEntity(id: Long): NovelEntityEntity?
 
-    @Query("SELECT * FROM NovelEntityEntity WHERE id = :id")
-    fun observeEntity(id: Long): Flow<NovelEntityEntity?>
-
     @Query("UPDATE NovelEntityEntity SET importance = :importance WHERE id = :id")
     suspend fun setImportance(id: Long, importance: String)
-
-    /**
-     * Characters worth an image search: important enough to have one, not
-     * already searched, and never overwriting a picture the user chose.
-     * FAILED is included so a network failure retries on the next run.
-     */
-    @Query(
-        "SELECT * FROM NovelEntityEntity WHERE bookId = :bookId AND type = 'CHARACTER' " +
-            "AND importance IN ('MAIN', 'IMPORTANT') AND imageUserSelected = 0 " +
-            "AND imageStatus IN ('PENDING', 'FAILED') ORDER BY mentionCount DESC"
-    )
-    suspend fun getCharactersNeedingImages(bookId: Int): List<NovelEntityEntity>
 
     @Query(
         "UPDATE NovelEntityEntity SET imageUrl = :imageUrl, imageSourceUrl = :sourceUrl, " +
@@ -102,12 +80,6 @@ interface NovelEntityDao {
             "ORDER BY weight DESC LIMIT :limit"
     )
     suspend fun getRelationships(bookId: Int, limit: Int = 200): List<EntityRelationshipEntity>
-
-    @Query(
-        "SELECT * FROM EntityRelationshipEntity WHERE bookId = :bookId " +
-            "AND (sourceEntityId = :entityId OR targetEntityId = :entityId) ORDER BY weight DESC"
-    )
-    suspend fun getRelationshipsFor(bookId: Int, entityId: Long): List<EntityRelationshipEntity>
 
     @Query("DELETE FROM EntityRelationshipEntity WHERE bookId = :bookId")
     suspend fun deleteRelationships(bookId: Int)

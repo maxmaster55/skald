@@ -29,9 +29,6 @@ interface HighlightDao {
     @Query("SELECT * FROM HighlightEntity WHERE bookId = :bookId ORDER BY readerIndex ASC")
     fun observeHighlights(bookId: Int): Flow<List<HighlightEntity>>
 
-    @Query("SELECT * FROM HighlightEntity WHERE bookId = :bookId ORDER BY readerIndex ASC")
-    suspend fun getHighlights(bookId: Int): List<HighlightEntity>
-
     @Query(
         "SELECT * FROM HighlightEntity WHERE bookId = :bookId AND isQuote = 1 " +
             "AND selectedText LIKE '%' || :term || '%' COLLATE NOCASE LIMIT :limit"

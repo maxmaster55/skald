@@ -47,8 +47,6 @@ data class AnalysisProgress(
 
     val percent: Int get() = (fraction * 100).toInt()
 
-    val isRunning: Boolean get() = status == AnalysisStatus.RUNNING
-
     val isFinished: Boolean
         get() = stage == AnalysisStage.COMPLETE && status == AnalysisStatus.DONE
 

@@ -50,13 +50,6 @@ class AudiobookStorage @Inject constructor(
     fun tmpFile(bookId: Int, chapterIndex: Int): File =
         File(bookDir(bookId), tmpFileName(chapterIndex))
 
-    /** Remove the in-progress scratch files for chapters that are not finished. */
-    fun cleanIncomplete(bookId: Int) {
-        bookDir(bookId).listFiles()?.forEach { file ->
-            if (file.name.endsWith(TMP_SUFFIX)) file.delete()
-        }
-    }
-
     /** Total bytes of the finished chapter files for [bookId], or 0 when none. */
     fun sizeBytes(bookId: Int): Long =
         bookDir(bookId).listFiles()?.filter { it.name.endsWith(WAV_SUFFIX) }
@@ -70,7 +63,6 @@ class AudiobookStorage @Inject constructor(
     companion object {
         const val DIR_NAME = "audiobooks"
         const val WAV_SUFFIX = ".wav"
-        const val TMP_SUFFIX = ".wav.tmp"
         const val CHAPTER_NAME_FORMAT = "chapter-%04d.wav"
         const val TMP_NAME_FORMAT = "chapter-%04d.wav.tmp"
 

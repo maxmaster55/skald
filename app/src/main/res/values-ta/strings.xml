@@ -76,7 +76,6 @@
     <string name="exit_search_content_desc">வெளியேறும் தேடல்</string>
     <string name="unknown_author">தெரியவில்லை</string>
     <string name="font_color_option">எழுத்துரு நிறம்</string>
-    <string name="arrow_content_desc">அம்பு</string>
     <string name="dark_theme_option">இருண்ட கருப்பொருள்</string>
     <string name="credits_fonts">எழுத்துருக்கள்</string>
     <string name="history_empty">நீங்கள் படித்த உங்கள் கடைசி நூல் உங்கள் வாசிப்பு பயணத்தின் புதிய சிறந்த கதையின் பக்கங்களைத் திறக்கட்டும்</string>
@@ -138,11 +137,9 @@
     <string name="delete_color_preset_content_desc">வண்ண முன்னமைவை நீக்கு</string>
     <string name="create_color_preset_content_desc">புதிய வண்ண முன்னமைவை உருவாக்கவும்</string>
     <string name="shuffle_color_preset_content_desc">கலக்கு வண்ணங்கள்</string>
-    <string name="tryzub_badge">TRYZUB</string>
     <string name="checkpoint_back_content_desc">சோதனைச் சாவடி மீண்டும்</string>
     <string name="checkpoint_forward_content_desc">சோதனைச் சாவடி முன்னோக்கி</string>
     <string name="chapters_content_desc">பாடங்கள்</string>
-    <string name="more_content_desc">மேலும்</string>
     <string name="search_field_empty">தேடுங்கள்…</string>
     <string name="custom_screen_brightness_option">தனிப்பயன் ஒளி</string>
     <string name="screen_brightness_option">ஒளி</string>

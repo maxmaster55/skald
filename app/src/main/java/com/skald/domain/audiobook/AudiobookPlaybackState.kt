@@ -34,8 +34,4 @@ data class AudiobookPlaybackState(
 ) {
     val isPlaying: Boolean get() = status == AudiobookPlaybackStatus.PLAYING
     val isActive: Boolean get() = status != AudiobookPlaybackStatus.STOPPED
-
-    /** 0..1 through the current chapter. */
-    val chapterFraction: Float
-        get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 }

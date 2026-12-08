@@ -273,11 +273,9 @@
     <string name="cutout_padding_option_desc">تطبيق الهامش على منطقة القطع</string>
     <string name="error_content_desc">خطأ</string>
     <string name="cover_image_not_found_content_desc">لم يتم العثور غلاف صورة</string>
-    <string name="more_content_desc">المزيد</string>
     <string name="search_content_desc">بحث</string>
     <string name="path_changed">نجح تغيير مسار الملف.</string>
     <string name="revert_content_desc">تراجع</string>
-    <string name="arrow_content_desc">سهم</string>
     <string name="yesterday">أمس</string>
     <string name="sort_order_content_desc">ترتيب الفرز</string>
     <string name="today">اليوم</string>
@@ -289,7 +287,6 @@
     <string name="highlighted_reading_level">المستوى</string>
     <string name="filter_content_desc">تصفية</string>
     <string name="reset_start_content_desc">إعادة تعيين دليل البدء</string>
-    <string name="tryzub_badge">Tryzub</string>
     <string name="start_language_preferences">تفضيلات اللغة</string>
     <string name="file_icon_content_desc">الملف</string>
     <string name="open_in_web_content_desc">افتح في الويب</string>

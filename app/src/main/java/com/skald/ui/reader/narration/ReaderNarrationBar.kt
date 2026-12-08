@@ -44,11 +44,12 @@ import com.skald.data.tts.playback.NarrationStatus
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
 import com.skald.domain.tts.narration.Gender
-import com.skald.domain.tts.narration.Speaker
 import androidx.compose.foundation.clickable
 import com.skald.presentation.player.PlayerScreen
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.navigator.LocalNavigator
+import com.skald.ui.common.components.narration.SleepTimerDialog
+import com.skald.ui.common.components.narration.speakerLabel
 
 /**
  * The in-reader mini player.
@@ -78,6 +79,7 @@ fun ReaderNarrationBar(
     val navigator = LocalNavigator.current
     val state by model.state.collectAsStateWithLifecycle()
     val cast by model.cast.collectAsStateWithLifecycle()
+    val defaultSleepMinutes by model.defaultSleepMinutes.collectAsStateWithLifecycle()
 
     var showCast by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
@@ -212,6 +214,7 @@ fun ReaderNarrationBar(
 
     if (showSleep) {
         SleepTimerDialog(
+            defaultMinutes = defaultSleepMinutes,
             onPick = { minutes ->
                 model.setSleepTimer(minutes)
                 showSleep = false
@@ -259,42 +262,6 @@ private fun CastDialog(
             }
         }
     )
-}
-
-@Composable
-private fun SleepTimerDialog(onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                StyledText(stringResource(id = android.R.string.cancel))
-            }
-        },
-        title = { StyledText(stringResource(id = R.string.tts_sleep_timer)) },
-        text = {
-            Column {
-                listOf(0, 5, 15, 30, 45, 60).forEach { minutes ->
-                    TextButton(
-                        onClick = { onPick(minutes) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        StyledText(
-                            text = if (minutes == 0) stringResource(id = R.string.off)
-                            else "$minutes min",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-        }
-    )
-}
-
-private fun speakerLabel(speaker: Speaker): String = when (speaker) {
-    is Speaker.Narrator -> "Narrator"
-    is Speaker.UnknownSpeaker -> "Dialogue"
-    is Speaker.Character -> speaker.name
 }
 
 private fun genderMark(gender: Gender): String = when (gender) {

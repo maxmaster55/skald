@@ -159,12 +159,10 @@
     <string name="delete_history_element_content_desc">Effacer l\'élément de l\'historique</string>
     <string name="library_content_desc">Votre librairie</string>
     <string name="browse_content_desc">Ajouter les livres</string>
-    <string name="arrow_content_desc">Flèche</string>
     <string name="reset_start_content_desc">Guide de réinitialisation</string>
     <string name="open_in_web_content_desc">Ouvrir en ligne</string>
     <string name="delete_color_preset_content_desc">Supprimer le préréglage de couleur</string>
     <string name="shuffle_color_preset_content_desc">Mélanger les couleurs</string>
-    <string name="tryzub_badge">Tryzub</string>
     <string name="drag_content_desc">Glisser</string>
     <string name="add_books">Ajouter des livres ?</string>
     <string name="error_no_description">Pas de description.</string>
@@ -278,7 +276,6 @@
     <string name="screen_brightness_option">Luminosité</string>
     <string name="horizontal_gesture_option">Geste horizontal</string>
     <string name="horizontal_gesture_scroll_option">Fraction de défilement</string>
-    <string name="more_content_desc">Plus</string>
     <string name="color_effects_font">Couleur de police</string>
     <string name="green2_theme">Io</string>
     <string name="green_gray_theme">Enceladus</string>

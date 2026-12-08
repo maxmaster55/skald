@@ -139,9 +139,6 @@ class SettingsManager @Inject constructor(
     val mascotColor = setting<String, String>(
         key = stringPreferencesKey("mascot_color"), default = "THEME"
     )
-    val mascotStyle = setting<String, String>(
-        key = stringPreferencesKey("mascot_style"), default = "BOOK_WISP"
-    )
     val mascotExpression = setting<String, String>(
         key = stringPreferencesKey("mascot_expression"), default = "CURIOUS"
     )

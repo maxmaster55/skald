@@ -153,7 +153,6 @@
     <string name="delete_books_content_desc">Eliminar libros seleccionados</string>
     <string name="delete_history_element_content_desc">Eliminar elemento del historial</string>
     <string name="library_content_desc">Tu biblioteca</string>
-    <string name="arrow_content_desc">Flecha</string>
     <string name="open_in_web_content_desc">Abrir en la web</string>
     <string name="shuffle_color_preset_content_desc">Colores aleatorios</string>
     <string name="open_reader_settings_content_desc">Ajustes del lector</string>
@@ -166,7 +165,6 @@
     <string name="reset_start_content_desc">Restablecer la guía de inicio</string>
     <string name="delete_color_preset_content_desc">Borrar color predefinido</string>
     <string name="create_color_preset_content_desc">Crear un nuevo color predeterminado</string>
-    <string name="tryzub_badge">Tryzub</string>
     <string name="sort_tab">Clasificar</string>
     <string name="grid_size_option">Tamaño de la cuadrícula</string>
     <string name="layout_grid">Cuadrícula</string>
@@ -236,7 +234,6 @@
     <string name="contributors_option">Colaboradores</string>
     <string name="perception_expander_padding_option">Sangrías en la línea de mejoran la percepción</string>
     <string name="perception_expander_thickness_option">Grosor de la línea</string>
-    <string name="more_content_desc">Más</string>
     <string name="search_field_empty">Buscar…</string>
     <string name="screen_brightness_option">Brillo</string>
     <string name="red_gray_theme">Calisto</string>
