@@ -7,6 +7,7 @@
 
 package com.skald.ui.player
 
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.ui.theme.SkaldTokens
 
 import androidx.compose.foundation.background
@@ -73,9 +74,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import com.skald.R
 import com.skald.data.tts.playback.CastMember
 import com.skald.data.tts.playback.NarrationState
@@ -458,9 +459,10 @@ private fun NowReading(state: NarrationState) {
         ) {
             CompanionBot(
                 size = 52.dp,
+                surroundings = MascotSurroundings.BesideText,
                 color = body,
                 eyeColor = eye,
-                state = if (playing) BotState.Narrating else BotState.Idle,
+                state = if (playing) MascotMeaning.Playing.state else MascotMeaning.Resting.state,
                 modifier = Modifier.padding(end = 12.dp)
             )
             Column {

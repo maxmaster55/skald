@@ -38,9 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -143,13 +144,14 @@ fun BoxScope.BotRefreshIndicator(
             Box(Modifier.verticalScroll(rememberScrollState())) {
                 CompanionBot(
                     size = 40.dp,
+                    surroundings = MascotSurroundings.BesideText,
                     state = when {
-                        celebrating -> BotState.Smile
-                        busy -> BotState.Comet
+                        celebrating -> MascotMeaning.Pleased.state
+                        busy -> MascotMeaning.Downloading.state
                         // Mid-drag the bot just rides the finger. Running the
-                        // comet loop here made the pull look like it had
+                        // fetching loop here made the pull look like it had
                         // already started fetching before you let go.
-                        else -> BotState.Idle
+                        else -> MascotMeaning.Resting.state
                     },
                     modifier = Modifier
                         .padding(4.dp)

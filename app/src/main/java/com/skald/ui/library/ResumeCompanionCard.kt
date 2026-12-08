@@ -23,9 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import com.skald.R
 import com.skald.domain.model.history.History
 import com.skald.ui.common.components.common.StyledText
@@ -68,12 +69,12 @@ fun ResumeCompanionCard(
                 Modifier.padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Scanning lines, because this card is "carry on with your
-                // book" — the bot was dozing through the one prompt on screen
-                // that is about reading.
+                // The bot becomes a play button: this card is "carry on with
+                // your book".
                 CompanionBot(
                     size = 34.dp,
-                    state = BotState.Reading
+                    surroundings = MascotSurroundings.BesideText,
+                    state = MascotMeaning.Playing.state
                 )
                 Spacer(Modifier.width(12.dp))
                 Column {

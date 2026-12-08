@@ -19,6 +19,7 @@ import com.maxmaster.materialmascot.config.MascotFinish
 import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.engine.EyeStyle
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import com.skald.R
 import com.skald.presentation.mascot.MascotColorOption
 import com.skald.presentation.mascot.MascotEnergyOption
@@ -89,6 +90,8 @@ fun MascotOption() {
             // pinned as an explicit override the status bus can't hijack.
             CompanionBot(
                 size = 104.dp,
+                // A preview has to show the chosen state as it is.
+                surroundings = MascotSurroundings.Open,
                 state = currentMascotConfig(104.dp).state
             )
         }

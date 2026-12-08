@@ -24,6 +24,7 @@ import com.skald.presentation.mascot.LocalMascotActionSink
 import com.skald.presentation.navigator.NavigatorItem
 import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import com.skald.ui.navigator.LocalNavigator
 
 @Composable
@@ -92,6 +93,7 @@ private fun RowScope.NavBarCompanion() {
         if (!BotStage.bigCompanionOnStage) {
             CompanionBot(
                 size = 40.dp,
+                surroundings = MascotSurroundings.BesideText,
                 contentDescription = stringResource(action?.label ?: R.string.mascot_status_idle),
                 onClick = action?.onClick
             )

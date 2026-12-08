@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.maxmaster.materialmascot.engine.BotState
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import kotlinx.coroutines.delay
 
 private val SplashInk = Color(0xFF0A0A0C)
@@ -68,6 +69,7 @@ fun BotSplashOverlay(
             // explicit override, so background status can't hijack it.
             CompanionBot(
                 size = 140.dp,
+                surroundings = MascotSurroundings.Open,
                 state = if (winking) BotState.Happy else null
             )
         }

@@ -19,6 +19,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.engine.EyeStyle
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.R
 import com.skald.data.local.data_store.DataStore
 import com.skald.presentation.main.MainActivity
@@ -302,12 +303,12 @@ class BotWidgetProvider : AppWidgetProvider() {
                 null
             }
             val state = when {
-                hour >= 22 || hour < 7 -> BotState.Sleepy
+                hour >= 22 || hour < 7 -> MascotMeaning.Sleeping.state
                 look.reactToStatus &&
                     controllerState.greeting &&
-                    controllerState.status == MascotStatus.IDLE -> BotState.Love
+                    controllerState.status == MascotStatus.IDLE -> MascotMeaning.Fond.state
                 operationState != null -> operationState
-                NarrationPlaybackBridge.isPlaying -> BotState.Narrating
+                NarrationPlaybackBridge.isPlaying -> MascotMeaning.Playing.state
                 else -> look.state
             }
             val signature = PushSignature(

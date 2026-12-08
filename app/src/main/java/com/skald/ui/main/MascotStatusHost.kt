@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.R
 import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.ui.MaterialBot
@@ -87,17 +88,17 @@ fun MascotStatusHost(
         delay(1600)
         celebrating = false
     }
-    // Precedence: dizzy Silly > greeting Greet > theme-celebrate Happy >
-    // narration Narrating > the status expression above.
+    // Precedence: dizzy Silly > greeting > theme-celebrate > narration >
+    // the status expression above.
     val awareState = when {
         // Fresh app open or return: an actual hello — lean in, hop, wave.
         // This used to borrow Love, which reads as adoration, not greeting.
-        state.greeting && state.status == MascotStatus.IDLE -> BotState.Greet
+        state.greeting && state.status == MascotStatus.IDLE -> MascotMeaning.Greeting.state
         // App awareness: greet a theme flip with a wink once the new coat lands.
-        celebrating && state.status == MascotStatus.IDLE -> BotState.Happy
+        celebrating && state.status == MascotStatus.IDLE -> MascotMeaning.Celebrating.state
         // Reads along while an audiobook is playing.
         reactsToStatus && state.status == MascotStatus.IDLE &&
-            !state.greeting && NarrationPlaybackBridge.isPlaying -> BotState.Narrating
+            !state.greeting && NarrationPlaybackBridge.isPlaying -> MascotMeaning.Playing.state
         else -> botState
     }
     // Shaken too hard: the wobble takes over the face until it sobers up.
@@ -162,6 +163,8 @@ fun MascotStatusHost(
             // it announces the verb rather than its own status.
             CompanionBot(
                 size = BOT_SIZE,
+                // Floats over the screen's content and shares the pill with the status text.
+                surroundings = MascotSurroundings.BesideText,
                 state = shownState,
                 // Every bot in the app wears the voice that is speaking, not
                 // just the one inside the player.

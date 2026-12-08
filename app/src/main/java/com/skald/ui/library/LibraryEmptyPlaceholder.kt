@@ -17,12 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.maxmaster.materialmascot.engine.BotState
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.R
 import com.skald.presentation.library.LibraryEvent
 import com.maxmaster.materialmascot.live.BotStage
 import com.skald.ui.common.components.placeholder.EmptyPlaceholder
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import com.skald.ui.theme.Transitions
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -74,7 +75,8 @@ fun BoxScope.LibraryEmptyPlaceholder(
                 // empty-shelf bot — one mascot per state, never two.
                 CompanionBot(
                     size = 96.dp,
-                    state = BotState.Confused,
+                    surroundings = MascotSurroundings.Open,
+                    state = MascotMeaning.NothingFound.state,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
                 StyledText(
@@ -103,7 +105,8 @@ fun BoxScope.LibraryEmptyPlaceholder(
                 // with nothing to read, not the bot with nothing to say.
                 CompanionBot(
                     size = 120.dp,
-                    state = if (busy) BotState.Comet else BotState.Sleepy,
+                    surroundings = MascotSurroundings.Open,
+                    state = if (busy) MascotMeaning.Downloading.state else MascotMeaning.Sleeping.state,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
                 if (!busy) {
