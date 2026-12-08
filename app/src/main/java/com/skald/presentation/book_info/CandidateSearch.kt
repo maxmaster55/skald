@@ -9,6 +9,9 @@ sealed interface CandidateSearch {
     data object Idle : CandidateSearch
     data object Searching : CandidateSearch
     data object NoResults : CandidateSearch
+
+    /** The search itself failed (network, server); distinct from [NoResults]. */
+    data class SearchFailed(val cause: Throwable) : CandidateSearch
     data class Results(override val candidates: List<BookCandidate>) : WithCandidates
     data class Applying(override val candidates: List<BookCandidate>, val picked: BookCandidate) : WithCandidates
     data class ApplyFailed(override val candidates: List<BookCandidate>) : WithCandidates
@@ -20,6 +23,7 @@ sealed interface CandidateSearch {
     sealed interface Event {
         data object Start : Event
         data class Found(val candidates: List<BookCandidate>) : Event
+        data class Failed(val cause: Throwable) : Event
         data class Pick(val candidate: BookCandidate) : Event
         data object PickFailed : Event
         data object Reset : Event
@@ -33,6 +37,7 @@ sealed interface CandidateSearch {
             event.candidates.isEmpty() -> NoResults
             else -> Results(event.candidates)
         }
+        is Event.Failed -> if (this is Searching) SearchFailed(event.cause) else null
         is Event.Pick -> when (this) {
             is Results -> if (event.candidate in candidates) Applying(candidates, event.candidate) else null
             is ApplyFailed -> if (event.candidate in candidates) Applying(candidates, event.candidate) else null

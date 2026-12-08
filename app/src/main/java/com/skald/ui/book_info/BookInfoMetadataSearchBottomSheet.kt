@@ -164,10 +164,16 @@ fun BookInfoMetadataSearchBottomSheet(
                         CircularProgressIndicator(modifier = Modifier.size(28.dp))
                     }
                 }
-            } else if (search is CandidateSearch.NoResults) {
+            } else if (search is CandidateSearch.NoResults || search is CandidateSearch.SearchFailed) {
                 item {
                     StyledText(
-                        text = stringResource(id = R.string.online_cover_none),
+                        text = stringResource(
+                            id = if (search is CandidateSearch.SearchFailed) {
+                                R.string.online_search_failed
+                            } else {
+                                R.string.online_cover_none
+                            }
+                        ),
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 24.dp),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -175,6 +181,17 @@ fun BookInfoMetadataSearchBottomSheet(
                     )
                 }
             } else if (search is CandidateSearch.WithCandidates) {
+                if (search is CandidateSearch.ApplyFailed) {
+                    item {
+                        StyledText(
+                            text = stringResource(id = R.string.metadata_cover_fetch_failed),
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        )
+                    }
+                }
                 items(search.candidates, key = { "${it.source}-${it.sourceId}" }) { candidate ->
                     MetadataCandidateRow(
                         candidate = candidate,

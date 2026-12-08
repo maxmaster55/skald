@@ -69,4 +69,18 @@ class CandidateSearchTest {
         assertNull(CandidateSearch.Results(listOf(a)).on(Event.PickFailed))
         assertNull(CandidateSearch.Searching.on(Event.Pick(a)))
     }
+
+    @Test
+    fun `failed search is distinct from no results and can be retried`() {
+        val cause = java.io.IOException("offline")
+        val failed = CandidateSearch.Searching.on(Event.Failed(cause))
+        assertEquals(CandidateSearch.SearchFailed(cause), failed)
+        assertEquals(null, failed?.on(Event.Pick(candidate("a"))))
+        assertEquals(CandidateSearch.Searching, failed?.on(Event.Start))
+    }
+
+    @Test
+    fun `failure outside a search is rejected`() {
+        assertEquals(null, CandidateSearch.Idle.on(Event.Failed(RuntimeException())))
+    }
 }

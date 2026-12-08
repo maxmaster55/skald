@@ -6,6 +6,8 @@
 
 package com.skald.presentation.book_info
 
+import com.skald.core.log.logE
+import com.skald.data.metadata.BookCandidate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -81,8 +83,7 @@ class BookInfoModel @Inject constructor(
                         val book = _state.value.book
                         val found = metadataSearch
                             .searchCovers(book.title, book.author.getAsString().orEmpty())
-                            .getOrDefault(emptyList())
-                        transitionCoverSearch(CandidateSearch.Event.Found(found))
+                        transitionCoverSearch(found.toSearchEvent())
                     }
                 }
 
@@ -215,10 +216,8 @@ class BookInfoModel @Inject constructor(
                 is BookInfoEvent.OnSearchMetadata -> {
                     if (!transitionMetadataLookup(CandidateSearch.Event.Start)) return@launch
                     withContext(Dispatchers.IO) {
-                        val found = metadataSearch
-                            .searchCovers(event.title, event.author)
-                            .getOrDefault(emptyList())
-                        transitionMetadataLookup(CandidateSearch.Event.Found(found))
+                        val found = metadataSearch.searchCovers(event.title, event.author)
+                        transitionMetadataLookup(found.toSearchEvent())
                     }
                 }
 
@@ -237,6 +236,16 @@ class BookInfoModel @Inject constructor(
                             else -> null
                         }
 
+                        // The cover is fetched before anything is written, so a
+                        // failed download leaves the book untouched and is reported.
+                        val cover = candidate.coverUrl?.let { url ->
+                            metadataSearch.fetchCover(url).getOrElse { failure ->
+                                logE("BookInfoModel", "Cover download for metadata failed: $failure")
+                                transitionMetadataLookup(CandidateSearch.Event.PickFailed)
+                                return@withContext
+                            }
+                        }
+
                         // Metadata first, cover second. The cover is saved by
                         // reading the book fresh from the database, so it must be
                         // the *last* write — updating the stale copy afterwards
@@ -248,15 +257,7 @@ class BookInfoModel @Inject constructor(
                             description = description ?: _state.value.book.description
                         )
                         updateBookUseCase(updatedBook)
-
-                        // Fetch and apply cover (async, saves URI to DB)
-                        if (candidate.coverUrl != null) {
-                            metadataSearch.fetchCover(candidate.coverUrl!!)
-                                .onSuccess { bitmap ->
-                                    updateCoverImageUseCase(_state.value.book.id, bitmap)
-                                }
-                                .onFailure { }
-                        }
+                        if (cover != null) updateCoverImageUseCase(_state.value.book.id, cover)
 
                         // Re-read the book to get the cover URI that updateCoverImageUseCase saved
                         val refreshed = getBookUseCase(_state.value.book.id)
@@ -534,6 +535,11 @@ class BookInfoModel @Inject constructor(
         eventStack.clear()
         _state.update { BookInfoState() }
     }
+
+    private fun Result<List<BookCandidate>>.toSearchEvent(): CandidateSearch.Event = fold(
+        onSuccess = { CandidateSearch.Event.Found(it) },
+        onFailure = { CandidateSearch.Event.Failed(it) }
+    )
 
     private suspend fun transitionCoverSearch(event: CandidateSearch.Event) =
         transition(event, { coverSearch }) { copy(coverSearch = it) }

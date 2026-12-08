@@ -82,6 +82,7 @@ fun BookInfoOnlineCoverBottomSheet(
 
             val message = when (search) {
                 CandidateSearch.NoResults -> R.string.online_cover_none
+                is CandidateSearch.SearchFailed -> R.string.online_search_failed
                 is CandidateSearch.ApplyFailed -> R.string.online_cover_fetch_failed
                 else -> null
             }
