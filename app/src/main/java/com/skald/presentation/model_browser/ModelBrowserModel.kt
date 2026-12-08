@@ -60,10 +60,7 @@ data class ModelBrowserState(
 
     /** Jobs the results are narrowed to. Empty means every job. */
     val kinds: Set<ModelKind> = emptySet(),
-    val repos: List<HuggingFaceRepo> = emptyList(),
-    val searching: Boolean = false,
-    val searched: Boolean = false,
-    val error: String? = null,
+    val search: HubSearch = HubSearch.NotSearched,
 
     /** Shown on an empty search box; verified models that work in this app. */
     val suggestions: List<HuggingFaceSuggestion> = emptyList(),
@@ -71,10 +68,7 @@ data class ModelBrowserState(
     /** Device RAM available in bytes. */
     val deviceRamBytes: Long = 0L,
 
-    /** The repo whose files are open, if any. */
-    val openRepo: HuggingFaceRepo? = null,
-    val files: List<HuggingFaceFile> = emptyList(),
-    val loadingFiles: Boolean = false,
+    val repoFiles: RepoFiles = RepoFiles.Closed,
 
     /** Recommendation tiers for displayed files, keyed by file name. */
     val fileRecommendations: Map<String, RecommendationTier> = emptyMap(),
@@ -217,54 +211,42 @@ class ModelBrowserModel @Inject constructor(
         val query = _state.value.query.trim()
 
         searchJob?.cancel()
-        _state.update {
-            it.copy(searching = true, error = null, openRepo = null, files = emptyList())
-        }
+        transitionRepoFiles(RepoFiles.Event.Close)
+        transitionSearch(HubSearch.Event.Start)
         searchJob = viewModelScope.launch(Dispatchers.Default) {
             catalog.search(
                 query,
                 formats = _state.value.tags.formats(),
                 kinds = _state.value.kinds
             )
-                .onSuccess { repos ->
-                    _state.update {
-                        it.copy(repos = repos, searching = false, searched = true, error = null)
-                    }
-                }
+                .onSuccess { repos -> transitionSearch(HubSearch.Event.Found(repos)) }
                 .onFailure { failure ->
-                    _state.update {
-                        it.copy(
-                            searching = false,
-                            searched = true,
-                            error = failure.message ?: "Search failed"
-                        )
-                    }
+                    transitionSearch(HubSearch.Event.Fail(failure.message ?: "Search failed"))
                 }
         }
     }
 
     fun openRepo(repo: HuggingFaceRepo) {
-        _state.update {
-            it.copy(openRepo = repo, files = emptyList(), loadingFiles = true, error = null)
-        }
+        transitionRepoFiles(RepoFiles.Event.Open(repo))
         viewModelScope.launch(Dispatchers.Default) {
             catalog.ggufFiles(repo.id, formats = _state.value.tags.formats())
                 .onSuccess { files ->
                     updateFileRecommendations(files)
-                    _state.update { it.copy(files = files, loadingFiles = false) }
+                    transitionRepoFiles(RepoFiles.Event.Listed(repo, files))
                 }
                 .onFailure { failure ->
-                    _state.update {
-                        it.copy(
-                            loadingFiles = false,
-                            error = failure.message ?: "Could not list files"
-                        )
-                    }
+                    transitionRepoFiles(RepoFiles.Event.Fail(repo, failure.message ?: "Could not list files"))
                 }
         }
     }
 
-    fun closeRepo() = _state.update { it.copy(openRepo = null, files = emptyList(), error = null) }
+    fun closeRepo() = transitionRepoFiles(RepoFiles.Event.Close)
+
+    private fun transitionSearch(event: HubSearch.Event) =
+        _state.update { state -> state.search.on(event)?.let { state.copy(search = it) } ?: state }
+
+    private fun transitionRepoFiles(event: RepoFiles.Event) =
+        _state.update { state -> state.repoFiles.on(event)?.let { state.copy(repoFiles = it) } ?: state }
 
     /**
      * Adds [file] to the picker and starts its download. A model that is already

@@ -45,6 +45,7 @@ import com.skald.R
 import com.skald.data.metadata.BookCandidate
 import com.skald.domain.model.library.Book
 import com.skald.presentation.book_info.BookInfoEvent
+import com.skald.presentation.book_info.CandidateSearch
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.components.modal_bottom_sheet.ModalBottomSheet
 
@@ -62,13 +63,12 @@ fun BookInfoMetadataSearchBottomSheet(
     book: Book,
     queryTitle: String,
     queryAuthor: String,
-    candidates: List<BookCandidate>,
-    searching: Boolean,
-    failed: Boolean,
+    search: CandidateSearch,
     searchMetadata: (BookInfoEvent.OnSearchMetadata) -> Unit,
     applyCandidate: (BookInfoEvent.OnApplyMetadataCandidate) -> Unit,
     dismiss: (BookInfoEvent.OnDismissMetadataSearchBottomSheet) -> Unit
 ) {
+    val busy = search is CandidateSearch.Searching || search is CandidateSearch.Applying
     var titleText by remember { mutableStateOf(queryTitle) }
     var authorText by remember { mutableStateOf(queryAuthor) }
 
@@ -133,19 +133,27 @@ fun BookInfoMetadataSearchBottomSheet(
                 ) {
                     FilledTonalButton(
                         onClick = { searchMetadata(BookInfoEvent.OnSearchMetadata(titleText, authorText)) },
-                        enabled = !searching && (titleText.isNotBlank() || authorText.isNotBlank())
+                        enabled = !busy && (titleText.isNotBlank() || authorText.isNotBlank())
                     ) {
-                        if (searching) {
+                        if (busy) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(stringResource(if (searching) R.string.searching else R.string.search_metadata))
+                        Text(
+                            stringResource(
+                                when (search) {
+                                    CandidateSearch.Searching -> R.string.searching
+                                    is CandidateSearch.Applying -> R.string.applying_metadata
+                                    else -> R.string.search_metadata
+                                }
+                            )
+                        )
                     }
                 }
             }
 
             // Results
-            if (searching) {
+            if (busy) {
                 item {
                     Box(
                         modifier = Modifier
@@ -156,7 +164,7 @@ fun BookInfoMetadataSearchBottomSheet(
                         CircularProgressIndicator(modifier = Modifier.size(28.dp))
                     }
                 }
-            } else if (failed && !searching) {
+            } else if (search is CandidateSearch.NoResults) {
                 item {
                     StyledText(
                         text = stringResource(id = R.string.online_cover_none),
@@ -166,8 +174,8 @@ fun BookInfoMetadataSearchBottomSheet(
                         )
                     )
                 }
-            } else if (candidates.isNotEmpty()) {
-                items(candidates, key = { "${it.source}-${it.sourceId}" }) { candidate ->
+            } else if (search is CandidateSearch.WithCandidates) {
+                items(search.candidates, key = { "${it.source}-${it.sourceId}" }) { candidate ->
                     MetadataCandidateRow(
                         candidate = candidate,
                         onClick = { applyCandidate(BookInfoEvent.OnApplyMetadataCandidate(candidate)) }

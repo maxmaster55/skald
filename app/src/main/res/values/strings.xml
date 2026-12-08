@@ -895,12 +895,14 @@
     <string name="online_cover_desc">Search Open Library and AniList for artwork</string>
     <string name="online_cover_title">Pick a cover</string>
     <string name="online_cover_none">No covers found for this title.</string>
+    <string name="online_cover_fetch_failed">Could not download that cover. Try another.</string>
 
     <!-- Book metadata search (manual, on-demand) -->
     <string name="search_metadata_title">Search for cover &amp; info</string>
     <string name="apply_replaces">Tapping a result replaces current title, author, cover &amp; description</string>
     <string name="search_metadata">Search</string>
     <string name="searching">Searching…</string>
+    <string name="applying_metadata">Applying…</string>
     <string name="has_description">Has blurb</string>
     <string name="chat_empty">Ask anything about this book. Answers come from its own text.</string>
     <string name="chat_hint">Ask a question</string>
