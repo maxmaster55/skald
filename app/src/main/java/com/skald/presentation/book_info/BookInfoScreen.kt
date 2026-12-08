@@ -97,9 +97,7 @@ data class BookInfoScreen(val bookId: Int) : Screen, Parcelable {
                         )
                     )
                 },
-                coverCandidates = state.value.coverCandidates,
-                searchingCovers = state.value.searchingCovers,
-                coverSearchFailed = state.value.coverSearchFailed,
+                coverSearch = state.value.coverSearch,
                 searchOnlineCovers = screenModel::onEvent,
                 pickOnlineCover = screenModel::onEvent,
                 showTitleDialog = screenModel::onEvent,

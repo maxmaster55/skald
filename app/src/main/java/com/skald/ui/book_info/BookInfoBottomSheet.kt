@@ -12,6 +12,7 @@ import com.skald.data.metadata.BookCandidate
 import com.skald.domain.model.file.File
 import com.skald.domain.model.library.Book
 import com.skald.presentation.book_info.BookInfoEvent
+import com.skald.presentation.book_info.CandidateSearch
 import com.skald.presentation.book_info.BookInfoScreen
 
 @Composable
@@ -21,9 +22,7 @@ fun BookInfoBottomSheet(
     file: File?,
     loadingFile: Boolean,
     canResetCover: Boolean,
-    coverCandidates: List<com.skald.data.metadata.BookCandidate>,
-    searchingCovers: Boolean,
-    coverSearchFailed: Boolean,
+    coverSearch: CandidateSearch,
     searchOnlineCovers: (BookInfoEvent.OnSearchOnlineCovers) -> Unit,
     pickOnlineCover: (BookInfoEvent.OnPickOnlineCover) -> Unit,
     showPathDialog: (BookInfoEvent.OnShowPathDialog) -> Unit,
@@ -58,9 +57,7 @@ fun BookInfoBottomSheet(
 
         BookInfoScreen.ONLINE_COVER_BOTTOM_SHEET -> {
             BookInfoOnlineCoverBottomSheet(
-                candidates = coverCandidates,
-                searching = searchingCovers,
-                failed = coverSearchFailed,
+                search = coverSearch,
                 pickCover = pickOnlineCover,
                 dismissBottomSheet = dismissBottomSheet
             )

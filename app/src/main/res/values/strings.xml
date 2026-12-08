@@ -895,6 +895,7 @@
     <string name="online_cover_desc">Search Open Library and AniList for artwork</string>
     <string name="online_cover_title">Pick a cover</string>
     <string name="online_cover_none">No covers found for this title.</string>
+    <string name="online_cover_fetch_failed">Could not download that cover. Try another.</string>
 
     <!-- Book metadata search (manual, on-demand) -->
     <string name="search_metadata_title">Search for cover &amp; info</string>

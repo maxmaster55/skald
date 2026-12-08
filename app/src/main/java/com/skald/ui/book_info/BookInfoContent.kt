@@ -15,6 +15,7 @@ import com.skald.domain.model.file.File
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.library.Category
 import com.skald.presentation.book_info.BookInfoEvent
+import com.skald.presentation.book_info.CandidateSearch
 
 @Composable
 fun BookInfoContent(
@@ -27,9 +28,7 @@ fun BookInfoContent(
     listState: LazyListState,
     canResetCover: Boolean,
     openChat: () -> Unit,
-    coverCandidates: List<com.skald.data.metadata.BookCandidate>,
-    searchingCovers: Boolean,
-    coverSearchFailed: Boolean,
+    coverSearch: CandidateSearch,
     searchOnlineCovers: (BookInfoEvent.OnSearchOnlineCovers) -> Unit,
     pickOnlineCover: (BookInfoEvent.OnPickOnlineCover) -> Unit,
     showChangeCoverBottomSheet: (BookInfoEvent.OnShowChangeCoverBottomSheet) -> Unit,
@@ -87,9 +86,7 @@ fun BookInfoContent(
         loadingFile = loadingFile,
         showPathDialog = showPathDialog,
         canResetCover = canResetCover,
-        coverCandidates = coverCandidates,
-        searchingCovers = searchingCovers,
-        coverSearchFailed = coverSearchFailed,
+        coverSearch = coverSearch,
         searchOnlineCovers = searchOnlineCovers,
         pickOnlineCover = pickOnlineCover,
         changeCover = changeCover,

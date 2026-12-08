@@ -29,9 +29,7 @@ data class BookInfoState(
      * alone — it once put a theology cover on a web novel — and the person who
      * owns the book can tell at a glance which one is right.
      */
-    val coverCandidates: List<com.skald.data.metadata.BookCandidate> = emptyList(),
-    val searchingCovers: Boolean = false,
-    val coverSearchFailed: Boolean = false,
+    val coverSearch: CandidateSearch = CandidateSearch.Idle,
 
     val dialog: Dialog? = null,
     val bottomSheet: BottomSheet? = null,
