@@ -25,30 +25,6 @@ fun AnimatedVisibility(
     exit: ExitTransition,
     content: @Composable () -> Unit
 ) {
-//    val visibleState = remember {
-//        MutableTransitionState(visible)
-//    }
-//
-//    LaunchedEffect(visible) {
-//        if (visible == visibleState.targetState) {
-//            return@LaunchedEffect
-//        }
-//
-//        if (visibleState.isIdle) {
-//            visibleState.targetState = visible
-//            return@LaunchedEffect
-//        }
-//
-//        snapshotFlow {
-//            visibleState.isIdle
-//        }.first {
-//            if (it) {
-//                visibleState.targetState = visible
-//            }
-//            it
-//        }
-//    }
-
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,

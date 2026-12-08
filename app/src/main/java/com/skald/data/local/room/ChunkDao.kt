@@ -27,9 +27,6 @@ interface ChunkDao {
     @Query("SELECT * FROM ChunkEntity WHERE id IN (:ids)")
     suspend fun getChunksByIds(ids: List<Long>): List<ChunkEntity>
 
-    @Query("SELECT * FROM ChunkEntity WHERE bookId = :bookId AND chapterId = :chapterId ORDER BY `index` ASC")
-    suspend fun getChunksForChapter(bookId: Int, chapterId: Long): List<ChunkEntity>
-
     @Query("SELECT COUNT(*) FROM ChunkEntity WHERE bookId = :bookId")
     suspend fun countChunks(bookId: Int): Int
 

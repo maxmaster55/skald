@@ -288,7 +288,6 @@ class AiSettingsModel @Inject constructor(
         val (onlineMetadata, gpu) = toggles
         val (qaModelId, priority, ttsProvider) = qaJoint
         val (reports, busy) = compute
-        val ttsProviderAuto = ttsProvider == com.skald.data.tts.TtsPreferences.PROVIDER_AUTO
 
         AiSettingsState(
             deepScanEnabled = deepScan,

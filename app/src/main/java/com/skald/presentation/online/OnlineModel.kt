@@ -86,9 +86,6 @@ data class OnlineState(
     /** Key of the book whose detail sheet is open, if any. */
     val openDetailKey: String? = null
 ) {
-    val showPopularHeader: Boolean
-        get() = query.isBlank() && books.isNotEmpty()
-
     fun findOpenBook(): OnlineBookUi? =
         openDetailKey?.let { key -> (books + recommended).firstOrNull { it.key == key } }
 

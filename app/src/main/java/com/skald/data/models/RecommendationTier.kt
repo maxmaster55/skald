@@ -21,7 +21,5 @@ enum class RecommendationTier(val order: Int) {
     /** May run slowly on this device's hardware. */
     SLOW(2),
     /** Does not fit in available storage. */
-    TOO_LARGE(3);
-
-    val isViable: Boolean get() = this != TOO_LARGE
+    TOO_LARGE(3)
 }

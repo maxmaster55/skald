@@ -58,9 +58,6 @@ data class TtsModel(
     /** Extra files fetched after the archive, such as a separate vocoder. */
     val extraFiles: List<RemoteFile> = emptyList()
 ) {
-    /** Whether this model can feed live playback rather than a background convert. */
-    val keepsUpWithPlayback: Boolean get() = realTimeFactor < REALTIME_HEADROOM
-
     /**
      * A built-in engine (the device's own TTS) ships no downloadable weights:
      * it is always available and cannot be deleted.
@@ -68,12 +65,4 @@ data class TtsModel(
     val isBuiltIn: Boolean get() = downloadUrl.isEmpty()
 
     val totalDownloadBytes: Long get() = downloadBytes + extraFiles.sumOf { it.sizeBytes }
-
-    private companion object {
-        /**
-         * Some margin under 1.0: a model that only just keeps up will fall
-         * behind whenever the device is busy or thermally throttled.
-         */
-        const val REALTIME_HEADROOM = 0.8f
-    }
 }

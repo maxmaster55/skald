@@ -37,9 +37,6 @@ interface OnlineChapterDao {
     )
     suspend fun downloadedForBook(bookKey: String): List<OnlineChapterEntity>
 
-    @Query("UPDATE OnlineChapterEntity SET downloaded = :downloaded WHERE bookKey = :bookKey AND url = :url")
-    suspend fun setDownloaded(bookKey: String, url: String, downloaded: Boolean)
-
     @Query(
         "UPDATE OnlineChapterEntity SET downloaded = 1, lines = :lines " +
             "WHERE bookKey = :bookKey AND url = :url"

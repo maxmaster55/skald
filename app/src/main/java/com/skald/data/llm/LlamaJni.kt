@@ -105,14 +105,7 @@ object LlamaJni {
 }
 
 /** A compute device ggml registered at startup. */
-data class ComputeDevice(val name: String, val description: String) {
-    /**
-     * ggml names its CPU backend exactly "CPU"; anything else is an accelerator
-     * (Vulkan0, Metal, CUDA0...). Matching on the name is what the backend
-     * registry itself does, so it stays right as backends are added.
-     */
-    val isAccelerator: Boolean get() = !name.equals("CPU", ignoreCase = true)
-}
+data class ComputeDevice(val name: String, val description: String)
 
 /**
  * Which devices the native runtime actually registered.

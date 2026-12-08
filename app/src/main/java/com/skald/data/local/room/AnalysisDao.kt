@@ -31,9 +31,6 @@ interface AnalysisDao {
     @Query("SELECT * FROM BookAnalysisEntity WHERE bookId = :bookId")
     fun observeAnalysis(bookId: Int): Flow<BookAnalysisEntity?>
 
-    @Query("SELECT * FROM BookAnalysisEntity")
-    fun observeAllAnalyses(): Flow<List<BookAnalysisEntity>>
-
     /**
      * Books whose pipeline has not reached COMPLETE. This is the resume list the
      * service walks on start: anything left RUNNING by a process death is picked
@@ -60,9 +57,6 @@ interface AnalysisDao {
 
     @Query("SELECT * FROM AnalysisStageEntity WHERE bookId = :bookId")
     suspend fun getStages(bookId: Int): List<AnalysisStageEntity>
-
-    @Query("SELECT * FROM AnalysisStageEntity WHERE bookId = :bookId AND stage = :stage")
-    suspend fun getStage(bookId: Int, stage: String): AnalysisStageEntity?
 
     @Query("DELETE FROM AnalysisStageEntity WHERE bookId = :bookId")
     suspend fun deleteStages(bookId: Int)

@@ -47,8 +47,7 @@ data class ComputeReport(
     /** The inference stack, e.g. "llama.cpp", "TFLite", "MediaPipe". */
     val runtime: String,
     val trials: List<BackendTrial>,
-    val chosen: Backend,
-    val measuredAt: Long
+    val chosen: Backend
 ) {
     val winner: BackendTrial? get() = trials.firstOrNull { it.status == TrialStatus.WON }
 
