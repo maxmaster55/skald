@@ -12,7 +12,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://jitpack.io") }
     }
 }
 
@@ -20,4 +19,5 @@ rootProject.name = "Skald"
 include(":app")
 include(":material-mascot")
 project(":material-mascot").projectDir = file("libs/material-mascot/mascot")
- 
+include(":lazycolumnscrollbar")
+project(":lazycolumnscrollbar").projectDir = file("libs/lazycolumnscrollbar")

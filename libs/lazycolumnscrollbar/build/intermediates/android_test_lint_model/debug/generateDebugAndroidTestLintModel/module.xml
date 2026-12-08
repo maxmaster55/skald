@@ -1,0 +1,19 @@
+<lint-module
+    format="1"
+    dir="/opt/data/projects/oss-sprint/skald/libs/lazycolumnscrollbar"
+    name=":lazycolumnscrollbar"
+    type="LIBRARY"
+    maven="Skald:lazycolumnscrollbar:unspecified"
+    agpVersion="8.11.1"
+    buildFolder="build"
+    bootClassPath="/opt/data/tools/sdk/platforms/android-36/android.jar:/opt/data/tools/sdk/build-tools/35.0.0/core-lambda-stubs.jar"
+    javaSourceLevel="17"
+    compileTarget="android-36"
+    neverShrinking="true">
+  <lintOptions
+      abortOnError="true"
+      absolutePaths="true"
+      checkReleaseBuilds="true"
+      explainIssues="true"/>
+  <variant name="debug"/>
+</lint-module>

@@ -44,6 +44,51 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+
+        // llama.cpp (+ JNI wrapper) is compiled from the third_party/llama.cpp
+        // submodule. arm64 only: the CPU kernels target armv8.2-a+dotprod, and
+        // LlamaJni degrades to "unavailable" where the library is missing.
+        externalNativeBuild {
+            cmake {
+                abiFilters += "arm64-v8a"
+                // Debug-built ggml is too slow to use, and the debug APK is
+                // what gets tested on devices.
+                // ggml-vulkan calls Vulkan 1.1 entry points that the NDK's
+                // libvulkan.so stub only exports from API 28. On 26-27 the
+                // library fails to load and LlamaJni reports unavailable.
+                arguments += listOf(
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DANDROID_STL=c++_static",
+                    "-DANDROID_PLATFORM=android-28"
+                )
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("../scripts/llama/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    ndkVersion = "27.2.12479018"
+
+    // "full" carries the prebuilt ML runtimes (sherpa-onnx neural TTS, TFLite,
+    // MediaPipe, LiteRT-LM). "fdroid" is built only from source plus Maven
+    // Central / Google Maven: system TextToSpeech, llama.cpp from source and
+    // the built-in embedder. See docs/fdroid.md.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("full") {
+            dimension = "distribution"
+            buildConfigField("boolean", "NEURAL_TTS", "true")
+            buildConfigField("boolean", "PREBUILT_ML", "true")
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            buildConfigField("boolean", "NEURAL_TTS", "false")
+            buildConfigField("boolean", "PREBUILT_ML", "false")
+        }
     }
 
     // Build types configuration
@@ -134,7 +179,9 @@ val downloadSherpaOnnx by tasks.registering {
     }
 }
 
-tasks.named("preBuild") { dependsOn(downloadSherpaOnnx) }
+// Only the full flavor links sherpa-onnx; an fdroid build never downloads it.
+tasks.matching { it.name.startsWith("preFull") && it.name.endsWith("Build") }
+    .configureEach { dependsOn(downloadSherpaOnnx) }
 
 dependencies {
     // Core
@@ -209,7 +256,7 @@ dependencies {
     implementation("sh.calvin.reorderable:reorderable:2.4.3")
 
     // Scrollbar
-    implementation("com.github.nanihadesuka:LazyColumnScrollbar:2.2.0")
+    implementation(project(":lazycolumnscrollbar"))
 
     // Markdown
     implementation("org.commonmark:commonmark:0.26.0")
@@ -219,7 +266,7 @@ dependencies {
 
     // On-device neural TTS runtime (Kokoro / Piper / Matcha / VITS).
     // Distributed as a prebuilt AAR from GitHub releases, not Maven Central.
-    implementation(files(sherpaOnnxAar))
+    "fullImplementation"(files(sherpaOnnxAar))
 
     // tar.bz2 extraction for downloaded voice models
     implementation("org.apache.commons:commons-compress:1.28.0")
@@ -230,7 +277,7 @@ dependencies {
 
     // On-device sentence embeddings for semantic search over a novel. Model is
     // downloaded separately.
-    implementation("com.google.mediapipe:tasks-text:0.10.35")
+    "fullImplementation"("com.google.mediapipe:tasks-text:0.10.35")
 
     // TensorFlow Lite runtime (includes NNAPI delegate) for NPU-accelerated
     // embeddings.
@@ -246,22 +293,22 @@ dependencies {
     // TensorBuffer only ever implemented FLOAT32 and UINT8, so asking it for the
     // INT32 tensors a BERT encoder takes threw on every call — silently, once
     // per embedding — and nothing here uses it any more.
-    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    "fullImplementation"("org.tensorflow:tensorflow-lite:2.16.1")
     // Mali-G76 has no usable llama.cpp path (Vulkan 1.2 gate, OpenCL vendor
     // allowlist that exit(1)s). TFLite's own delegate is the one GPU backend
     // this device can actually reach.
-    implementation("org.tensorflow:tensorflow-lite-gpu:2.16.1")
+    "fullImplementation"("org.tensorflow:tensorflow-lite-gpu:2.16.1")
     // GpuDelegate.Options moved its setters up into GpuDelegateFactory.Options,
     // which ships in this artifact — without it the options builder is on the
     // runtime classpath but not the compile one.
-    implementation("org.tensorflow:tensorflow-lite-gpu-api:2.16.1")
+    "fullImplementation"("org.tensorflow:tensorflow-lite-gpu-api:2.16.1")
 
     // Generation on the GPU. llama.cpp cannot do it on this class of phone —
     // its Vulkan backend demands 1.2 against a Mali that reports 1.1, and its
     // OpenCL backend allowlists Adreno and exit(1)s on everything else.
     // LiteRT-LM reaches the same GPU through plain OpenCL with no vendor gate.
     // arm64 only, which is why the engine has to degrade rather than assume.
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
+    "fullImplementation"("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
 
     // Fast JVM unit tests (narration logic has no Android dependencies)
     testImplementation("junit:junit:4.13.2")

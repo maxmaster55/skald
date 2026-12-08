@@ -1,0 +1,6 @@
+# Host toolchain for ggml's vulkan-shaders-gen, a build-time tool that runs on
+# the build machine. Pins the make program because the ExternalProject that
+# builds it inherits the generator (Ninja under AGP) but not its path.
+set(CMAKE_C_COMPILER "@SKALD_HOST_CC@")
+set(CMAKE_CXX_COMPILER "@SKALD_HOST_CXX@")
+set(CMAKE_MAKE_PROGRAM "@CMAKE_MAKE_PROGRAM@" CACHE FILEPATH "" FORCE)

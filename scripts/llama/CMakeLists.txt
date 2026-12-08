@@ -1,9 +1,34 @@
 cmake_minimum_required(VERSION 3.21)
 project(skald_llama LANGUAGES C CXX)
 
-if(NOT DEFINED LLAMA_SRC)
-    message(FATAL_ERROR "LLAMA_SRC must point at the llama.cpp source tree")
+# Everything comes from git submodules (git submodule update --init), so a
+# fresh clone builds with only the NDK: no host Vulkan SDK, no prebuilt .so.
+set(SKALD_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
+set(LLAMA_SRC "${SKALD_ROOT}/third_party/llama.cpp" CACHE PATH "llama.cpp source tree")
+if(NOT EXISTS "${LLAMA_SRC}/CMakeLists.txt")
+    message(FATAL_ERROR "llama.cpp not found at ${LLAMA_SRC}: run git submodule update --init")
 endif()
+
+# The NDK ships the C Vulkan header and libvulkan.so but not vulkan.hpp, the
+# SPIR-V headers' CMake config, or (outside shader-tools) glslc. The headers
+# come from submodules pinned to VK_HEADER_VERSION 275, the NDK 27 sysroot's.
+set(Vulkan_INCLUDE_DIR "${SKALD_ROOT}/third_party/Vulkan-Headers/include" CACHE PATH "" FORCE)
+set(SPIRV-Headers_DIR "${CMAKE_CURRENT_LIST_DIR}/cmake" CACHE PATH "" FORCE)
+if(NOT Vulkan_GLSLC_EXECUTABLE)
+    file(GLOB _glslc "${ANDROID_NDK}/shader-tools/*/glslc")
+    list(GET _glslc 0 _glslc)
+    set(Vulkan_GLSLC_EXECUTABLE "${_glslc}" CACHE FILEPATH "" FORCE)
+endif()
+
+# vulkan-shaders-gen is compiled for the build machine, not the phone.
+find_program(SKALD_HOST_CC NAMES gcc clang cc NO_CMAKE_FIND_ROOT_PATH)
+find_program(SKALD_HOST_CXX NAMES g++ clang++ c++ NO_CMAKE_FIND_ROOT_PATH)
+if(NOT SKALD_HOST_CC OR NOT SKALD_HOST_CXX)
+    message(FATAL_ERROR "A host C/C++ compiler (gcc or clang) is needed to build vulkan-shaders-gen")
+endif()
+configure_file("${CMAKE_CURRENT_LIST_DIR}/cmake/host-toolchain.cmake.in"
+    "${CMAKE_BINARY_DIR}/skald-host-toolchain.cmake" @ONLY)
+set(GGML_VULKAN_SHADERS_GEN_TOOLCHAIN "${CMAKE_BINARY_DIR}/skald-host-toolchain.cmake" CACHE FILEPATH "" FORCE)
 
 # Options must be set before llama.cpp is pulled in, as its root CMakeLists
 # reads them to decide which backends and targets to build.
@@ -25,6 +50,9 @@ set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 
+# ggml-vulkan find_package()s SPIRV-Headers but never links the target, so
+# the include path has to be global.
+include_directories(SYSTEM "${SKALD_ROOT}/third_party/SPIRV-Headers/include")
 add_subdirectory(${LLAMA_SRC} llama)
 
 add_library(skald_llama SHARED llama_jni.cpp)
