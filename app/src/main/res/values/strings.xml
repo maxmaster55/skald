@@ -1069,4 +1069,24 @@
     <string name="settings_source_key_novelcool_app_id">NovelCool app id</string>
     <string name="settings_source_key_novelcool_secret">NovelCool secret</string>
     <string name="settings_source_key_rulate">Rulate key</string>
+    <string name="up_next_title">Up next</string>
+    <plurals name="up_next_in_progress">
+        <item quantity="one">%d book in progress</item>
+        <item quantity="other">%d books in progress</item>
+    </plurals>
+    <string name="up_next_continue_kicker">Continue · %1$s</string>
+    <string name="up_next_percent_read">%1$d%% read</string>
+    <string name="up_next_continue">Continue reading</string>
+    <string name="up_next_details">Details</string>
+    <string name="up_next_because_you_read">Because you read %1$s</string>
+    <string name="up_next_empty_title">Nothing to read yet</string>
+    <string name="up_next_empty_body">Add an EPUB, PDF or text file from this phone, or find a serial online. Your place is saved the moment you start.</string>
+    <string name="up_next_add_books">Add books</string>
+    <string name="up_next_library_unavailable">Library unavailable</string>
+    <string name="up_next_error_title">Couldn\'t open your library</string>
+    <string name="up_next_error_body">Skald couldn\'t read its library file. Your saved chapters are still on this phone.</string>
+    <string name="up_next_try_again">Try again</string>
+    <string name="up_next_open_settings">Open Settings</string>
+    <string name="state_show_details">Details</string>
+    <string name="state_hide_details">Hide details</string>
 </resources>
