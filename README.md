@@ -97,9 +97,15 @@ git add third_party/material-mascot
 nix flake update
 
 # after changing any Gradle dependency or plugin version, rewrite and commit
-# the lockfiles in gradle/dependency-locks/
-./gradlew :app:assembleDebug --write-locks
+# the lockfiles in gradle/dependency-locks/ (one worker: two variants' KSP
+# runs in parallel crash the KSP2 analysis API)
+./gradlew :app:assembleDebug :app:assembleShrunk --write-locks --max-workers=1
 ```
+
+`:app:assembleShrunk` builds the debug app (same id and signing, so it
+installs over it) with R8 and resource shrinking. Its keep rules are in
+`app/proguard-rules.pro`; R8 breakage only shows at run time, so try it on a
+device before relying on it.
 
 Without Nix: JDK 17, the Android SDK above (point `sdk.dir` in
 `local.properties` at it), Rust with the `aarch64-linux-android`,

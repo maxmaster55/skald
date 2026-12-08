@@ -63,6 +63,16 @@ android {
             // so resolve this custom type against those.
             matchingFallbacks.addAll(listOf("release", "debug"))
         }
+
+        // The debug app with R8 and resource shrinking, to measure and try the
+        // size win. Same id suffix and signing as debug, so it installs over it.
+        create("shrunk") {
+            initWith(getByName("debug"))
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            matchingFallbacks.add("debug")
+        }
     }
 
     // Kotlin configuration
