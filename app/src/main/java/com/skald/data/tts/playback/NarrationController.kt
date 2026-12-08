@@ -7,6 +7,7 @@
 
 package com.skald.data.tts.playback
 
+import com.skald.data.tts.TtsModelBroken
 import com.skald.core.helpers.suspendRunCatching
 import com.skald.R
 import com.skald.data.service.ForegroundServiceStarter
@@ -57,7 +58,12 @@ class NarrationController @Inject constructor(
         scope.launch {
             suspendRunCatching { session.start(book, readerText, startIndex) }
                 .onFailure { exception ->
-                    session.setError("Failed to start narration: ${exception.message}")
+                    val message = if (exception is TtsModelBroken) {
+                        application.getString(R.string.error_tts_model_broken, exception.model.displayName)
+                    } else {
+                        "Failed to start narration: ${exception.message}"
+                    }
+                    session.setError(message)
                 }
         }
     }

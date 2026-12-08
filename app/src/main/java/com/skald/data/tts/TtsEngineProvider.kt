@@ -7,6 +7,7 @@
 
 package com.skald.data.tts
 
+import kotlinx.coroutines.CancellationException
 import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
@@ -94,7 +95,14 @@ class TtsEngineProvider @Inject constructor(
         // count — see probeThreads for where this value comes from.
         (engine as? SherpaTtsEngine)?.provider = resolveProvider(engine)
         (engine as? SherpaTtsEngine)?.threadCount = preferences.ttsThreadCount.first()
-        return engine.load(installer.modelDir(engine.model)).map { engine }
+        val failure = engine.load(installer.modelDir(engine.model)).exceptionOrNull()
+            ?: return Result.success(engine)
+        // Errors such as OutOfMemoryError say nothing about the files on disk.
+        if (engine.model.isBuiltIn || failure is CancellationException || failure !is Exception) {
+            return Result.failure(failure)
+        }
+        installer.markBroken(engine.model, failure)
+        return Result.failure(TtsModelBroken(engine.model, failure))
     }
 
     /**
@@ -309,3 +317,7 @@ class TtsEngineProvider @Inject constructor(
 
 class TtsModelNotInstalled(val model: TtsModel) :
     IllegalStateException("Voice model '${model.displayName}' is not installed")
+
+/** The model's files are on disk but do not load; see [TtsModelStatus.Broken]. */
+class TtsModelBroken(val model: TtsModel, cause: Throwable) :
+    IllegalStateException("Voice model '${model.displayName}' failed to load", cause)

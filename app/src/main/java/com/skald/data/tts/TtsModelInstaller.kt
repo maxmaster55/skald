@@ -17,6 +17,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -55,6 +58,15 @@ sealed interface TtsInstallState {
  * 150 MB is a long, cancellable, resumable, user-visible operation with nothing
  * to do with inference, and every engine needs the same handling.
  */
+/** Where a voice model stands on disk. */
+sealed interface TtsModelStatus {
+    data object NotInstalled : TtsModelStatus
+    data class Installed(val modelDir: File) : TtsModelStatus
+
+    /** Files are present but failed to load; only a reinstall fixes it. */
+    data class Broken(val cause: Throwable) : TtsModelStatus
+}
+
 @Singleton
 class TtsModelInstaller @Inject constructor(
     application: Application
@@ -78,36 +90,51 @@ class TtsModelInstaller @Inject constructor(
             destination.parentFile?.mkdirs()
             val partial = File(destination.parentFile, destination.name + ".part")
             try {
-                if (expectedBytes > 0) {
-                    val free = destination.parentFile?.freeSpace ?: 0L
-                    // freeSpace is 0 on some filesystems; only fail when it is
-                    // actually known to be too small.
-                    if (free > 0 && free < expectedBytes) {
-                        throw IOException(
-                            "Not enough free space (need ${expectedBytes / 1_000_000} MB, " +
-                                "have ${free / 1_000_000} MB)"
-                        )
-                    }
-                }
+                requireFreeSpace(destination.parentFile?.usableSpace ?: 0L, expectedBytes)
                 download(url, partial, expectedBytes) { read, total ->
                     emit(TtsInstallState.Downloading(read, total))
                 }
-                partial.renameTo(destination)
-                emit(TtsInstallState.Installed(destination))
-            } catch (throwable: Throwable) {
+                if (!partial.renameTo(destination)) {
+                    throw IOException("Could not move the download into place at ${destination.path}")
+                }
+            } catch (failure: Throwable) {
                 partial.delete()
-                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                emit(TtsInstallState.Failed(throwable))
+                throw failure
             }
-        }.flowOn(Dispatchers.IO)
+            emit(TtsInstallState.Installed(destination))
+        }.reportFailures().flowOn(Dispatchers.IO)
+
+    private val broken = MutableStateFlow<Map<String, Throwable>>(emptyMap())
 
     /**
      * A model counts as installed only once the marker file is written, so a
-     * download killed midway is never mistaken for a usable model.
+     * download killed midway is never mistaken for a usable model. A model that
+     * failed to load is [TtsModelStatus.Broken] until it is reinstalled.
      */
-    fun isInstalled(model: TtsModel): Boolean = markerFile(model).exists()
+    fun status(model: TtsModel): TtsModelStatus {
+        broken.value[model.installDirName]?.let { return TtsModelStatus.Broken(it) }
+        return if (markerFile(model).exists()) {
+            TtsModelStatus.Installed(modelDir(model))
+        } else {
+            TtsModelStatus.NotInstalled
+        }
+    }
 
-    fun uninstall(model: TtsModel): Boolean = modelDir(model).deleteRecursively()
+    fun isInstalled(model: TtsModel): Boolean = status(model) is TtsModelStatus.Installed
+
+    /**
+     * Records that [model]'s files are on disk but do not load. The marker is
+     * deleted so a later process also treats the model as needing a reinstall.
+     */
+    fun markBroken(model: TtsModel, cause: Throwable) {
+        markerFile(model).delete()
+        broken.update { it + (model.installDirName to cause) }
+    }
+
+    fun uninstall(model: TtsModel): Boolean {
+        broken.update { it - model.installDirName }
+        return modelDir(model).deleteRecursively()
+    }
 
     /**
      * Fetches and extracts [model], emitting progress. Cancelling the collecting
@@ -119,28 +146,23 @@ class TtsModelInstaller @Inject constructor(
             emit(TtsInstallState.Installed(destination))
             return@flow
         }
-
         // Any leftovers are from a previous failed attempt and can't be trusted.
         destination.deleteRecursively()
         val archive = File(ttsDir, "${model.installDirName}.tar.bz2")
-
         try {
             ttsDir.mkdirs()
-
+            requireFreeSpace(ttsDir.usableSpace, requiredInstallBytes(model.downloadBytes, model.totalDownloadBytes))
             // The archive and any extra files (a separate vocoder, say) are
             // reported as one download so the user sees a single progress bar.
             val grandTotal = model.totalDownloadBytes
             var completed = 0L
-
             download(model.downloadUrl, archive, model.downloadBytes) { read, total ->
                 emit(TtsInstallState.Downloading(completed + read, grandTotal))
             }
             completed += model.downloadBytes
-
             extract(archive, destination) { count ->
                 emit(TtsInstallState.Extracting(count))
             }
-
             for (extra in model.extraFiles) {
                 val target = File(destination, extra.fileName)
                 val soFar = completed
@@ -149,17 +171,16 @@ class TtsModelInstaller @Inject constructor(
                 }
                 completed += extra.sizeBytes
             }
-
             markerFile(model).writeText(model.downloadUrl)
-            emit(TtsInstallState.Installed(destination))
-        } catch (throwable: Throwable) {
+        } catch (failure: Throwable) {
             destination.deleteRecursively()
-            if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-            emit(TtsInstallState.Failed(throwable))
+            throw failure
         } finally {
             archive.delete()
         }
-    }.flowOn(Dispatchers.IO)
+        broken.update { it - model.installDirName }
+        emit(TtsInstallState.Installed(destination))
+    }.reportFailures().flowOn(Dispatchers.IO)
 
     private suspend fun download(
         url: String,
@@ -276,10 +297,36 @@ class TtsModelInstaller @Inject constructor(
 
     private fun markerFile(model: TtsModel) = File(modelDir(model), ".installed")
 
-    private companion object {
-        const val BUFFER_SIZE = 64 * 1024
-        const val PROGRESS_INTERVAL_BYTES = 512 * 1024L
-        const val CONNECT_TIMEOUT_MS = 30_000
-        const val READ_TIMEOUT_MS = 60_000
+    internal companion object {
+        /** Extracting a .tar.bz2 voice takes about twice the archive size again. */
+        private const val EXTRACTION_FACTOR = 2
+
+        /** Archive + its extracted contents + extra files, all on disk at once. */
+        fun requiredInstallBytes(archiveBytes: Long, totalDownloadBytes: Long): Long =
+            totalDownloadBytes + EXTRACTION_FACTOR * archiveBytes
+
+        /** [usable] is 0 on some filesystems; only fail when it is known to be too small. */
+        fun requireFreeSpace(usable: Long, needed: Long) {
+            if (needed > 0 && usable in 1 until needed) {
+                throw IOException(
+                    "Not enough free space (need ${needed / 1_000_000} MB, have ${usable / 1_000_000} MB)"
+                )
+            }
+        }
+
+        /**
+         * Turns an upstream failure into [TtsInstallState.Failed]. Uses the
+         * catch operator so a collector's own exception is never re-reported as
+         * an install failure; a cancellation still stops the flow.
+         */
+        fun Flow<TtsInstallState>.reportFailures(): Flow<TtsInstallState> = catch { failure ->
+            if (failure is CancellationException) throw failure
+            emit(TtsInstallState.Failed(failure))
+        }
+
+        private const val BUFFER_SIZE = 64 * 1024
+        private const val PROGRESS_INTERVAL_BYTES = 512 * 1024L
+        private const val CONNECT_TIMEOUT_MS = 30_000
+        private const val READ_TIMEOUT_MS = 60_000
     }
 }

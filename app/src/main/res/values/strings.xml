@@ -55,6 +55,7 @@
     <string name="error_no_share_app">No app to share found.</string>
     <string name="error_no_file_manager_app">No app to choose folder found.</string>
     <string name="error_foreground_start_refused">Android blocked Skald from starting in the background. Open the app and try again.</string>
+    <string name="error_tts_model_broken">The voice \"%1$s\" is damaged and could not load. Download it again in Voice settings.</string>
     <string name="error_could_not_get_text">
         File is empty, missing, or inaccessible.
         Verify the file, scan settings or change the path, then try again.
