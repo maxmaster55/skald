@@ -7,6 +7,8 @@
 
 package com.skald.data.tts.service
 
+import com.skald.core.helpers.suspendRunCatching
+import com.skald.data.service.ForegroundServiceStarter
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -100,7 +102,7 @@ class ModelDownloadService : Service() {
      * so callers can bail before doing any work.
      */
     private suspend fun refusedOnMeteredNetwork(): Boolean {
-        val wifiOnly = runCatching { preferences.wifiOnlyDownloads.first() }.getOrDefault(false)
+        val wifiOnly = suspendRunCatching { preferences.wifiOnlyDownloads.first() }.getOrDefault(false)
         val refused = wifiOnly && !isOnUnmeteredNetwork()
         if (refused) {
             android.util.Log.i("SkaldDownload", "Refusing download: Wi-Fi-only is on and no unmetered network is active.")
@@ -454,7 +456,7 @@ installer.installFile(
         fun start(context: Context, engineId: TtsEngineId) {
             val intent = Intent(context, ModelDownloadService::class.java)
                 .putExtra(EXTRA_ENGINE_ID, engineId.name)
-            context.startForegroundService(intent)
+            ForegroundServiceStarter.start(context, intent)
         }
 
         /** Download a model added from the Hub, which has no catalog entry. */
@@ -466,20 +468,13 @@ installer.installFile(
                 .putExtra(EXTRA_MODEL_URL, model.url)
                 .putExtra(EXTRA_MODEL_FILE, model.fileName)
                 .putExtra(EXTRA_MODEL_BYTES, model.bytes)
-            context.startForegroundService(intent)
-        }
-
-        fun downloadDeepScanModel(context: Context, modelId: String) {
-            val intent = Intent(context, ModelDownloadService::class.java)
-                .setAction(ACTION_DEEP_SCAN_MODEL)
-                .putExtra(EXTRA_MODEL_ID, modelId)
-            context.startForegroundService(intent)
+            ForegroundServiceStarter.start(context, intent)
         }
 
         fun downloadSearchModel(context: Context) {
             val intent = Intent(context, ModelDownloadService::class.java)
                 .setAction(ACTION_SEARCH_MODEL)
-            context.startForegroundService(intent)
+            ForegroundServiceStarter.start(context, intent)
         }
 
         fun cancel(context: Context) {

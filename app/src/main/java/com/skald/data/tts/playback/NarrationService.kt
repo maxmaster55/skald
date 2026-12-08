@@ -153,6 +153,15 @@ class NarrationService : Service() {
         // notification now and let the state observer refine it.
         startForegroundCompat(buildNotification(session.state.value))
 
+        // A START_STICKY restart after a process kill arrives with a null
+        // intent and a fresh, empty session: nothing to play, so leave
+        // instead of holding an empty foreground notification.
+        if (intent == null && !session.state.value.isActive) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         when (intent?.action) {
             ACTION_TOGGLE -> session.togglePlayPause()
             ACTION_NEXT -> session.nextChapter()
@@ -169,6 +178,7 @@ class NarrationService : Service() {
     }
 
     override fun onDestroy() {
+        session.savePosition()
         sleepTimerJob?.cancel()
         artwork = null
         artworkUri = null

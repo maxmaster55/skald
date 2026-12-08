@@ -1,4 +1,5 @@
 import java.net.URI
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -33,10 +34,11 @@ android {
             useSupportLibrary = true
         }
 
-        // sherpa-onnx ships native libs for these ABIs. Dropping x86 keeps the
-        // APK from carrying an emulator-only 40 MB.
+        // Both target phones are arm64, and LiteRT-LM and llama.cpp ship arm64
+        // only. The mascot submodule always builds three ABIs; this filter is
+        // what keeps the other two (and sherpa-onnx's v7a copy) out of the APK.
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -60,6 +62,16 @@ android {
             // Library modules (:material-mascot) only publish debug/release,
             // so resolve this custom type against those.
             matchingFallbacks.addAll(listOf("release", "debug"))
+        }
+
+        // The debug app with R8 and resource shrinking, to measure and try the
+        // size win. Same id suffix and signing as debug, so it installs over it.
+        create("shrunk") {
+            initWith(getByName("debug"))
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            matchingFallbacks.add("debug")
         }
     }
 
@@ -109,6 +121,7 @@ aboutLibraries {
 // releases, not to Maven Central, so it is fetched on demand rather than
 // committed — it is 47 MB of native libraries.
 val sherpaOnnxVersion = "1.13.5"
+val sherpaOnnxSha256 = "6419cd8bc983e0c4fab06067f0fe0313fdc0f7103818ac1e7a08d50787b7a82b"
 val sherpaOnnxAar = layout.projectDirectory.file("libs/sherpa-onnx-$sherpaOnnxVersion.aar")
 
 val downloadSherpaOnnx by tasks.registering {
@@ -117,14 +130,23 @@ val downloadSherpaOnnx by tasks.registering {
     // or `uri()` here would break Gradle's configuration cache.
     val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
         "v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
+    val expectedSha256 = sherpaOnnxSha256
     outputs.file(target)
     onlyIf { !target.exists() }
     doLast {
         target.parentFile.mkdirs()
         println("Downloading sherpa-onnx from $url")
+        val partial = File(target.path + ".part")
         URI(url).toURL().openStream().use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
+            partial.outputStream().use { output -> input.copyTo(output) }
         }
+        val actual = MessageDigest.getInstance("SHA-256").digest(partial.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        if (actual != expectedSha256) {
+            partial.delete()
+            throw GradleException("sherpa-onnx AAR SHA-256 mismatch: expected $expectedSha256, got $actual")
+        }
+        check(partial.renameTo(target)) { "could not move $partial to $target" }
     }
 }
 
@@ -153,14 +175,10 @@ dependencies {
     implementation("androidx.compose.material:material:1.9.3")
 
     // All dependencies
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.1")
-    implementation("com.google.accompanist:accompanist-swiperefresh:0.36.0")
 
     // Dagger - Hilt
     implementation("com.google.dagger:hilt-android:2.57.2")
     ksp("com.google.dagger:hilt-android-compiler:2.57.2")
-    implementation("com.google.dagger:hilt-compiler:2.57.2")
-    ksp("androidx.hilt:hilt-compiler:1.2.0")
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
 
     // Room
@@ -221,10 +239,6 @@ dependencies {
     // MediaSession + MediaStyle notification for background playback and
     // lock-screen / headset controls
     implementation("androidx.media:media:1.7.0")
-
-    // On-device sentence embeddings for semantic search over a novel. Model is
-    // downloaded separately.
-    implementation("com.google.mediapipe:tasks-text:0.10.35")
 
     // TensorFlow Lite runtime (includes NNAPI delegate) for NPU-accelerated
     // embeddings.

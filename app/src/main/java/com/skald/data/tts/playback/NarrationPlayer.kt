@@ -72,6 +72,14 @@ class NarrationPlayer(
      */
     private val controlMutex = Mutex()
 
+    private val rerender = SettledAction(scope, RERENDER_SETTLE_MS) {
+        controlMutex.withLock { rerenderLocked() }
+    }
+
+    // Where the current track's audio begins, and the one speed it was rendered at.
+    private var trackStart = SpeechPosition(0, 0L)
+    private var trackSpeed = 1f
+
     /**
      * Track-frame offset at which each utterance's audio begins, indexed by
      * utterance position. Written as synthesis streams each sentence, read by
@@ -173,21 +181,17 @@ class NarrationPlayer(
     fun next() = seekTo(_state.value.index + 1)
     fun previous() = seekTo(_state.value.index - 1)
 
-    /** Re-synthesize from the current audible sentence, e.g. after a speed change. */
-    fun restartCurrent() {
-        // Speed only ever reached the state on setPlaylist, so changing it
-        // mid-book re-rendered the audio but left the UI showing the old
-        // value — which read as "the speed control does nothing". Republish
-        // it here, along with the duration estimate that depends on it.
+    /**
+     * Apply a new speed or pitch from the words being heard now. Both are
+     * synthesis parameters, so the audible sentence is re-rendered and resumed
+     * at the matching point rather than replayed from its start.
+     */
+    fun applySpeedAndPitch() {
+        // Published at once: the re-render below waits for the change to settle.
         _state.update {
             it.copy(speed = speed(), durationMs = estimateMsUpTo(utterances.size))
         }
-        // The synthesis index runs ahead of what is actually being heard (the
-        // track buffer is a few seconds deep), so restarting from `index` would
-        // skip the tail of the sentence the listener can still hear. Pick the
-        // audible position instead when audio has started.
-        val restartFrom = _state.value.audibleIndex.takeIf { it >= 0 } ?: _state.value.index
-        scope.launch { controlMutex.withLock { startFrom(restartFrom) } }
+        rerender.request()
     }
 
     fun stop() {
@@ -237,8 +241,24 @@ class NarrationPlayer(
         _state.update { it.copy(status = NarrationStatus.PAUSED) }
     }
 
-    /** Tear down whatever is playing and rebuild from [index]. Caller must hold [controlMutex]. */
-    private suspend fun startFrom(index: Int) {
+    /** Re-render from the point being heard now. Caller must hold [controlMutex]. */
+    private suspend fun rerenderLocked() {
+        val status = _state.value.status
+        if (status != NarrationStatus.PLAYING && status != NarrationStatus.PAUSED &&
+            status != NarrationStatus.PREPARING
+        ) return
+        val frames = checkNotNull(audioTrack).playbackHeadPosition.toLong()
+        val audible = if (frames > 0) audibleIndexAt(frames) else -1
+        val framesIntoAudible = if (audible >= 0) frames - utteranceFrameOffsets[audible] else 0L
+        val heard = trackStart.heard(audible, framesIntoAudible, trackSpeed)
+        startFrom(heard.index, heard.unitSpeedFrames)
+    }
+
+    /**
+     * Tear down whatever is playing and rebuild from [index], [unitSpeedFrames]
+     * into it. Caller must hold [controlMutex].
+     */
+    private suspend fun startFrom(index: Int, unitSpeedFrames: Long = 0L) {
         val resumePaused = _state.value.status == NarrationStatus.PAUSED
         teardownPlayback()
         if (index !in utterances.indices) {
@@ -246,7 +266,10 @@ class NarrationPlayer(
             return
         }
 
-        elapsedBeforeTrackMs = estimateMsUpTo(index)
+        trackStart = SpeechPosition(index, unitSpeedFrames)
+        trackSpeed = speed()
+        val skipFrames = trackStart.framesAt(trackSpeed)
+        elapsedBeforeTrackMs = estimateMsUpTo(index) + skipFrames * 1000L / engine.sampleRate
         // A new track restarts the frame clock at zero, so forget every
         // offset recorded by the previous track.
         utteranceFrameOffsets.fill(-1L)
@@ -269,7 +292,9 @@ class NarrationPlayer(
         // let the next play() resume it from the seek target.
         if (!resumePaused) track.play()
 
-        playbackJob = scope.launch { renderFrom(index, track) }
+        val renderSpeed = trackSpeed
+        val renderPitch = pitch()
+        playbackJob = scope.launch { renderFrom(index, skipFrames, renderSpeed, renderPitch, track) }
         startPositionUpdates(track)
     }
 
@@ -281,7 +306,13 @@ class NarrationPlayer(
      * sentence; frame-accurate highlighting would track the playback head
      * instead, and is a later refinement.
      */
-    private suspend fun renderFrom(startIndex: Int, track: AudioTrack) {
+    private suspend fun renderFrom(
+        startIndex: Int,
+        skipFrames: Long,
+        speed: Float,
+        pitch: Float,
+        track: AudioTrack
+    ) {
         val job = requireNotNull(currentJob())
         var framesWritten = 0L
         for (i in startIndex until utterances.size) {
@@ -312,8 +343,8 @@ class NarrationPlayer(
             val request = TtsRequest(
                 text = utterance.text,
                 voiceId = voiceSelector(utterance),
-                speed = speed(),
-                pitch = pitch()
+                speed = speed,
+                pitch = pitch
             )
 
             // Most reported "narration just stops" cases are one transient
@@ -327,11 +358,17 @@ class NarrationPlayer(
             var attempt = 0
             while (true) {
                 android.util.Log.i("SkaldPlay", "render i=$i attempt=$attempt voice=${request.voiceId} text=${utterance.text.take(30)}")
-                result = engine.synthesize(request) { samples ->
+                val trim = ResumeTrim(
+                    skipFrames = if (i == startIndex) skipFrames else 0L,
+                    lookbackFrames = engine.sampleRate * RESUME_LOOKBACK_MS / 1000,
+                    blockFrames = engine.sampleRate * QUIET_BLOCK_MS / 1000
+                )
+                result = engine.synthesize(request) { rendered ->
                     // Blocking write into (possibly paused) track — this is the
                     // backpressure and the pause mechanism in one. Returning false
                     // aborts a sentence the user has seeked past.
                     if (!job.isActive) return@synthesize false
+                    val samples = trim.trim(rendered)
                     val written = runCatching {
                         track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
                     }
@@ -516,6 +553,13 @@ class NarrationPlayer(
         /** Transient synth failures get this many extra attempts before ERROR. */
         const val MAX_SYNTH_RETRIES = 2
         const val SYNTH_RETRY_DELAY_MS = 400L
+
+        /** Speed/pitch changes closer together than this re-render once. */
+        const val RERENDER_SETTLE_MS = 300L
+
+        /** How far back a resumed sentence may start to land between words. */
+        const val RESUME_LOOKBACK_MS = 250
+        const val QUIET_BLOCK_MS = 10
 
         /**
          * Average speech rate at 1.0x, used to estimate the parts of the book

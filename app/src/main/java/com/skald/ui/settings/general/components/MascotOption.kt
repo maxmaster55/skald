@@ -19,6 +19,7 @@ import com.maxmaster.materialmascot.config.MascotFinish
 import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.engine.EyeStyle
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import com.skald.R
 import com.skald.presentation.mascot.MascotColorOption
 import com.skald.presentation.mascot.MascotEnergyOption
@@ -89,6 +90,8 @@ fun MascotOption() {
             // pinned as an explicit override the status bus can't hijack.
             CompanionBot(
                 size = 104.dp,
+                // A preview has to show the chosen state as it is.
+                surroundings = MascotSurroundings.Open,
                 state = currentMascotConfig(104.dp).state
             )
         }
@@ -147,6 +150,7 @@ fun MascotOption() {
                             MascotFinish.FLAT -> R.string.mascot_finish_flat
                             MascotFinish.CHROME -> R.string.mascot_finish_chrome
                             MascotFinish.OUTLINE -> R.string.mascot_finish_outline
+                            else -> R.string.mascot_finish_flat
                         }
                     ),
                     selected = it == storedFinish(settings.mascotFinish.value)
@@ -166,6 +170,7 @@ fun MascotOption() {
                             EyeStyle.ROUND -> R.string.mascot_eye_style_round
                             EyeStyle.DOT -> R.string.mascot_eye_style_dot
                             EyeStyle.VIZOR -> R.string.mascot_eye_style_vizor
+                            else -> R.string.mascot_eye_style_classic
                         }
                     ),
                     selected = it.name == settings.mascotEyeStyle.value

@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.skald.ui.theme.SkaldTokens
 import com.skald.R
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.online.SourcePickerSheet
@@ -71,7 +72,7 @@ fun SettingsLayout(
             .fillMaxSize()
             .padding(top = paddingValues.calculateTopPadding()),
         state = listState,
-        contentPadding = PaddingValues(vertical = 16.dp)
+        contentPadding = PaddingValues(vertical = SkaldTokens.space4)
     ) {
         item {
             SettingsLayoutItem(

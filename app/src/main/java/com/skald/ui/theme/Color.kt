@@ -12,6 +12,7 @@ import com.skald.ui.theme.color.aquaTheme
 import com.skald.ui.theme.color.blackTheme
 import com.skald.ui.theme.color.blueTheme
 import com.skald.ui.theme.color.dynamicTheme
+import com.skald.ui.theme.color.folioTheme
 import com.skald.ui.theme.color.grayTheme
 import com.skald.ui.theme.color.green2Theme
 import com.skald.ui.theme.color.greenGrayTheme
@@ -41,6 +42,10 @@ fun colorScheme(
         Theme.DYNAMIC -> {
             /* Dynamic Theme */
             dynamicTheme(isDark = darkTheme)
+        }
+
+        Theme.FOLIO -> {
+            folioTheme(isDark = darkTheme)
         }
 
         Theme.BLUE -> {

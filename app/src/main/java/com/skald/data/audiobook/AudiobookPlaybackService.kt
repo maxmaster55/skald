@@ -7,6 +7,7 @@
 
 package com.skald.data.audiobook
 
+import com.skald.data.service.ForegroundServiceStarter
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -90,6 +91,12 @@ class AudiobookPlaybackService : Service() {
                         NotificationManagerCompat.from(this@AudiobookPlaybackService)
                             .notifySafely(notification)
                     AudiobookPlaybackStatus.STOPPED -> stopPlayback()
+                    // Keep the card, now carrying the reason, after leaving the foreground.
+                    AudiobookPlaybackStatus.ERROR -> {
+                        stopForeground(STOP_FOREGROUND_DETACH)
+                        NotificationManagerCompat.from(this@AudiobookPlaybackService)
+                            .notifySafely(notification)
+                    }
                 }
             }
         }
@@ -209,7 +216,7 @@ class AudiobookPlaybackService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(state.bookTitle.ifBlank { getString(R.string.audiobook_playing) })
-            .setContentText(state.chapterTitle)
+            .setContentText(state.errorMessage ?: state.chapterTitle)
             .setLargeIcon(artwork)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(contentIntent)
@@ -283,7 +290,7 @@ class AudiobookPlaybackService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, AudiobookPlaybackService::class.java)
-            runCatching { context.startForegroundService(intent) }
+            ForegroundServiceStarter.start(context, intent)
         }
 
         fun stop(context: Context) {

@@ -88,6 +88,10 @@ class PlayerModel @Inject constructor(
     fun seekToMs(positionMs: Long) = controller.seekToMs(positionMs)
     fun setSpeed(speed: Float) = controller.setSpeed(speed)
     fun setSleepTimer(minutes: Int) = controller.setSleepTimer(minutes)
+
+    /** Default from voice settings, preselected in the sleep-timer dialog. */
+    val defaultSleepMinutes: StateFlow<Int> = ttsPreferences.sleepTimerMinutes
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     fun assignVoice(name: String, voiceId: Int) = controller.assignVoice(name, voiceId)
     fun stop() = controller.stop()
 

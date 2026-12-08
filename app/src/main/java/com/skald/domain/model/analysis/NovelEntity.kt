@@ -87,18 +87,6 @@ data class NovelEntity(
     val image: CharacterImage = CharacterImage()
 )
 
-/** One appearance of an entity at a known place in the novel. */
-@Immutable
-data class EntityMention(
-    val id: Long = 0,
-    val bookId: Int,
-    val entityId: Long,
-    val chapterId: Long,
-    val chapterIndex: Int,
-    val startOffset: Int,
-    val endOffset: Int
-)
-
 /**
  * A link between two entities, with the chapter where it is most visible.
  *

@@ -11,6 +11,7 @@ import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.net.Uri
 import java.io.File
+import com.skald.data.audio.PlaybackFocusFactory
 import com.skald.domain.audiobook.AudiobookPlaybackState
 import com.skald.domain.audiobook.AudiobookPlaybackStatus
 import com.skald.domain.model.library.Book
@@ -40,7 +41,8 @@ import javax.inject.Singleton
 @Singleton
 class AudiobookPlayer @Inject constructor(
     private val storage: AudiobookStorage,
-    private val preferences: AudiobookPreferences
+    private val preferences: AudiobookPreferences,
+    focusFactory: PlaybackFocusFactory
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -60,6 +62,9 @@ class AudiobookPlayer @Inject constructor(
      * tell it is stale and must not resurrect playback.
      */
     private var playToken = 0
+
+    // Acts on the media directly so a system pause is not taken for the user's.
+    private val focus = focusFactory.create(pausePlayback = ::pauseMedia, resumePlayback = ::resumeMedia)
 
     /** Load a book's audiobook at [chapterIndex], resuming from [startMs] at [speed]. */
     fun load(
@@ -89,14 +94,29 @@ class AudiobookPlayer @Inject constructor(
     }
 
     fun play() {
+        if (mediaPlayer == null || _state.value.status == AudiobookPlaybackStatus.PLAYING) return
+        if (focus.onPlay()) resumeMedia() else refuseFocus()
+    }
+
+    fun pause() {
+        focus.onPause()
+        pauseMedia()
+    }
+
+    private fun resumeMedia() {
         val player = mediaPlayer ?: return
         if (_state.value.status == AudiobookPlaybackStatus.PLAYING) return
         player.start()
         startPositionSaver()
-        _state.update { it.copy(status = AudiobookPlaybackStatus.PLAYING) }
+        _state.update { it.copy(status = AudiobookPlaybackStatus.PLAYING, errorMessage = null) }
     }
 
-    fun pause() {
+    /** Focus refused (a call is up): keep the prepared chapter so play works later. */
+    private fun refuseFocus() {
+        _state.update { it.copy(status = AudiobookPlaybackStatus.ERROR, errorMessage = FOCUS_REFUSED) }
+    }
+
+    private fun pauseMedia() {
         val player = mediaPlayer ?: return
         if (_state.value.status != AudiobookPlaybackStatus.PLAYING) return
         player.pause()
@@ -150,6 +170,7 @@ class AudiobookPlayer @Inject constructor(
 
     fun stop() {
         playToken++
+        focus.onStop()
         stopPositionSaver()
         persistPosition()
         mediaPlayer?.release()
@@ -159,6 +180,7 @@ class AudiobookPlayer @Inject constructor(
 
     fun release() {
         playToken++
+        focus.onStop()
         stopPositionSaver()
         mediaPlayer?.release()
         mediaPlayer = null
@@ -179,7 +201,12 @@ class AudiobookPlayer @Inject constructor(
             mediaPlayer?.release()
             mediaPlayer = null
             _state.update {
-                it.copy(chapterIndex = index, positionMs = 0L, status = AudiobookPlaybackStatus.LOADING)
+                it.copy(
+                    chapterIndex = index,
+                    positionMs = 0L,
+                    status = AudiobookPlaybackStatus.LOADING,
+                    errorMessage = null
+                )
             }
             scope.launch { awaitChapterThenPlay(index, token) }
             return
@@ -197,9 +224,8 @@ class AudiobookPlayer @Inject constructor(
         }
         if (token != playToken) return
         if (!file.exists()) {
-            // Genuinely never showed up (generation failed or was cancelled):
-            // fall back to the old behaviour rather than waiting forever.
-            if (index + 1 < chapterTitles.size) playChapter(index + 1, 0L) else stop()
+            // Generation failed or was cancelled: say so instead of skipping audio.
+            fail("Chapter ${index + 1} was not generated. Generate the audiobook again.")
             return
         }
         startChapterMedia(index, 0L, file)
@@ -215,15 +241,30 @@ class AudiobookPlayer @Inject constructor(
                 chapterIndex = index,
                 chapterTitle = chapterTitles.getOrNull(index).orEmpty(),
                 positionMs = startMs,
-                status = AudiobookPlaybackStatus.LOADING
+                status = AudiobookPlaybackStatus.LOADING,
+                errorMessage = null
             )
         }
 
-        player.setDataSource(file.absolutePath)
-        player.prepare()
+        try {
+            player.setDataSource(file.absolutePath)
+            player.prepare()
+        } catch (e: Exception) { // IOException, IllegalArgument/State, Security: all mean "unplayable file"
+            fail("Chapter ${index + 1} cannot be played: the file is missing or damaged (${e.message}).")
+            return
+        }
+        player.setOnErrorListener { _, what, extra ->
+            fail("Chapter ${index + 1} stopped playing (media error $what/$extra).")
+            true
+        }
         player.setOnCompletionListener { advanceOrFinish() }
         player.setPlaybackParams(PlaybackParams().setSpeed(_state.value.speed))
         if (startMs > 0) player.seekTo(startMs.toInt())
+        if (!focus.onPlay()) {
+            _state.update { it.copy(durationMs = player.duration.toLong().coerceAtLeast(0)) }
+            refuseFocus()
+            return
+        }
         player.start()
         _state.update {
             it.copy(
@@ -236,6 +277,16 @@ class AudiobookPlayer @Inject constructor(
         persistPosition()
     }
 
+    /** Drop the media and park in ERROR with [message]; the position saved last stays. */
+    private fun fail(message: String) {
+        playToken++
+        stopPositionSaver()
+        mediaPlayer?.release()
+        mediaPlayer = null
+        focus.onStop()
+        _state.update { it.copy(status = AudiobookPlaybackStatus.ERROR, errorMessage = message) }
+    }
+
     /** Completed a chapter: play the next one, or park at the end of the book. */
     private fun advanceOrFinish() {
         stopPositionSaver()
@@ -246,6 +297,7 @@ class AudiobookPlayer @Inject constructor(
         } else {
             mediaPlayer?.release()
             mediaPlayer = null
+            focus.onStop()
             _state.update { it.copy(status = AudiobookPlaybackStatus.PAUSED) }
         }
     }
@@ -281,6 +333,7 @@ class AudiobookPlayer @Inject constructor(
     }
 
     private companion object {
+        const val FOCUS_REFUSED = "Another app is using audio (a call?). Press play again when it ends."
         const val POSITION_SAVE_INTERVAL_MS = 5_000L
 
         /** How long to wait for a chapter still being rendered before giving up. */

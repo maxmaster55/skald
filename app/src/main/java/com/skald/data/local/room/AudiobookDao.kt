@@ -63,10 +63,6 @@ interface AudiobookDao {
     @Query("SELECT * FROM AudiobookChapterEntity WHERE audiobookId = :audiobookId ORDER BY chapterIndex ASC")
     fun observeChapters(audiobookId: Long): Flow<List<AudiobookChapterEntity>>
 
-    /** The resume point: the next chapter that is not already rendered. */
-    @Query("SELECT * FROM AudiobookChapterEntity WHERE audiobookId = :audiobookId AND status != 'COMPLETE' ORDER BY chapterIndex ASC LIMIT 1")
-    suspend fun nextPendingChapter(audiobookId: Long): AudiobookChapterEntity?
-
     @Query("SELECT * FROM AudiobookChapterEntity WHERE audiobookId = :audiobookId AND chapterIndex = :chapterIndex")
     suspend fun getChapter(audiobookId: Long, chapterIndex: Int): AudiobookChapterEntity?
 

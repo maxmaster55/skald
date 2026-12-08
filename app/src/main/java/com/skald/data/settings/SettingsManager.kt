@@ -93,7 +93,7 @@ class SettingsManager @Inject constructor(
         }
     )
     val theme = setting<Theme, String>(
-        key = stringPreferencesKey("theme"), default = Theme.entries().first(),
+        key = stringPreferencesKey("theme"), default = Theme.FOLIO,
         serialize = { it.name }, deserialize = { Theme.valueOf(it) }
     )
     val darkTheme = setting<DarkTheme, String>(
@@ -138,9 +138,6 @@ class SettingsManager @Inject constructor(
     )
     val mascotColor = setting<String, String>(
         key = stringPreferencesKey("mascot_color"), default = "THEME"
-    )
-    val mascotStyle = setting<String, String>(
-        key = stringPreferencesKey("mascot_style"), default = "BOOK_WISP"
     )
     val mascotExpression = setting<String, String>(
         key = stringPreferencesKey("mascot_expression"), default = "CURIOUS"
@@ -219,7 +216,7 @@ class SettingsManager @Inject constructor(
         key = intPreferencesKey("font_size"), default = 16
     )
     val lineHeight = setting<Int, Int>(
-        key = intPreferencesKey("line_height"), default = 4
+        key = intPreferencesKey("line_height"), default = 8
     )
     val paragraphHeight = setting<Int, Int>(
         key = intPreferencesKey("paragraph_height"), default = 8

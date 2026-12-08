@@ -7,27 +7,32 @@
 package com.skald.ui.reader
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.skald.ui.common.components.progress_indicator.CircularProgressIndicator
+import com.skald.ui.design.SkeletonBlock
+import com.skald.ui.theme.SkaldTokens
 
 @Composable
 fun ReaderLoadingPlaceholder() {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.Center
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = SkaldTokens.space8, vertical = SkaldTokens.space8),
+        verticalArrangement = Arrangement.spacedBy(SkaldTokens.space3)
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(48.dp),
-            strokeWidth = 4.5.dp
-        )
+        SkeletonBlock(height = 22.dp)
+        SkeletonBlock(height = 16.dp)
+        SkeletonBlock(height = 16.dp)
+        SkeletonBlock(height = 16.dp)
+        SkeletonBlock(height = 16.dp)
+        SkeletonBlock(height = 16.dp)
+        SkeletonBlock(height = 16.dp)
     }
 }

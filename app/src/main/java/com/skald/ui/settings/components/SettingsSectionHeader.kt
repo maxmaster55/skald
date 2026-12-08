@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.theme.SkaldTokens
 
 /** Section label shared by the settings sub-screens. */
 @Composable
@@ -22,8 +22,13 @@ fun SettingsSectionHeader(text: String) {
         text = text,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+            .padding(
+                start = SkaldTokens.space5,
+                end = SkaldTokens.space5,
+                top = SkaldTokens.space4,
+                bottom = SkaldTokens.space2
+            ),
         style = MaterialTheme.typography.titleSmall
-            .copy(color = MaterialTheme.colorScheme.primary)
+            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     )
 }

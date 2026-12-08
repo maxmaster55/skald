@@ -6,24 +6,14 @@
 
 package com.skald.ui.common.components.placeholder
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.skald.ui.common.components.common.StyledText
-
+import com.skald.ui.design.EmptyState
 
 /**
  * Empty placeholder. It usually is placed when the list is empty.
@@ -43,43 +33,20 @@ fun EmptyPlaceholder(
     actionTitle: String? = null,
     action: () -> Unit = {}
 ) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 80.dp, vertical = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        if (icon != null) {
-            Icon(
-                painter = icon,
-                contentDescription = message,
-                modifier = Modifier.size(150.dp),
-                tint = MaterialTheme.colorScheme.secondary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-        }
-        StyledText(
-            text = message,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        )
-        if (actionTitle != null) {
-            Spacer(modifier = Modifier.height(4.dp))
-            TextButton(
-                onClick = {
-                    action()
-                }
-            ) {
-                StyledText(
-                    text = actionTitle,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        color = MaterialTheme.colorScheme.secondary
-                    )
+    EmptyState(
+        message = message,
+        modifier = modifier,
+        actionTitle = actionTitle,
+        onAction = action,
+        mascot = icon?.let { painter ->
+            {
+                Icon(
+                    painter = painter,
+                    contentDescription = message,
+                    modifier = Modifier.size(150.dp),
+                    tint = MaterialTheme.colorScheme.secondary
                 )
             }
         }
-    }
+    )
 }

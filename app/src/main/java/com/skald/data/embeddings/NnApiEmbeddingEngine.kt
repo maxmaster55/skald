@@ -677,8 +677,6 @@ class WordPieceTokenizer(private val assets: AssetManager) {
 
     private val vocab: Map<String, Int> = loadVocab()
     private val unkId: Int = vocab["[UNK]"] ?: 100
-    private val clsId: Int = vocab["[CLS]"] ?: 101
-    private val sepId: Int = vocab["[SEP]"] ?: 102
     private val padId: Int = vocab["[PAD]"] ?: 0
     private val maxLen = 256
 

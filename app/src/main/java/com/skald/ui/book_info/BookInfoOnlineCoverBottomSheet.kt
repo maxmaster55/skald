@@ -35,6 +35,7 @@ import coil.compose.AsyncImage
 import com.skald.R
 import com.skald.data.metadata.BookCandidate
 import com.skald.presentation.book_info.BookInfoEvent
+import com.skald.presentation.book_info.CandidateSearch
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.components.modal_bottom_sheet.ModalBottomSheet
 
@@ -48,9 +49,7 @@ import com.skald.ui.common.components.modal_bottom_sheet.ModalBottomSheet
  */
 @Composable
 fun BookInfoOnlineCoverBottomSheet(
-    candidates: List<BookCandidate>,
-    searching: Boolean,
-    failed: Boolean,
+    search: CandidateSearch,
     pickCover: (BookInfoEvent.OnPickOnlineCover) -> Unit,
     dismissBottomSheet: (BookInfoEvent.OnDismissBottomSheet) -> Unit
 ) {
@@ -68,7 +67,7 @@ fun BookInfoOnlineCoverBottomSheet(
                 )
             }
 
-            if (searching) {
+            if (search is CandidateSearch.Searching || search is CandidateSearch.Applying) {
                 item {
                     Box(
                         modifier = Modifier
@@ -81,10 +80,16 @@ fun BookInfoOnlineCoverBottomSheet(
                 }
             }
 
-            if (failed && !searching) {
+            val message = when (search) {
+                CandidateSearch.NoResults -> R.string.online_cover_none
+                is CandidateSearch.SearchFailed -> R.string.online_search_failed
+                is CandidateSearch.ApplyFailed -> R.string.online_cover_fetch_failed
+                else -> null
+            }
+            if (message != null) {
                 item {
                     StyledText(
-                        text = stringResource(id = R.string.online_cover_none),
+                        text = stringResource(id = message),
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 24.dp),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -93,6 +98,7 @@ fun BookInfoOnlineCoverBottomSheet(
                 }
             }
 
+            val candidates = (search as? CandidateSearch.WithCandidates)?.candidates.orEmpty()
             items(candidates, key = { "${it.source}-${it.sourceId}" }) { candidate ->
                 CandidateRow(
                     candidate = candidate,

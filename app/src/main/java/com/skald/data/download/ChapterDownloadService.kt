@@ -6,6 +6,8 @@
 
 package com.skald.data.download
 
+import com.skald.core.helpers.suspendRunCatching
+import com.skald.data.service.ForegroundServiceStarter
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -120,7 +122,7 @@ class ChapterDownloadService : Service() {
         startForegroundWith(notification(_active.value!!))
 
         job = scope.launch {
-            runCatching { bookRepository.getBook(bookId).getOrNull()?.title }
+            suspendRunCatching { bookRepository.getBook(bookId).getOrNull()?.title }
                 .getOrNull()
                 ?.let { title -> _active.update { it?.copy(bookTitle = title) } }
 
@@ -251,7 +253,7 @@ class ChapterDownloadService : Service() {
             val intent = Intent(context, ChapterDownloadService::class.java)
                 .putExtra(EXTRA_BOOK_ID, bookId)
                 .putExtra(EXTRA_POSITIONS, positions.toIntArray())
-            runCatching { context.startForegroundService(intent) }
+            ForegroundServiceStarter.start(context, intent)
         }
 
         fun cancel(context: Context, bookId: Int) {

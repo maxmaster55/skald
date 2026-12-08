@@ -29,9 +29,7 @@ data class BookInfoState(
      * alone — it once put a theology cover on a web novel — and the person who
      * owns the book can tell at a glance which one is right.
      */
-    val coverCandidates: List<com.skald.data.metadata.BookCandidate> = emptyList(),
-    val searchingCovers: Boolean = false,
-    val coverSearchFailed: Boolean = false,
+    val coverSearch: CandidateSearch = CandidateSearch.Idle,
 
     val dialog: Dialog? = null,
     val bottomSheet: BottomSheet? = null,
@@ -39,7 +37,5 @@ data class BookInfoState(
     // Book metadata search (manual, on-demand — overwrites current info)
     val metadataSearchQueryTitle: String = "",
     val metadataSearchQueryAuthor: String = "",
-    val metadataCandidates: List<com.skald.data.metadata.BookCandidate> = emptyList(),
-    val searchingMetadata: Boolean = false,
-    val metadataSearchFailed: Boolean = false
+    val metadataLookup: CandidateSearch = CandidateSearch.Idle
 )

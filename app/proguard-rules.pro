@@ -46,3 +46,14 @@
 -keepclassmembernames class org.xmlpull.** { *; }
 -keepnames class kotlin.reflect.jvm.internal.impl.builtins.PrimitiveType { values(); }
 -keepnames class * implements android.os.Parcelable { ** CREATOR; }
+# Native code reads fields and calls methods of these classes by name, and
+# their AARs ship no keep rules (sherpa-onnx's proguard.txt is empty,
+# LiteRT-LM has none).
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class com.google.ai.edge.litertlm.** { *; }
+
+# TFLite looks up its GPU delegate factory and native wrappers by class name.
+-keep class org.tensorflow.lite.** { *; }
+
+# libskald_llama.so exports Java_com_skald_data_llm_LlamaJni_* symbols.
+-keep class com.skald.data.llm.LlamaJni { native <methods>; }

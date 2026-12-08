@@ -6,6 +6,9 @@
 
 package com.skald.ui.online
 
+import com.skald.presentation.mascot.MascotMeaning
+import com.skald.ui.theme.SkaldTokens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -90,10 +93,10 @@ import com.skald.ui.navigator.LocalNavigator
 import com.skald.ui.navigator.NavigatorBackIconButton
 import com.skald.presentation.mascot.SetMascotAction
 import androidx.compose.runtime.DisposableEffect
-import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
 import com.skald.presentation.reader.ReaderScreen
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 
 /** Fallback browse genres when the local shelf has none yet. */
 private val BROWSE_GENRES = listOf(
@@ -230,7 +233,8 @@ fun OnlineScreenContent(
                             }
                             CompanionBot(
                                 size = 96.dp,
-                                state = BotState.Sad,
+                                surroundings = MascotSurroundings.Open,
+                                state = MascotMeaning.Failure.state,
                                 modifier = Modifier.padding(bottom = 12.dp)
                             )
                             // A dead pinned sweep and a dead single catalog
@@ -253,7 +257,7 @@ fun OnlineScreenContent(
                     item(key = "skeleton") {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(top = 40.dp)
+                            modifier = Modifier.padding(top = SkaldTokens.space8)
                         ) {
                             // One bot per screen: claim the stage so the
                             // floating pill steps aside while we think.
@@ -263,7 +267,8 @@ fun OnlineScreenContent(
                             }
                             CompanionBot(
                                 size = 96.dp,
-                                state = BotState.Thinking,
+                                surroundings = MascotSurroundings.Open,
+                                state = MascotMeaning.Searching.state,
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
                             StyledText(
@@ -290,7 +295,8 @@ fun OnlineScreenContent(
                             }
                             CompanionBot(
                                 size = 96.dp,
-                                state = BotState.Confused,
+                                surroundings = MascotSurroundings.Open,
+                                state = MascotMeaning.NothingFound.state,
                                 modifier = Modifier.padding(bottom = 12.dp)
                             )
                             StyledText(
@@ -424,18 +430,18 @@ private fun SectionHeader(text: String) {
 @Composable
 private fun LoadingGrid() {
     Column(
-        modifier = Modifier.padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.padding(horizontal = SkaldTokens.space3),
+        verticalArrangement = Arrangement.spacedBy(SkaldTokens.space3)
     ) {
         repeat(2) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(SkaldTokens.space3)) {
                 repeat(GRID_COLUMNS) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(0.68f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clip(RoundedCornerShape(SkaldTokens.coverRadius))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     )
                 }
             }

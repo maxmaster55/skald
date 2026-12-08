@@ -15,6 +15,7 @@ enum class Theme(
     @StringRes val title: Int
 ) {
     DYNAMIC(hasThemeContrast = false, title = R.string.dynamic_theme),
+    FOLIO(hasThemeContrast = false, title = R.string.folio_theme),
     BLUE(hasThemeContrast = true, title = R.string.blue_theme),
     GREEN(hasThemeContrast = true, title = R.string.green_theme),
     GREEN2(hasThemeContrast = false, title = R.string.green2_theme),

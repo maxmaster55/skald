@@ -117,9 +117,6 @@ class VoiceSettingsModel @Inject constructor(
 
     fun stopPreview() = previewPlayer.stop()
 
-    /** Progress of the deep-scan model download. */
-    val deepScanDownload = ModelDownloadService.deepScanState
-
     fun selectEngine(id: TtsEngineId) = viewModelScope.launch {
         preferences.setEngine(id)
         loadVoices(id)
@@ -166,7 +163,7 @@ class VoiceSettingsModel @Inject constructor(
         // engine has to be dropped for the change to take effect. release() now
         // waits on the engine's own lock, so this can no longer free the handle
         // while the voice list on this same screen is still loading it.
-        runCatching { engines.engine(preferences.engineId.first()).release() }
+        engines.releaseIfUnused(preferences.engineId.first())
         refresh.update { it + 1 }
     }
 
@@ -191,8 +188,6 @@ class VoiceSettingsModel @Inject constructor(
     fun setDeepScan(enabled: Boolean) = viewModelScope.launch {
         preferences.setDeepCharacterScan(enabled)
     }
-
-    fun refreshDeepScanModel() = refresh.update { it + 1 }
 
     fun deleteModel(id: TtsEngineId) = viewModelScope.launch {
         val engine = engines.engine(id)

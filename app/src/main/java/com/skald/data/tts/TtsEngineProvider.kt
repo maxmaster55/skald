@@ -7,6 +7,7 @@
 
 package com.skald.data.tts
 
+import kotlinx.coroutines.CancellationException
 import com.skald.domain.tts.TtsEngine
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
@@ -62,53 +63,46 @@ class TtsEngineProvider @Inject constructor(
             it != excluding && it != TtsEngineId.SYSTEM && isInstalled(it)
         } ?: TtsEngineId.SYSTEM.takeIf { it != excluding && isInstalled(it) }
 
-    /**
-     * Which engine is currently loaded, so switching to a different one can
-     * release it first. Every [TtsEngine] is a `@Singleton` (see `TtsModule`),
-     * so an engine left loaded after a switch stays resident indefinitely —
-     * this is what keeps voice comparison in the picker from piling up two or
-     * three ONNX sessions at once.
-     */
-    @Volatile
-    private var loadedId: TtsEngineId? = null
+    // Every [TtsEngine] is a `@Singleton` (see `TtsModule`), so an engine left
+    // loaded after a switch stays resident: loading one releases the others,
+    // except those a lease is holding.
+    private val ownership = EngineOwnership<TtsEngineId> { id -> engines[id]?.release() }
 
     /**
      * Returns a loaded, ready-to-use engine, or a failure if its model has not
      * been downloaded yet — the caller is expected to send the user to the
      * download prompt rather than silently pulling 150 MB over mobile data.
+     * The engine may be released by the next load; hold [lease] to keep it.
      */
     suspend fun loaded(id: TtsEngineId): Result<TtsEngine> {
+        if (!isInstalled(id)) return Result.failure(TtsModelNotInstalled(engine(id).model))
+        return ownership.load(id) { loadEngine(id) }
+    }
+
+    /** Like [loaded], but no other load, release or probe frees it until the lease is closed. */
+    suspend fun lease(id: TtsEngineId): Result<EngineLease<TtsEngine>> {
+        if (!isInstalled(id)) return Result.failure(TtsModelNotInstalled(engine(id).model))
+        return ownership.lease(id) { loadEngine(id) }
+    }
+
+    /** Drop [id]'s session so a changed setting applies on the next load; false while it is leased. */
+    suspend fun releaseIfUnused(id: TtsEngineId): Boolean = ownership.releaseIfUnused(id)
+
+    private suspend fun loadEngine(id: TtsEngineId): Result<TtsEngine> {
         val engine = engine(id)
         // The execution provider is fixed when the ONNX session is created, so
         // it has to be set before load rather than after. Same for thread
         // count — see probeThreads for where this value comes from.
         (engine as? SherpaTtsEngine)?.provider = resolveProvider(engine)
         (engine as? SherpaTtsEngine)?.threadCount = preferences.ttsThreadCount.first()
-        if (engine.model.isBuiltIn) {
-            // No files to point at; the engine sources everything from the OS.
-            releasePrevious(id)
-            return engine.load(installer.modelDir(engine.model)).map { engine }
-                .onSuccess { loadedId = id }
+        val failure = engine.load(installer.modelDir(engine.model)).exceptionOrNull()
+            ?: return Result.success(engine)
+        // Errors such as OutOfMemoryError say nothing about the files on disk.
+        if (engine.model.isBuiltIn || failure is CancellationException || failure !is Exception) {
+            return Result.failure(failure)
         }
-        if (!installer.isInstalled(engine.model)) {
-            return Result.failure(TtsModelNotInstalled(engine.model))
-        }
-        releasePrevious(id)
-        return engine.load(installer.modelDir(engine.model)).map { engine }
-            .onSuccess { loadedId = id }
-    }
-
-    /**
-     * Frees the previously active engine before switching to [id], mirroring
-     * the release-before-switch discipline `EmbeddingEngineProvider.selectModel`
-     * already uses — otherwise the outgoing engine's ONNX session (and its
-     * couple hundred MB of weights) simply stays resident alongside the new one.
-     */
-    private suspend fun releasePrevious(id: TtsEngineId) {
-        val previous = loadedId
-        if (previous != null && previous != id) {
-            engines[previous]?.release()
-        }
+        installer.markBroken(engine.model, failure)
+        return Result.failure(TtsModelBroken(engine.model, failure))
     }
 
     /**
@@ -121,11 +115,14 @@ class TtsEngineProvider @Inject constructor(
      * needs a number for every candidate, not just the incumbent, or "Speed"
      * can never recommend switching away from whatever is already chosen.
      */
-    suspend fun probeAllInstalled() {
-        TtsEngineId.entries.filter { isInstalled(it) }.forEach { id ->
-            runCatching { probeSpeech(id) }
-        }
-        runCatching { probeThreads() }
+    suspend fun probeAllInstalled(): Unit = ownership.exclusive { inUse ->
+        // A probe reloads the engine with other settings, so an engine that
+        // is narrating is skipped and keeps its previous result.
+        val (busy, free) = TtsEngineId.entries.filter { isInstalled(it) }.partition(inUse)
+        busy.forEach { android.util.Log.w("SkaldTts", "Skipping speech probe for $it: in use") }
+        free.forEach { id -> runCatching { probeSpeech(id) } }
+        runCatching { probeThreads(inUse) }
+        Unit
     }
 
     /**
@@ -138,9 +135,9 @@ class TtsEngineProvider @Inject constructor(
      * is no need to re-run this per engine, and no need to download anything
      * just to measure it. A no-op until at least one neural voice is on disk.
      */
-    private suspend fun probeThreads() {
+    private suspend fun probeThreads(inUse: (TtsEngineId) -> Boolean) {
         val cheapest = TtsEngineId.entries
-            .filter { isInstalled(it) && it != TtsEngineId.SYSTEM }
+            .filter { isInstalled(it) && it != TtsEngineId.SYSTEM && !inUse(it) }
             .mapNotNull { id -> (engine(id) as? SherpaTtsEngine)?.let { id to it } }
             .minByOrNull { (_, engine) -> engine.model.installedBytes }
             ?: return
@@ -320,3 +317,7 @@ class TtsEngineProvider @Inject constructor(
 
 class TtsModelNotInstalled(val model: TtsModel) :
     IllegalStateException("Voice model '${model.displayName}' is not installed")
+
+/** The model's files are on disk but do not load; see [TtsModelStatus.Broken]. */
+class TtsModelBroken(val model: TtsModel, cause: Throwable) :
+    IllegalStateException("Voice model '${model.displayName}' failed to load", cause)

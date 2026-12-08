@@ -156,12 +156,14 @@ private fun eyeStyleLabel(style: EyeStyle) = when (style) {
     EyeStyle.ROUND -> R.string.mascot_eye_style_round
     EyeStyle.DOT -> R.string.mascot_eye_style_dot
     EyeStyle.VIZOR -> R.string.mascot_eye_style_vizor
+    else -> R.string.mascot_eye_style_classic
 }
 
 private fun finishLabel(finish: MascotFinish) = when (finish) {
     MascotFinish.FLAT -> R.string.mascot_finish_flat
     MascotFinish.CHROME -> R.string.mascot_finish_chrome
     MascotFinish.OUTLINE -> R.string.mascot_finish_outline
+    else -> R.string.mascot_finish_flat
 }
 
 private fun energyLabel(energy: MascotEnergyOption) = when (energy) {

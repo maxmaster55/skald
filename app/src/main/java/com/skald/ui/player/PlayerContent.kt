@@ -7,6 +7,9 @@
 
 package com.skald.ui.player
 
+import com.skald.presentation.mascot.MascotMeaning
+import com.skald.ui.theme.SkaldTokens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -71,9 +74,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import com.skald.R
 import com.skald.data.tts.playback.CastMember
 import com.skald.data.tts.playback.NarrationState
@@ -87,6 +90,8 @@ import com.skald.ui.settings.general.components.currentMascotConfig
 import com.skald.domain.tts.TtsEngineId
 import com.skald.domain.tts.TtsModel
 import com.skald.domain.tts.narration.Speaker
+import com.skald.ui.common.components.narration.SleepTimerDialog
+import com.skald.ui.common.components.narration.speakerLabel
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlin.math.roundToInt
@@ -116,6 +121,7 @@ fun PlayerContent(
     onSeekToChapter: (Int) -> Unit,
     onSeek: (Long) -> Unit,
     onSpeedChange: (Float) -> Unit,
+    defaultSleepMinutes: Int,
     onSetSleepTimer: (Int) -> Unit,
     onAssignVoice: (String, Int) -> Unit,
     onStop: () -> Unit,
@@ -267,6 +273,7 @@ fun PlayerContent(
 
     if (showSleep) {
         SleepTimerDialog(
+            defaultMinutes = defaultSleepMinutes,
             onPick = { minutes ->
                 onSetSleepTimer(minutes)
                 showSleep = false
@@ -452,9 +459,10 @@ private fun NowReading(state: NarrationState) {
         ) {
             CompanionBot(
                 size = 52.dp,
+                surroundings = MascotSurroundings.BesideText,
                 color = body,
                 eyeColor = eye,
-                state = if (playing) BotState.Narrating else BotState.Idle,
+                state = if (playing) MascotMeaning.Playing.state else MascotMeaning.Resting.state,
                 modifier = Modifier.padding(end = 12.dp)
             )
             Column {
@@ -493,7 +501,7 @@ private fun ErrorBanner(message: String?) {
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.errorContainer
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.padding(horizontal = SkaldTokens.space4, vertical = SkaldTokens.space3)) {
             StyledText(
                 text = stringResource(R.string.tts_narration_error),
                 style = MaterialTheme.typography.labelMedium.copy(
@@ -594,43 +602,6 @@ private fun ChapterPickerDialog(
             }
         }
     )
-}
-
-@Composable
-private fun SleepTimerDialog(onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                StyledText(stringResource(id = android.R.string.cancel))
-            }
-        },
-        title = { StyledText(stringResource(id = R.string.tts_sleep_timer)) },
-        text = {
-            Column {
-                listOf(0, 5, 15, 30, 45, 60).forEach { minutes ->
-                    TextButton(
-                        onClick = { onPick(minutes) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        StyledText(
-                            text = if (minutes == 0) stringResource(id = R.string.off)
-                            else "$minutes min",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-        }
-    )
-}
-
-@Composable
-private fun speakerLabel(speaker: com.skald.domain.tts.narration.Speaker): String = when (speaker) {
-    is com.skald.domain.tts.narration.Speaker.Narrator -> "Narrator"
-    is com.skald.domain.tts.narration.Speaker.UnknownSpeaker -> "Dialogue"
-    is com.skald.domain.tts.narration.Speaker.Character -> speaker.name
 }
 
 @Composable

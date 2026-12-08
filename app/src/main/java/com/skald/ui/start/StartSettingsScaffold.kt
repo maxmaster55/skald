@@ -31,12 +31,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.maxmaster.materialmascot.engine.BotState
 import com.maxmaster.materialmascot.live.BotStage
+import com.skald.presentation.mascot.MascotMeaning
 import com.skald.R
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.helpers.LocalSettings
 import com.skald.ui.main.CompanionBot
+import com.skald.ui.main.MascotSurroundings
 import kotlinx.coroutines.delay
 
 @Composable
@@ -118,9 +119,10 @@ fun StartSettingsScaffold(
                 )
                 CompanionBot(
                     size = botSize,
+                    surroundings = MascotSurroundings.Open,
                     state = when {
-                        greeting -> BotState.Greet
-                        cheering -> BotState.Happy
+                        greeting -> MascotMeaning.Greeting.state
+                        cheering -> MascotMeaning.Celebrating.state
                         else -> null
                     }
                 )

@@ -126,7 +126,7 @@ class ComputeReports @Inject constructor() {
                         BackendTrial(backend, result.getOrNull(), TrialStatus.SLOWER, notes[backend].orEmpty())
                 }
             }
-            return ComputeReport(job, engineId, runtime, trials, winner, System.currentTimeMillis())
+            return ComputeReport(job, engineId, runtime, trials, winner)
         }
 
         /** A backend has to beat the CPU by this much to be worth switching to. */

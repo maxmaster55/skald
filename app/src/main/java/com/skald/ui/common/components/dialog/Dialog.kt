@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.skald.ui.theme.SkaldTokens
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.skald.R
@@ -89,7 +90,7 @@ fun Dialog(
                 MaterialTheme.colorScheme.surfaceContainerHigh,
                 MaterialTheme.shapes.extraLarge
             )
-            .padding(top = 24.dp, bottom = 12.dp),
+            .padding(top = SkaldTokens.space6, bottom = SkaldTokens.space3),
         onDismissRequest = { onDismiss() },
         properties = DialogProperties(
             dismissOnBackPress = !actionClicked,
@@ -107,7 +108,7 @@ fun Dialog(
                         .size(24.dp),
                     tint = MaterialTheme.colorScheme.secondary
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(SkaldTokens.space4))
             }
 
             StyledText(
@@ -117,7 +118,7 @@ fun Dialog(
                         if (icon != null) Alignment.CenterHorizontally
                         else Alignment.Start
                     )
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = SkaldTokens.space6),
                 style = MaterialTheme.typography.headlineSmall.copy(
                     textAlign = if (icon != null) TextAlign.Center
                     else TextAlign.Start,
@@ -126,10 +127,10 @@ fun Dialog(
             )
 
             if (description != null) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(SkaldTokens.space4))
                 StyledText(
                     text = description,
-                    modifier = Modifier.padding(horizontal = 24.dp),
+                    modifier = Modifier.padding(horizontal = SkaldTokens.space6),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -137,7 +138,7 @@ fun Dialog(
             }
 
             if (withContent) {
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(SkaldTokens.space6))
             }
 
             LazyColumnWithScrollbar(
@@ -146,12 +147,12 @@ fun Dialog(
                 items()
 
                 item {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(SkaldTokens.space4))
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp),
+                            .padding(horizontal = SkaldTokens.space6),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (secondaryAction != null && onSecondaryAction != null) {

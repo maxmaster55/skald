@@ -7,10 +7,13 @@
 
 package com.skald.data.tts.playback
 
+import com.skald.data.audio.PlaybackFocusFactory
 import com.skald.data.tts.TtsEngineProvider
 import com.skald.data.tts.TtsPreferences
 import com.skald.domain.model.library.Book
 import com.skald.domain.model.reader.ReaderText
+import com.skald.domain.use_case.book.GetBookUseCase
+import com.skald.domain.use_case.book.UpdateBookUseCase
 import com.skald.domain.tts.TtsVoice
 import com.skald.domain.tts.narration.CharacterVoiceRegistry
 import com.skald.domain.tts.narration.GenderInferrer
@@ -21,6 +24,7 @@ import com.skald.domain.tts.narration.Utterance
 import com.skald.presentation.mascot.MascotOperation
 import com.skald.presentation.mascot.MascotStatusController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,13 +59,26 @@ class NarrationSession @Inject constructor(
     private val engines: TtsEngineProvider,
     private val preferences: TtsPreferences,
     private val analyzers: com.skald.data.tts.CharacterAnalyzerProvider,
-    private val mascotStatus: MascotStatusController
+    private val mascotStatus: MascotStatusController,
+    private val getBook: GetBookUseCase,
+    private val updateBook: UpdateBookUseCase,
+    focusFactory: PlaybackFocusFactory
 ) {
 
     private val segmenter = NarrationSegmenter()
     private val genderInferrer = GenderInferrer()
 
     private var player: NarrationPlayer? = null
+
+    // Keeps narration's engine loaded while a preview or probe loads another.
+    private var engineLease: com.skald.data.tts.EngineLease<TtsEngine>? = null
+
+    // Acts on the player directly: going through pause()/play() here would
+    // record the system's pause as the user's.
+    private val focus = focusFactory.create(
+        pausePlayback = { player?.pause() },
+        resumePlayback = { player?.play() }
+    )
     private var registry: CharacterVoiceRegistry? = null
 
     /**
@@ -93,6 +110,19 @@ class NarrationSession @Inject constructor(
     private var chapters: List<ChapterMark> = emptyList()
     private var utterances: List<Utterance> = emptyList()
     private var book: Book = Book.default
+    private var readerLastIndex: Int = 0
+
+    private val positionTracker = ListeningPositionTracker(now = System::currentTimeMillis)
+
+    // Conflated and drained by one coroutine, so writes stay ordered and a
+    // slow database only ever has the newest position waiting.
+    private val positionWrites = Channel<ListeningPosition>(Channel.CONFLATED)
+
+    init {
+        sessionScope.launch {
+            for (position in positionWrites) writePosition(position)
+        }
+    }
 
     /** Where a chapter starts, in reader-list terms. */
     private data class ChapterMark(val readerIndex: Int, val title: String)
@@ -121,13 +151,16 @@ class NarrationSession @Inject constructor(
         // a late emission from the old player would otherwise be decorated
         // with the new book's chapters and flash wrong metadata.
         mirrorJob?.cancel()
+        savePosition()
         this.book = book
+        readerLastIndex = readerText.lastIndex
         chapters = readerText.mapIndexedNotNull { index, entry ->
             if (entry is ReaderText.Chapter) ChapterMark(index, entry.title) else null
         }
 
         val requestedEngine = preferences.engineId.first()
-        val (engineId, engine) = loadEngineWithFallback(requestedEngine)
+        val (engineId, lease) = leaseEngineWithFallback(requestedEngine)
+        val engine = lease.engine
         voices = engine.voices()
 
         val narratorVoiceId = preferences.voiceId.first()
@@ -170,19 +203,30 @@ class NarrationSession @Inject constructor(
         // speaking afterwards nor release a newer start's active player.
         if (generation != startGeneration) {
             newPlayer.release()
+            lease.close()
             mascotStatus.cancel(preparationToken)
             return
         }
 
         player?.release()
         player = newPlayer
+        engineLease?.close()
+        engineLease = lease
 
         // Mirror the player's state into the session's, adding the media
         // metadata the player has no business knowing about.
         mirrorJob = sessionScope.launch {
             var previousStatus: NarrationStatus? = null
             newPlayer.state.collect { playerState ->
-                _state.value = playerState.withMetadata()
+                val decorated = playerState.withMetadata()
+                _state.value = decorated
+                positionTracker.onUpdate(
+                    position = decorated.listeningPosition(),
+                    playing = decorated.status == NarrationStatus.PLAYING
+                )?.let(positionWrites::trySend)
+                if (playerState.status == NarrationStatus.ENDED || playerState.status == NarrationStatus.ERROR) {
+                    focus.onStop()
+                }
                 if (playerState.status == NarrationStatus.ERROR && previousStatus != NarrationStatus.ERROR) {
                     mascotStatus.begin(MascotOperation.NARRATION).also(mascotStatus::error)
                 }
@@ -191,6 +235,7 @@ class NarrationSession @Inject constructor(
         }
         android.util.Log.i("SkaldNar", "startIndex=$startIndex, starting playback")
         newPlayer.setPlaylist(utterances, startIndex)
+        check(focus.onPlay()) { FOCUS_REFUSED }
         newPlayer.play()
         mascotStatus.success(preparationToken)
         } catch (cancelled: CancellationException) {
@@ -230,9 +275,19 @@ class NarrationSession @Inject constructor(
         }
     }
 
-    fun play() = player?.play()
-    fun pause() = player?.pause()
-    fun togglePlayPause() = player?.togglePlayPause()
+    fun play() {
+        val player = player ?: return
+        if (focus.onPlay()) player.play() else setError(FOCUS_REFUSED)
+    }
+
+    fun pause() {
+        focus.onPause()
+        player?.pause()
+    }
+
+    fun togglePlayPause() {
+        if (_state.value.status == NarrationStatus.PLAYING) pause() else play()
+    }
     fun next() = player?.next()
     fun previous() = player?.previous()
     fun seekTo(index: Int) = player?.seekTo(index)
@@ -308,6 +363,41 @@ class NarrationSession @Inject constructor(
         return chapters.indexOfLast { it.readerIndex <= blockIndex }
     }
 
+    /**
+     * Write the last audible block now if it has not been written yet. For
+     * stop and teardown paths, where the state mirror will not run again.
+     */
+    fun savePosition() {
+        positionTracker.flush()?.let(positionWrites::trySend)
+    }
+
+    private fun NarrationState.listeningPosition(): ListeningPosition? {
+        if (readingBlockIndex < 0 || bookId < 0) return null
+        return ListeningPosition(
+            bookId = bookId,
+            blockIndex = readingBlockIndex,
+            chapterIndex = chapters.indexOfLast { it.readerIndex <= readingBlockIndex },
+            progress = if (readerLastIndex <= 0) 0f
+            else (readingBlockIndex.toFloat() / readerLastIndex).coerceIn(0f, 1f)
+        )
+    }
+
+    // Re-reads the row so fields the reader changed since start are kept.
+    private suspend fun writePosition(position: ListeningPosition) {
+        val stored = getBook(position.bookId)
+        if (stored == null) {
+            android.util.Log.e("SkaldNar", "Book ${position.bookId} not found; listening position not saved")
+            return
+        }
+        updateBook(
+            stored.copy(
+                scrollIndex = position.blockIndex,
+                scrollOffset = 0,
+                progress = position.progress
+            )
+        )
+    }
+
     /** Attach book, chapter and artwork to a player-level state snapshot. */
     private fun NarrationState.withMetadata(): NarrationState {
         // The reader highlight follows what is actually audible, so it stays
@@ -352,10 +442,10 @@ class NarrationSession @Inject constructor(
      *   temporary — so the fallback is deliberately NOT persisted, or finishing
      *   the download would leave the user pinned to the stand-in forever.
      */
-    private suspend fun loadEngineWithFallback(
+    private suspend fun leaseEngineWithFallback(
         requested: TtsEngineId
-    ): Pair<TtsEngineId, TtsEngine> {
-        val loaded = engines.loaded(requested)
+    ): Pair<TtsEngineId, com.skald.data.tts.EngineLease<TtsEngine>> {
+        val loaded = engines.lease(requested)
         loaded.getOrNull()?.let { return requested to it }
 
         val failure = loaded.exceptionOrNull()
@@ -373,9 +463,9 @@ class NarrationSession @Inject constructor(
             "SkaldNar",
             "Voice $requested unusable (${failure::class.simpleName}); falling back to $alternative"
         )
-        val engine = engines.loaded(alternative).getOrElse { throw failure }
+        val lease = engines.lease(alternative).getOrElse { throw failure }
         if (!missingModel) preferences.setEngine(alternative)
-        return alternative to engine
+        return alternative to lease
     }
 
     fun setSpeed(speed: Float) {
@@ -385,7 +475,7 @@ class NarrationSession @Inject constructor(
         sessionScope.launch { preferences.setSpeed(speed) }
         // Speed is a synthesis parameter, so it takes effect by re-rendering the
         // current sentence rather than resampling what is already buffered.
-        player?.restartCurrent()
+        player?.applySpeedAndPitch()
     }
 
     fun setPitch(pitch: Float) {
@@ -393,7 +483,7 @@ class NarrationSession @Inject constructor(
         sessionScope.launch { preferences.setPitch(pitch) }
         // Same reasoning as setSpeed: pitch is baked in at synthesis, not
         // resampled after the fact.
-        player?.restartCurrent()
+        player?.applySpeedAndPitch()
     }
 
     fun assignVoice(characterName: String, voiceId: Int) {
@@ -406,6 +496,8 @@ class NarrationSession @Inject constructor(
         player?.stop()
         // The mirror would otherwise leave the last playing snapshot on screen.
         mirrorJob?.cancel()
+        savePosition()
+        focus.onStop()
         _state.value = NarrationState()
     }
 
@@ -413,6 +505,8 @@ class NarrationSession @Inject constructor(
     fun setError(message: String) {
         player?.stop()
         mirrorJob?.cancel()
+        savePosition()
+        focus.onStop()
         _state.value = _state.value.copy(
             status = NarrationStatus.ERROR,
             errorMessage = message
@@ -423,8 +517,12 @@ class NarrationSession @Inject constructor(
         startGeneration++
         scanJob?.cancel()
         mirrorJob?.cancel()
+        savePosition()
+        focus.onStop()
         player?.release()
         player = null
+        engineLease?.close()
+        engineLease = null
         registry = null
         _cast.value = emptyList()
         _state.value = NarrationState()
@@ -511,6 +609,8 @@ class NarrationSession @Inject constructor(
         }
     }
 }
+
+private const val FOCUS_REFUSED = "Another app is using audio (a call?). Press play again when it ends."
 
 /** How close to a chapter's start "previous" means the one before it. */
 private const val RESTART_WINDOW = 8

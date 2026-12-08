@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Application.audiobookDataStore: DataStore<Preferences> by preferencesDataStore("audiobook")
+internal val Application.audiobookDataStore: DataStore<Preferences> by preferencesDataStore("audiobook")
 
 /**
  * Playback-only state for generated audiobooks, kept out of the Room schema.

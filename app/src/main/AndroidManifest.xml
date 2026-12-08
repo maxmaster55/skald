@@ -12,8 +12,8 @@
         android:name="com.skald.release.debug.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         tools:node="remove" />
 
-    <!-- Downloading voice models. Skald makes no other network calls: parsing,
-         synthesis and playback are entirely on-device. -->
+    <!-- Model downloads, online sources and web-novel import, and metadata / character
+         image search. Parsing, synthesis, analysis and playback are on-device. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />

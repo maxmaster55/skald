@@ -94,6 +94,4 @@ data class NarrationState(
             total > 0 -> (index.toFloat() / total).coerceIn(0f, 1f)
             else -> 0f
         }
-
-    val remainingMs: Long get() = (durationMs - positionMs).coerceAtLeast(0)
 }
