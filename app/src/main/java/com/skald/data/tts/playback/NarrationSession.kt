@@ -392,7 +392,7 @@ class NarrationSession @Inject constructor(
         )
 
     /** Make [newPlayer] the current one and mirror its state, adding metadata. */
-    private fun install(newPlayer: NarrationPlayer, newLease: TtsEngineLease, engineId: TtsEngineId) {
+    private suspend fun install(newPlayer: NarrationPlayer, newLease: TtsEngineLease, engineId: TtsEngineId) {
         player?.release()
         player = newPlayer
         lease?.close()
