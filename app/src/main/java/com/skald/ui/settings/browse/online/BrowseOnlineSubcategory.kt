@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import com.skald.R
 import com.skald.ui.settings.browse.online.components.LibrarySearchAllSourcesOption
 import com.skald.ui.settings.browse.online.components.LibrarySearchOnlineOption
+import com.skald.ui.settings.browse.online.components.SourceKeysOption
 import com.skald.ui.settings.components.SettingsSubcategory
 
 fun LazyListScope.BrowseOnlineSubcategory(
@@ -32,5 +33,6 @@ fun LazyListScope.BrowseOnlineSubcategory(
     ) {
         item { LibrarySearchOnlineOption() }
         item { LibrarySearchAllSourcesOption() }
+        item { SourceKeysOption() }
     }
 }

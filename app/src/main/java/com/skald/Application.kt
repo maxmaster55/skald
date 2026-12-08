@@ -32,6 +32,7 @@ class Application : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        com.skald.data.source.SourceKeys.init(this)
         Thread.setDefaultUncaughtExceptionHandler(CrashHandler(this))
         // Fire-and-forget, as early as possible: by the time anything asks
         // LlamaJni.workingAccelerators() the answer is normally already

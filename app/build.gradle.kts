@@ -16,6 +16,12 @@ plugins {
 }
 
 android {
+    lint {
+        // Community translations lag behind English; a missing string falls back to it.
+        warning += "MissingTranslation"
+        // Pre-existing MissingPermission findings (notification posting); fix, then shrink.
+        baseline = file("lint-baseline.xml")
+    }
     namespace = "com.skald"
     compileSdk = 36
 

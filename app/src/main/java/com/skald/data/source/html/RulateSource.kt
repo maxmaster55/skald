@@ -10,6 +10,7 @@ package com.skald.data.source.html
 
 import com.skald.data.source.HtmlSource
 import com.skald.data.source.SiteConfig
+import com.skald.data.source.SourceKeys
 import com.skald.domain.model.source.OnlineBook
 import com.skald.domain.model.source.OnlineChapter
 import kotlinx.serialization.json.Json
@@ -28,21 +29,21 @@ class RulateSource(config: SiteConfig) : HtmlSource(config) {
     override suspend fun fetchPopular(): List<OnlineBook> =
         parseBooks(
             fetchJson(
-                "${config.site}/api3/searchBooks?limit=40&page=1&sort=6&key=$KEY"
+                "${config.site}/api3/searchBooks?limit=40&page=1&sort=6&key=${key()}"
             )
         )
 
     override suspend fun fetchSearch(query: String): List<OnlineBook> =
         parseBooks(
             fetchJson(
-                "${config.site}/api3/searchBooks?t=${encode(query)}&limit=40&page=1&key=$KEY"
+                "${config.site}/api3/searchBooks?t=${encode(query)}&limit=40&page=1&key=${key()}"
             )
         )
 
     override suspend fun fetchChapters(book: OnlineBook): List<OnlineChapter> {
         val bookId = book.url.substringAfterLast('/')
         val root = fetchJson(
-            "${config.site}/api3/bookChapters?book_id=${encode(bookId)}&key=$KEY"
+            "${config.site}/api3/bookChapters?book_id=${encode(bookId)}&key=${key()}"
         )
         val chapters = root["response"]?.jsonArray ?: return emptyList()
         return chapters.mapNotNull { item ->
@@ -65,7 +66,7 @@ class RulateSource(config: SiteConfig) : HtmlSource(config) {
         val chapterId = url.substringAfterLast('/')
         val root = fetchJson(
             "${config.site}/api3/chapter?book_id=${encode(bookId)}" +
-                "&chapter_id=${encode(chapterId)}&key=$KEY"
+                "&chapter_id=${encode(chapterId)}&key=${key()}"
         )
         val html = root["response"]?.jsonObject?.string("text").orEmpty()
         if (html.isBlank()) return ""
@@ -97,10 +98,13 @@ class RulateSource(config: SiteConfig) : HtmlSource(config) {
 
     private fun JsonObject.boolean(key: String): Boolean? = string(key)?.toBooleanStrictOrNull()
 
+    override val isEnabled: Boolean get() = SourceKeys.get(SourceKeys.RULATE_KEY).isNotEmpty()
+
+    private fun key(): String = SourceKeys.require(SourceKeys.RULATE_KEY, "Rulate")
+
     private companion object {
         val json = Json
 
         /** Public app key embedded in the upstream plugin's generator script. */
-        const val KEY = "fpoiKLUues81werht039"
     }
 }

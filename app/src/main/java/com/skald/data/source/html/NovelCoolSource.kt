@@ -10,6 +10,7 @@ package com.skald.data.source.html
 
 import com.skald.data.source.HtmlSource
 import com.skald.data.source.SiteConfig
+import com.skald.data.source.SourceKeys
 import com.skald.domain.model.source.OnlineBook
 import com.skald.domain.model.source.OnlineChapter
 import kotlinx.serialization.json.Json
@@ -95,16 +96,20 @@ class NovelCoolSource(config: SiteConfig) : HtmlSource(config) {
         }
     }
 
+    override val isEnabled: Boolean
+        get() = SourceKeys.get(SourceKeys.NOVELCOOL_APP_ID).isNotEmpty() &&
+            SourceKeys.get(SourceKeys.NOVELCOOL_SECRET).isNotEmpty()
+
     private fun apiPost(endpoint: String, params: Map<String, String>): JsonObject = runCatching {
         val form = linkedMapOf(
-            "appId" to APP_ID,
-            "secret" to SECRET,
+            "appId" to SourceKeys.require(SourceKeys.NOVELCOOL_APP_ID, "NovelCool"),
+            "secret" to SourceKeys.require(SourceKeys.NOVELCOOL_SECRET, "NovelCool"),
             "package_name" to PACKAGE_NAME
         ) + params
         val body = form.entries.joinToString("&") { "${encode(it.key)}=${encode(it.value)}" }
         json.parseToJsonElement(fetchString(API_SITE + endpoint, referer = config.site, postBody = body))
             .jsonObject
-    }.getOrDefault(JsonObject(emptyMap()))
+    }.getOrElse { if (it is com.skald.data.source.MissingSourceKeyException) throw it else JsonObject(emptyMap()) }
 
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
@@ -120,8 +125,6 @@ class NovelCoolSource(config: SiteConfig) : HtmlSource(config) {
          * App identity the upstream plugin's generator hardcodes for its Android
          * client; the endpoints reject calls without it.
          */
-        const val APP_ID = "202201290625004"
-        const val SECRET = "c73a8590641781f203660afca1d37ada"
         const val PACKAGE_NAME = "com.zuoyou.novel"
     }
 }

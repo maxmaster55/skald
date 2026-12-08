@@ -92,7 +92,7 @@ class TtsModelInstaller @Inject constructor(
                 download(url, partial, expectedBytes) { read, total ->
                     emit(TtsInstallState.Downloading(read, total))
                 }
-                partial.renameTo(destination)
+                commitDownload(partial, destination)
                 emit(TtsInstallState.Installed(destination))
             } catch (throwable: Throwable) {
                 partial.delete()
@@ -255,11 +255,8 @@ class TtsModelInstaller @Inject constructor(
                 val relative = entry.name.substringAfter('/', missingDelimiterValue = "")
                 if (relative.isEmpty()) continue
 
-                val target = File(destination, relative)
                 // Guard against path traversal in a downloaded archive.
-                if (!target.canonicalPath.startsWith(canonicalDestination)) {
-                    error("Archive entry escapes destination: ${entry.name}")
-                }
+                val target = resolveArchiveEntry(destination, canonicalDestination, relative, entry.name)
 
                 if (entry.isDirectory) {
                     target.mkdirs()
@@ -281,5 +278,35 @@ class TtsModelInstaller @Inject constructor(
         const val PROGRESS_INTERVAL_BYTES = 512 * 1024L
         const val CONNECT_TIMEOUT_MS = 30_000
         const val READ_TIMEOUT_MS = 60_000
+    }
+}
+
+/**
+ * Resolves archive entry [relative] under [destination] and rejects entries that
+ * would land outside it. The trailing separator matters: a bare prefix check on
+ * ".../tts/kokoro" also accepts ".../tts/kokoro-other/x", a sibling model's dir.
+ */
+internal fun resolveArchiveEntry(
+    destination: File,
+    canonicalDestination: String,
+    relative: String,
+    entryName: String
+): File {
+    val target = File(destination, relative)
+    val path = target.canonicalPath
+    if (path != canonicalDestination && !path.startsWith(canonicalDestination + File.separator)) {
+        error("Archive entry escapes destination: $entryName")
+    }
+    return target
+}
+
+/**
+ * Moves a finished download into place. [File.renameTo] reports failure only
+ * through its return value; ignoring it reported "Installed" for a file that
+ * was never there.
+ */
+internal fun commitDownload(partial: File, destination: File) {
+    if (!partial.renameTo(destination)) {
+        throw IOException("Could not move ${partial.name} to ${destination.path}")
     }
 }

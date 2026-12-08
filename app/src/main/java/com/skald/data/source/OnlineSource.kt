@@ -24,6 +24,9 @@ interface OnlineSource {
     /** Human-readable display name for the picker UI. */
     val name: String
 
+    /** False while the source lacks user-supplied credentials (see [SourceKeys]). */
+    val isEnabled: Boolean get() = true
+
     suspend fun search(query: String): Result<List<OnlineBook>>
 
     suspend fun popular(): Result<List<OnlineBook>>

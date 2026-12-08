@@ -1059,4 +1059,9 @@
     <string name="settings_library_search_all">Search every catalog</string>
     <string name="settings_library_search_all_desc">Sweep all sources instead of only the pinned ones. Slower.</string>
     <string name="settings_online_search">Online search</string>
+    <string name="settings_source_keys">Source API keys</string>
+    <string name="settings_source_keys_desc">NovelCool and Rulate need an API key that Skald does not ship. Each stays disabled until its key is set.</string>
+    <string name="settings_source_key_novelcool_app_id">NovelCool app id</string>
+    <string name="settings_source_key_novelcool_secret">NovelCool secret</string>
+    <string name="settings_source_key_rulate">Rulate key</string>
 </resources>
