@@ -70,6 +70,9 @@ class NarrationSession @Inject constructor(
 
     private var player: NarrationPlayer? = null
 
+    // Keeps narration's engine loaded while a preview or probe loads another.
+    private var engineLease: com.skald.data.tts.EngineLease<TtsEngine>? = null
+
     // Acts on the player directly: going through pause()/play() here would
     // record the system's pause as the user's.
     private val focus = focusFactory.create(
@@ -156,7 +159,8 @@ class NarrationSession @Inject constructor(
         }
 
         val requestedEngine = preferences.engineId.first()
-        val (engineId, engine) = loadEngineWithFallback(requestedEngine)
+        val (engineId, lease) = leaseEngineWithFallback(requestedEngine)
+        val engine = lease.engine
         voices = engine.voices()
 
         val narratorVoiceId = preferences.voiceId.first()
@@ -199,12 +203,15 @@ class NarrationSession @Inject constructor(
         // speaking afterwards nor release a newer start's active player.
         if (generation != startGeneration) {
             newPlayer.release()
+            lease.close()
             mascotStatus.cancel(preparationToken)
             return
         }
 
         player?.release()
         player = newPlayer
+        engineLease?.close()
+        engineLease = lease
 
         // Mirror the player's state into the session's, adding the media
         // metadata the player has no business knowing about.
@@ -435,10 +442,10 @@ class NarrationSession @Inject constructor(
      *   temporary — so the fallback is deliberately NOT persisted, or finishing
      *   the download would leave the user pinned to the stand-in forever.
      */
-    private suspend fun loadEngineWithFallback(
+    private suspend fun leaseEngineWithFallback(
         requested: TtsEngineId
-    ): Pair<TtsEngineId, TtsEngine> {
-        val loaded = engines.loaded(requested)
+    ): Pair<TtsEngineId, com.skald.data.tts.EngineLease<TtsEngine>> {
+        val loaded = engines.lease(requested)
         loaded.getOrNull()?.let { return requested to it }
 
         val failure = loaded.exceptionOrNull()
@@ -456,9 +463,9 @@ class NarrationSession @Inject constructor(
             "SkaldNar",
             "Voice $requested unusable (${failure::class.simpleName}); falling back to $alternative"
         )
-        val engine = engines.loaded(alternative).getOrElse { throw failure }
+        val lease = engines.lease(alternative).getOrElse { throw failure }
         if (!missingModel) preferences.setEngine(alternative)
-        return alternative to engine
+        return alternative to lease
     }
 
     fun setSpeed(speed: Float) {
@@ -514,6 +521,8 @@ class NarrationSession @Inject constructor(
         focus.onStop()
         player?.release()
         player = null
+        engineLease?.close()
+        engineLease = null
         registry = null
         _cast.value = emptyList()
         _state.value = NarrationState()
