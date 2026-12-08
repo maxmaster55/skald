@@ -360,7 +360,8 @@ class EmbeddingEngineProvider @Inject constructor(
         }
     }
 
-    private fun requireUsefulEmbedding(vector: FloatArray, expectedDimension: Int) {
+    private fun requireUsefulEmbedding(result: FloatArray?, expectedDimension: Int) {
+        val vector = checkNotNull(result) { "Embedding failed" }
         check(vector.isNotEmpty()) { "Embedding was empty" }
         if (expectedDimension > 0) {
             check(vector.size == expectedDimension) {

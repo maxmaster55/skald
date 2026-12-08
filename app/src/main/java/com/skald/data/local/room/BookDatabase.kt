@@ -64,7 +64,7 @@ import com.skald.data.local.dto.NovelEntityEntity
         // network and so downloaded state has somewhere to live at all.
         OnlineChapterEntity::class
     ],
-    version = 23,
+    version = 24,
     autoMigrations = [
         AutoMigration(18, 19),
         AutoMigration(19, 20),
@@ -108,6 +108,41 @@ abstract class BookDatabase : RoomDatabase() {
 
 @Suppress("ClassName")
 object DatabaseHelper {
+
+    /**
+     * No schema change: heals the embedding index written by older builds.
+     *
+     * Those builds stored an all-zero vector for every failed embed (it ranks 0
+     * against any query and counted as done, so it was never retried), and
+     * paged the EMBEDDING stage on the per-chapter chunk `index`, which skipped
+     * most chunks of any multi-chapter book while still marking the stage DONE.
+     * This drops the zero rows and sends every book whose index is short of its
+     * chunk count back through EMBEDDING once; the stage only embeds the rows
+     * that are missing.
+     */
+    val MANUAL_MIGRATION_23_24 = object : Migration(23, 24) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "DELETE FROM EmbeddingEntity WHERE dimension = 0 OR length(vector) = 0 " +
+                    "OR vector = zeroblob(length(vector))"
+            )
+            val shortBooks = "SELECT c.bookId FROM ChunkEntity c GROUP BY c.bookId " +
+                "HAVING COUNT(*) > (SELECT COUNT(*) FROM EmbeddingEntity e WHERE e.bookId = c.bookId)"
+            db.execSQL(
+                "UPDATE AnalysisStageEntity SET status = 'PENDING', completedItems = 0, totalItems = 0 " +
+                    "WHERE stage = 'EMBEDDING' AND status = 'DONE' AND bookId IN ($shortBooks)"
+            )
+            // Queue those books for the background resume, which only picks up
+            // analyses that are not COMPLETE. Finished stages stay DONE and are
+            // skipped, so the rerun is the missing embeddings and nothing else.
+            db.execSQL(
+                "UPDATE BookAnalysisEntity SET stage = 'EMBEDDING', status = 'PENDING', " +
+                    "completedItems = 0, totalItems = 0, currentItem = NULL, error = NULL " +
+                    "WHERE stage = 'COMPLETE' AND bookId IN " +
+                    "(SELECT bookId FROM AnalysisStageEntity WHERE stage = 'EMBEDDING' AND status = 'PENDING')"
+            )
+        }
+    }
 
     val MANUAL_MIGRATION_2_3 = object : Migration(2, 3) {
         override fun migrate(db: SupportSQLiteDatabase) {

@@ -36,7 +36,15 @@ interface EmbeddingEngine {
 
     suspend fun isReady(): Boolean
 
-    suspend fun embed(text: String): FloatArray
+    /**
+     * The vector for [text], or null when the engine failed on it.
+     *
+     * Never a zero-filled placeholder: a stored zero vector scores 0 against
+     * every query, so the chunk drops out of search, and the index treats it as
+     * done, so it is never retried. Null lets the caller skip the row instead.
+     * Cancellation is always rethrown, never turned into null.
+     */
+    suspend fun embed(text: String): FloatArray?
 
     /**
      * Whether [embed] is being asked to represent a search query or a stored
@@ -51,13 +59,17 @@ interface EmbeddingEngine {
     enum class TextRole { QUERY, DOCUMENT }
 
     /** Embed [text] as a search query. Defaults to the document form. */
-    suspend fun embedQuery(text: String): FloatArray = embed(text)
+    suspend fun embedQuery(text: String): FloatArray? = embed(text)
 
     /** Embed [text] as a stored passage. Defaults to the document form. */
-    suspend fun embedDocument(text: String): FloatArray = embed(text)
+    suspend fun embedDocument(text: String): FloatArray? = embed(text)
 
-    /** Batched by default only for convenience; engines may override to batch properly. */
-    suspend fun embedAll(texts: List<String>): List<FloatArray> = texts.map { embedDocument(it) }
+    /**
+     * One entry per input, in order; null marks a row the engine failed on.
+     * Batched by default only for convenience; engines may override to batch
+     * properly. One bad row must not cost the rest of the batch.
+     */
+    suspend fun embedAll(texts: List<String>): List<FloatArray?> = texts.map { embedDocument(it) }
 
     fun close() = Unit
 }
@@ -72,6 +84,10 @@ object Vectors {
         for (i in a.indices) dot += a[i] * b[i]
         return dot
     }
+
+    /** True for a vector that carries no direction (empty, all zero, or not finite). */
+    fun isUseless(v: FloatArray?): Boolean =
+        v == null || v.isEmpty() || v.none { it != 0f && it.isFinite() }
 
     fun normalise(v: FloatArray): FloatArray {
         var sum = 0f

@@ -13,6 +13,7 @@ import android.util.Log
 import com.skald.core.log.logE
 import com.skald.domain.analysis.EmbeddingEngine
 import com.skald.domain.analysis.Vectors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -596,41 +597,47 @@ class NnApiEmbeddingEngine(
                 buffer.rewind()
             }
 
-    override suspend fun embed(text: String): FloatArray = withContext(inference) {
-        runCatching {
+    override suspend fun embed(text: String): FloatArray? = withContext(inference) {
+        try {
             Vectors.normalise(runOne(ensureLoaded(), text))
-        }.getOrElse { e ->
-            logE(TAG, "Embedding failed, returning zero vector: ${e.message}")
-            FloatArray(dimension)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logE(TAG, "Embedding failed, leaving the row for a retry: ${e.message}")
+            null
         }
     }
 
-    override suspend fun embedAll(texts: List<String>): List<FloatArray> = withContext(inference) {
+    override suspend fun embedAll(texts: List<String>): List<FloatArray?> = withContext(inference) {
         if (texts.isEmpty()) return@withContext emptyList()
-        runCatching {
-            val engine = ensureLoaded()
-            val shape = engine.getInputTensor(0).shape()
-            val sequenceLength = shape.last()
-            val batchDim = shape.dropLast(1).fold(1) { acc, d -> acc * d }
-
-            val result = ArrayList<FloatArray>(texts.size)
-            texts.chunked(batchDim).forEach { group ->
-                // The native invoke blocks, so cancellation is checked between
-                // groups; within one it is bounded by the fixed graph width.
-                coroutineContext.ensureActive()
-                result += runCatching {
-                    runBatch(engine, group, sequenceLength, batchDim)
-                        .map { Vectors.normalise(it) }
-                }.getOrElse { e ->
-                    logE(TAG, "Batched embedding failed, returning zero vectors: ${e.message}")
-                    List(group.size) { FloatArray(dimension) }
-                }
-            }
-            result
-        }.getOrElse { e ->
-            logE(TAG, "Batched embedding failed, returning zero vectors: ${e.message}")
-            List(texts.size) { FloatArray(dimension) }
+        val engine = try {
+            ensureLoaded()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logE(TAG, "Embedding model failed to load, leaving the batch for a retry: ${e.message}")
+            return@withContext List(texts.size) { null }
         }
+        val shape = engine.getInputTensor(0).shape()
+        val sequenceLength = shape.last()
+        val batchDim = shape.dropLast(1).fold(1) { acc, d -> acc * d }
+
+        val result = ArrayList<FloatArray?>(texts.size)
+        texts.chunked(batchDim).forEach { group ->
+            // The native invoke blocks, so cancellation is checked between
+            // groups, outside the catch: Stop stays a cancellation and is never
+            // recorded as failed rows.
+            coroutineContext.ensureActive()
+            result += try {
+                runBatch(engine, group, sequenceLength, batchDim).map { Vectors.normalise(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logE(TAG, "Batched embedding failed, leaving ${group.size} rows for a retry: ${e.message}")
+                List(group.size) { null }
+            }
+        }
+        result
     }
 
     override fun close() {

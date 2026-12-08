@@ -11,7 +11,11 @@ import com.skald.core.log.logE
 import com.skald.data.llm.LlamaJni
 import com.skald.data.llm.IsolatedVulkanGenerator
 import com.skald.domain.analysis.EmbeddingEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -64,18 +68,27 @@ class LlamaEmbeddingEngine(
     private var handle: Long = 0L
     private var isolatedHandle: Long = 0L
     private var isolatedDisabled = false
+    @Volatile
+    private var released = false
+    private val releaseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override suspend fun isReady(): Boolean = modelFile.exists()
 
-    override suspend fun embedQuery(text: String): FloatArray = embedText(queryPrefix() + text)
+    override suspend fun embedQuery(text: String): FloatArray? = embedText(queryPrefix() + text)
 
-    override suspend fun embedDocument(text: String): FloatArray =
+    override suspend fun embedDocument(text: String): FloatArray? =
         embedText(documentPrefix() + text)
 
-    override suspend fun embed(text: String): FloatArray = embedDocument(text)
+    override suspend fun embed(text: String): FloatArray? = embedDocument(text)
 
-    private suspend fun embedText(text: String): FloatArray = withContext(Dispatchers.IO) {
+    private suspend fun embedText(text: String): FloatArray? = withContext(Dispatchers.IO) {
         mutex.withLock {
+            if (released) {
+                // release() ran: this instance is retired. Re-initialising here
+                // would allocate a native context that nobody frees any more.
+                logE(TAG, "Embedding requested after release; skipping")
+                return@withLock null
+            }
             runCatching {
                 val remote = if (!isolatedDisabled && isolatedVulkan != null) {
                     val remoteHandle = ensureIsolatedLoaded()
@@ -109,8 +122,9 @@ class LlamaEmbeddingEngine(
                     embedCpu(text)
                 }
             }.getOrElse {
-                logE(TAG, "Embedding failed, returning a zero vector: ${it.message}")
-                zeroVector()
+                if (it is CancellationException) throw it
+                logE(TAG, "Embedding failed, leaving the row for a retry: ${it.message}")
+                null
             }
         }
     }
@@ -135,8 +149,6 @@ class LlamaEmbeddingEngine(
         if (dimension == 0) dimension = vector.size
         return vector
     }
-
-    private fun zeroVector(): FloatArray = FloatArray(dimension.coerceAtLeast(0))
 
     private fun disableIsolate() {
         isolatedDisabled = true
@@ -188,8 +200,24 @@ class LlamaEmbeddingEngine(
         }
     }
 
-    /** Hands the model's native memory back. The next embed reloads it. */
+    /**
+     * Hands the model's native memory back and retires this instance.
+     *
+     * nativeEmbed runs under [mutex], so the free has to as well or an
+     * in-flight embed reads a freed context (SIGSEGV). Callers are plain
+     * functions, some on Main, so this never blocks: the free is queued under
+     * the mutex and runs as soon as the current embed returns. Embeds that
+     * arrive afterwards see [released] and return null rather than lazily
+     * re-creating a handle nobody would free.
+     */
     fun release() {
+        released = true
+        releaseScope.launch {
+            mutex.withLock { freeNow() }
+        }
+    }
+
+    private fun freeNow() {
         synchronized(this) {
             val remote = isolatedHandle
             isolatedHandle = 0L

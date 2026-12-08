@@ -67,6 +67,7 @@ object AppModule {
             DatabaseHelper.MANUAL_MIGRATION_13_14, // remove nullability from ColorPresetEntity
             DatabaseHelper.MANUAL_MIGRATION_14_15, // remove author nullability from BookEntity
             DatabaseHelper.MANUAL_MIGRATION_15_16, // merge CategoryEntity and CategorySortEntity
+            DatabaseHelper.MANUAL_MIGRATION_23_24, // drop zero vectors, re-embed short indexes
         ).allowMainThreadQueries().build().also { database ->
             database.categoryDao.ensureDefaultCategory()
         }

@@ -200,7 +200,9 @@ class NovelSearchEngine @Inject constructor(
         val stored = database.chunkDao.countEmbeddings(bookId, engine.id)
         if (stored == 0) return emptyList()
 
-        val queryVector = queryEmbedding(engine, query)
+        // A failed query embed means no semantic half for this search; keyword
+        // ranking still answers. Scoring against a placeholder would rank nothing.
+        val queryVector = queryEmbedding(engine, query) ?: return emptyList()
         val selector = TopKSelector(limit)
 
         var afterChunkId = 0L
@@ -240,13 +242,15 @@ class NovelSearchEngine @Inject constructor(
     private suspend fun queryEmbedding(
         engine: com.skald.domain.analysis.EmbeddingEngine,
         query: String
-    ): FloatArray {
+    ): FloatArray? {
         val cached = cachedQueryKey
         val vector = cachedQueryVector
         if (cached != null && vector != null && cached.first == engine.id && cached.second == query) {
             return vector
         }
-        return engine.embedQuery(query).also {
+        val fresh = engine.embedQuery(query)
+        if (fresh == null || Vectors.isUseless(fresh)) return null
+        return fresh.also {
             cachedQueryKey = engine.id to query
             cachedQueryVector = it
         }

@@ -174,8 +174,7 @@ class CharacterExtractionStage(
                 if (at < 0) return@forEachIndexed
 
                 counts[nameIndex]++
-                if (firstChapter[nameIndex] == -1) firstChapter[nameIndex] = chunk.chapterIndex
-                lastChapter[nameIndex] = chunk.chapterIndex
+                widenChapterRange(firstChapter, lastChapter, nameIndex, chunk.chapterIndex)
                 appearances.add(
                     Appearance(
                         nameIndex = nameIndex,
@@ -345,6 +344,16 @@ internal fun applyVerification(
 private fun NovelEntityEntity.spanIn(totalChapters: Int): Float {
     if (totalChapters <= 0 || firstChapterIndex < 0 || lastChapterIndex < 0) return 0f
     return ((lastChapterIndex - firstChapterIndex + 1).toFloat() / totalChapters).coerceIn(0f, 1f)
+}
+
+/**
+ * Records that name [nameIndex] appears in [chapterIndex]. Min/max rather than
+ * first-seen/last-seen, so the range is right whatever order the chunks arrive
+ * in (an interleaved order once produced first > last and a zero span).
+ */
+internal fun widenChapterRange(first: IntArray, last: IntArray, nameIndex: Int, chapterIndex: Int) {
+    first[nameIndex] = if (first[nameIndex] < 0) chapterIndex else minOf(first[nameIndex], chapterIndex)
+    last[nameIndex] = if (last[nameIndex] < 0) chapterIndex else maxOf(last[nameIndex], chapterIndex)
 }
 
 /**
