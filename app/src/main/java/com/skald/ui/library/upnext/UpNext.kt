@@ -223,7 +223,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Loading: the hero, three serial rows and the rail as skeletons. Never a spinner. */
+/** Loading: heading, hero card and cover rail as skeletons, same geometry as Content. Never a spinner. */
 @Composable
 fun UpNextLoading(modifier: Modifier = Modifier) {
     val line = RoundedCornerShape(4.dp)
@@ -258,19 +258,19 @@ fun UpNextLoading(modifier: Modifier = Modifier) {
             }
         }
         Spacer(Modifier.height(18.dp))
-        Box(Modifier.padding(horizontal = HorizontalMargin)) { Skeleton(line, Modifier.size(130.dp, 18.dp)) }
-        repeat(3) {
-            Row(
-                Modifier.fillMaxWidth().height(76.dp).padding(horizontal = HorizontalMargin),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                Skeleton(RoundedCornerShape(6.dp), Modifier.size(44.dp, 66.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Skeleton(line, Modifier.fillMaxWidth(0.8f).height(16.dp))
-                    Skeleton(line, Modifier.fillMaxWidth(0.4f).height(12.dp))
+        Box(Modifier.padding(horizontal = HorizontalMargin)) { Skeleton(line, Modifier.size(200.dp, 18.dp)) }
+        Spacer(Modifier.height(10.dp))
+        // Same geometry as BecauseYouReadRail: 72×108 covers, caption lines under the art.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = HorizontalMargin),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            repeat(4) {
+                Column(Modifier.width(72.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Skeleton(RoundedCornerShape(8.dp), Modifier.size(72.dp, 108.dp))
+                    Skeleton(line, Modifier.fillMaxWidth(0.9f).height(12.dp))
+                    Skeleton(line, Modifier.fillMaxWidth(0.6f).height(10.dp))
                 }
-                Skeleton(Pill.shape(40.dp), Modifier.size(40.dp))
             }
         }
     }
