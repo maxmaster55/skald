@@ -9,7 +9,6 @@ package com.skald.ui.book_info
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import com.skald.core.BottomSheet
-import com.skald.data.metadata.BookCandidate
 import com.skald.core.Dialog
 import com.skald.domain.model.file.File
 import com.skald.domain.model.library.Book
@@ -57,9 +56,7 @@ fun BookInfoContent(
     // Book metadata search (manual, on-demand)
     metadataSearchQueryTitle: String,
     metadataSearchQueryAuthor: String,
-    metadataCandidates: List<BookCandidate>,
-    searchingMetadata: Boolean,
-    metadataSearchFailed: Boolean,
+    metadataLookup: CandidateSearch,
     showMetadataSearchBottomSheet: (BookInfoEvent.OnShowMetadataSearchBottomSheet) -> Unit,
     searchMetadata: (BookInfoEvent.OnSearchMetadata) -> Unit,
     applyMetadataCandidate: (BookInfoEvent.OnApplyMetadataCandidate) -> Unit,
@@ -97,9 +94,7 @@ fun BookInfoContent(
         // Book metadata search (manual, on-demand)
         metadataSearchQueryTitle = metadataSearchQueryTitle,
         metadataSearchQueryAuthor = metadataSearchQueryAuthor,
-        metadataCandidates = metadataCandidates,
-        searchingMetadata = searchingMetadata,
-        metadataSearchFailed = metadataSearchFailed,
+        metadataLookup = metadataLookup,
         searchMetadata = searchMetadata,
         applyMetadataCandidate = applyMetadataCandidate,
         dismissMetadataSearchBottomSheet = dismissMetadataSearchBottomSheet

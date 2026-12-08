@@ -126,9 +126,7 @@ data class BookInfoScreen(val bookId: Int) : Screen, Parcelable {
                 // Book metadata search (manual, on-demand)
                 metadataSearchQueryTitle = state.value.metadataSearchQueryTitle,
                 metadataSearchQueryAuthor = state.value.metadataSearchQueryAuthor,
-                metadataCandidates = state.value.metadataCandidates,
-                searchingMetadata = state.value.searchingMetadata,
-                metadataSearchFailed = state.value.metadataSearchFailed,
+                metadataLookup = state.value.metadataLookup,
                 showMetadataSearchBottomSheet = screenModel::onEvent,
                 searchMetadata = screenModel::onEvent,
                 applyMetadataCandidate = screenModel::onEvent,

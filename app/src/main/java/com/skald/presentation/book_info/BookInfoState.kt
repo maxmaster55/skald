@@ -37,7 +37,5 @@ data class BookInfoState(
     // Book metadata search (manual, on-demand — overwrites current info)
     val metadataSearchQueryTitle: String = "",
     val metadataSearchQueryAuthor: String = "",
-    val metadataCandidates: List<com.skald.data.metadata.BookCandidate> = emptyList(),
-    val searchingMetadata: Boolean = false,
-    val metadataSearchFailed: Boolean = false
+    val metadataLookup: CandidateSearch = CandidateSearch.Idle
 )

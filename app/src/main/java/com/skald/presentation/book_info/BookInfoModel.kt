@@ -206,39 +206,25 @@ class BookInfoModel @Inject constructor(
                         it.copy(
                             bottomSheet = BookInfoScreen.METADATA_SEARCH_BOTTOM_SHEET,
                             metadataSearchQueryTitle = _state.value.book.title,
-                            metadataSearchQueryAuthor = _state.value.book.author.getAsString().orEmpty(),
-                            metadataCandidates = emptyList(),
-                            searchingMetadata = false,
-                            metadataSearchFailed = false
+                            metadataSearchQueryAuthor = _state.value.book.author.getAsString().orEmpty()
                         )
                     }
+                    transitionMetadataLookup(CandidateSearch.Event.Reset)
                 }
 
                 is BookInfoEvent.OnSearchMetadata -> {
-                    _state.update {
-                        it.copy(
-                            searchingMetadata = true,
-                            metadataSearchFailed = false,
-                            metadataCandidates = emptyList()
-                        )
-                    }
+                    if (!transitionMetadataLookup(CandidateSearch.Event.Start)) return@launch
                     withContext(Dispatchers.IO) {
                         val found = metadataSearch
                             .searchCovers(event.title, event.author)
                             .getOrDefault(emptyList())
-                        _state.update {
-                            it.copy(
-                                metadataCandidates = found,
-                                searchingMetadata = false,
-                                metadataSearchFailed = found.isEmpty()
-                            )
-                        }
+                        transitionMetadataLookup(CandidateSearch.Event.Found(found))
                     }
                 }
 
                 is BookInfoEvent.OnApplyMetadataCandidate -> {
                     val candidate = event.candidate
-                    _state.update { it.copy(searchingMetadata = true) }
+                    if (!transitionMetadataLookup(CandidateSearch.Event.Pick(candidate))) return@launch
                     withContext(Dispatchers.IO) {
                         // Fetch description if available from a source that provides one
                         val description = when (candidate.source) {
@@ -279,12 +265,10 @@ class BookInfoModel @Inject constructor(
                             state.copy(
                                 book = refreshed ?: updatedBook,
                                 bottomSheet = null,
-                                searchingMetadata = false,
-                                metadataSearchFailed = false,
-                                metadataCandidates = emptyList(),
                                 canResetCover = canResetCoverImageUseCase(state.book.id)
                             )
                         }
+                        transitionMetadataLookup(CandidateSearch.Event.Reset)
 
                         LibraryScreen.refreshListChannel.trySend(0)
                         HistoryScreen.refreshListChannel.trySend(0)
@@ -303,12 +287,10 @@ class BookInfoModel @Inject constructor(
                         it.copy(
                             bottomSheet = null,
                             metadataSearchQueryTitle = "",
-                            metadataSearchQueryAuthor = "",
-                            metadataCandidates = emptyList(),
-                            searchingMetadata = false,
-                            metadataSearchFailed = false
+                            metadataSearchQueryAuthor = ""
                         )
                     }
+                    transitionMetadataLookup(CandidateSearch.Event.Reset)
                 }
 
                 is BookInfoEvent.OnShowTitleDialog -> {
@@ -553,13 +535,23 @@ class BookInfoModel @Inject constructor(
         _state.update { BookInfoState() }
     }
 
-    /** Applies [event] to the cover search; false when the current state rejects it. */
-    private suspend fun transitionCoverSearch(event: CandidateSearch.Event): Boolean {
+    private suspend fun transitionCoverSearch(event: CandidateSearch.Event) =
+        transition(event, { coverSearch }) { copy(coverSearch = it) }
+
+    private suspend fun transitionMetadataLookup(event: CandidateSearch.Event) =
+        transition(event, { metadataLookup }) { copy(metadataLookup = it) }
+
+    /** Applies [event] to one candidate search; false when its current state rejects it. */
+    private suspend fun transition(
+        event: CandidateSearch.Event,
+        read: BookInfoState.() -> CandidateSearch,
+        write: BookInfoState.(CandidateSearch) -> BookInfoState
+    ): Boolean {
         var accepted = false
         _state.update { state ->
-            val next = state.coverSearch.on(event)
+            val next = state.read().on(event)
             accepted = next != null
-            if (next == null) state else state.copy(coverSearch = next)
+            if (next == null) state else state.write(next)
         }
         return accepted
     }

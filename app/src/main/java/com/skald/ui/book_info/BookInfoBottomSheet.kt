@@ -8,7 +8,6 @@ package com.skald.ui.book_info
 
 import androidx.compose.runtime.Composable
 import com.skald.core.BottomSheet
-import com.skald.data.metadata.BookCandidate
 import com.skald.domain.model.file.File
 import com.skald.domain.model.library.Book
 import com.skald.presentation.book_info.BookInfoEvent
@@ -34,9 +33,7 @@ fun BookInfoBottomSheet(
     // Book metadata search (manual, on-demand)
     metadataSearchQueryTitle: String,
     metadataSearchQueryAuthor: String,
-    metadataCandidates: List<BookCandidate>,
-    searchingMetadata: Boolean,
-    metadataSearchFailed: Boolean,
+    metadataLookup: CandidateSearch,
     searchMetadata: (BookInfoEvent.OnSearchMetadata) -> Unit,
     applyMetadataCandidate: (BookInfoEvent.OnApplyMetadataCandidate) -> Unit,
     dismissMetadataSearchBottomSheet: (BookInfoEvent.OnDismissMetadataSearchBottomSheet) -> Unit
@@ -78,9 +75,7 @@ fun BookInfoBottomSheet(
                 book = book,
                 queryTitle = metadataSearchQueryTitle,
                 queryAuthor = metadataSearchQueryAuthor,
-                candidates = metadataCandidates,
-                searching = searchingMetadata,
-                failed = metadataSearchFailed,
+                search = metadataLookup,
                 searchMetadata = searchMetadata,
                 applyCandidate = applyMetadataCandidate,
                 dismiss = dismissMetadataSearchBottomSheet
