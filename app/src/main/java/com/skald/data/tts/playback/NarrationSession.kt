@@ -475,7 +475,7 @@ class NarrationSession @Inject constructor(
         sessionScope.launch { preferences.setSpeed(speed) }
         // Speed is a synthesis parameter, so it takes effect by re-rendering the
         // current sentence rather than resampling what is already buffered.
-        player?.restartCurrent()
+        player?.applySpeedAndPitch()
     }
 
     fun setPitch(pitch: Float) {
@@ -483,7 +483,7 @@ class NarrationSession @Inject constructor(
         sessionScope.launch { preferences.setPitch(pitch) }
         // Same reasoning as setSpeed: pitch is baked in at synthesis, not
         // resampled after the fact.
-        player?.restartCurrent()
+        player?.applySpeedAndPitch()
     }
 
     fun assignVoice(characterName: String, voiceId: Int) {
