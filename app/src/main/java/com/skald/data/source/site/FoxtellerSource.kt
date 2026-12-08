@@ -21,6 +21,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.jsoup.Connection
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -29,15 +30,16 @@ import org.jsoup.nodes.Document
  * base64 blob from an `/aux_dem` JSON endpoint, which decodes to percent-encoded
  * UTF-8. Listings are ordinary HTML.
  */
-class FoxtellerSource : HtmlSource(
-    SiteConfig(id = "foxteller", name = "Foxteller", baseUrl = "https://www.foxteller.com")
+class FoxtellerSource(baseUrl: String = "https://www.foxteller.com") : HtmlSource(
+    SiteConfig(id = "foxteller", name = "Foxteller", baseUrl = baseUrl)
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun fetchPopular(): List<OnlineBook> =
-        parseLibrary(document(checkCaptcha(fetchString("${config.site}/library?sort=popularity"))))
-
+    override suspend fun fetchPopular(): List<OnlineBook> {
+        val url = "${config.site}/library?sort=popularity"
+        return parseLibrary(Jsoup.parse(checkCaptcha(fetchString(url)), url))
+    }
 
     override suspend fun fetchSearch(query: String): List<OnlineBook> {
         val term = query.trim()
@@ -141,6 +143,7 @@ class FoxtellerSource : HtmlSource(
     private fun postJson(url: String, payload: String, referer: String): String {
         try {
             return Jsoup.connect(url)
+                .method(Connection.Method.POST)
                 .requestBody(payload)
                 .header("Content-Type", "application/json;charset=utf-8")
                 .header("Accept", "application/json, text/plain, */*")

@@ -21,19 +21,21 @@ import org.jsoup.Jsoup
  * chapters, so the whole catalog is the WP REST API: listings and searches are
  * category queries, chapter text is a post lookup by slug.
  */
-class Novel7sSource : HtmlSource(
-    SiteConfig(id = "novel7s", name = "Novel7s", baseUrl = "https://novel7s.com/")
+class Novel7sSource(baseUrl: String = "https://novel7s.com/") : HtmlSource(
+    SiteConfig(id = "novel7s", name = "Novel7s", baseUrl = baseUrl)
 ) {
     private val rest get() = "${config.site}/wp-json/wp/v2"
 
     override suspend fun fetchPopular(): List<OnlineBook> =
-        parseCategories("$rest/categories?orderby=count&order=desc&per_page=$PAGE_SIZE&page=1&hide_empty=1&_fields=id,name,slug,count,description,link")
+        parseCategories(fetchString("$rest/categories?orderby=count&order=desc&per_page=$PAGE_SIZE&page=1&hide_empty=1&_fields=id,name,slug,count,description,link"))
 
     override suspend fun fetchSearch(query: String): List<OnlineBook> {
         if (query.isBlank()) return emptyList()
         return parseCategories(
-            "$rest/categories?search=${encode(query)}&per_page=$PAGE_SIZE&page=1" +
-                "&hide_empty=1&_fields=id,name,slug,count,description,link"
+            fetchString(
+                "$rest/categories?search=${encode(query)}&per_page=$PAGE_SIZE&page=1" +
+                    "&hide_empty=1&_fields=id,name,slug,count,description,link"
+            )
         )
     }
 
@@ -51,7 +53,9 @@ class Novel7sSource : HtmlSource(
             )
             for (i in 0 until posts.length()) {
                 val post = posts.getJSONObject(i)
-                val rawTitle = Jsoup.parse(post.optString("title", "")).text().trim()
+                // WP REST nests the title as {"rendered": "..."}.
+                val titleHtml = post.optJSONObject("title")?.optString("rendered") ?: post.optString("title", "")
+                val rawTitle = Jsoup.parse(titleHtml).text().trim()
                 if (rawTitle.isBlank()) continue
                 val number = CHAPTER_NUMBER.find(rawTitle)?.groupValues?.get(1)
                 chapters += OnlineChapter(

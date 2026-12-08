@@ -312,6 +312,10 @@ dependencies {
 
     // Fast JVM unit tests (narration logic has no Android dependencies)
     testImplementation("junit:junit:4.13.2")
+    // Fake HTTP server for source request tests (method, path, body)
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // android.jar ships org.json as throwing stubs; tests need the real one
+    testImplementation("org.json:json:20240303")
 
     // On-device instrumentation (TTS has to be measured on real hardware)
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

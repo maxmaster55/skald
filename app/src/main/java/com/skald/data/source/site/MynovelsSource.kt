@@ -24,19 +24,19 @@ import org.jsoup.Jsoup
  * Django catalogue whose chapter lists and bodies are CSRF-gated AJAX
  * endpoints returning JSON envelopes with HTML fragments inside.
  */
-class MynovelsSource : HtmlSource(
-    SiteConfig(id = "mynovels", name = "Mynovels", baseUrl = "https://mynovels.su/")
+class MynovelsSource(baseUrl: String = "https://mynovels.su/") : HtmlSource(
+    SiteConfig(id = "mynovels", name = "Mynovels", baseUrl = baseUrl)
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
     override suspend fun fetchPopular(): List<OnlineBook> =
-        parseListing(document("${config.site}catalog/?ordering=popularity"))
+        parseListing(document("${config.site}/catalog/?ordering=popularity"))
 
     override suspend fun fetchSearch(query: String): List<OnlineBook> {
         val term = query.trim()
         if (term.isEmpty()) return emptyList()
-        return parseListing(document("${config.site}catalog/?search=${encode(term)}"))
+        return parseListing(document("${config.site}/catalog/?search=${encode(term)}"))
     }
 
     override suspend fun fetchChapters(book: OnlineBook): List<OnlineChapter> {
@@ -55,7 +55,7 @@ class MynovelsSource : HtmlSource(
         for (sitePage in pages.take(MAX_SITE_PAGES)) {
             val body = try {
                 Jsoup.connect(
-                    "${config.site}book/ajax/chapter-pagination" +
+                    "${config.site}/book/ajax/chapter-pagination" +
                         "?csrfmiddlewaretoken=$csrf&book_id=$bookId&page=$sitePage"
                 )
                     .referrer(book.url)
@@ -96,7 +96,7 @@ class MynovelsSource : HtmlSource(
         if (csrf.isEmpty() || chapterId.isEmpty()) return ""
 
         val body = try {
-            Jsoup.connect("${config.site}book/ajax/read-chapter/$chapterId")
+            Jsoup.connect("${config.site}/book/ajax/read-chapter/$chapterId")
                 .referrer(url)
                 .header("Cookie", "csrftoken=$csrf")
                 .header("X-Requested-With", "XMLHttpRequest")

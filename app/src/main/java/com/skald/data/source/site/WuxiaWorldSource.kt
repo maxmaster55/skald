@@ -17,6 +17,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import org.json.JSONArray
 import org.json.JSONObject
+import org.jsoup.Connection
 import org.jsoup.Jsoup
 
 /**
@@ -25,10 +26,14 @@ import org.jsoup.Jsoup
  * encode and decode just the handful of messages the plugin needs by hand,
  * matching the schema declared in the upstream plugin's embedded .proto.
  */
-class WuxiaWorldSource : HtmlSource(
-    SiteConfig(id = "wuxiaworld", name = "Wuxia World", baseUrl = "https://www.wuxiaworld.com/")
+class WuxiaWorldSource(
+    baseUrl: String = "https://www.wuxiaworld.com/",
+    /** gRPC-web service root; injectable so tests can point it at a fake server. */
+    private val apiRoot: String = "https://api2.wuxiaworld.com/"
+) : HtmlSource(
+    SiteConfig(id = "wuxiaworld", name = "Wuxia World", baseUrl = baseUrl)
 ) {
-    private val api get() = "https://api2.wuxiaworld.com/wuxiaworld.api.v2."
+    private val api get() = "${apiRoot.trimEnd('/')}/wuxiaworld.api.v2."
 
     override suspend fun fetchPopular(): List<OnlineBook> =
         parseEntries(fetchString("${config.site}/api/novels"))
@@ -167,6 +172,8 @@ class WuxiaWorldSource : HtmlSource(
         frame.put(message)
 
         val response = Jsoup.connect(url)
+            // jsoup defaults to GET and refuses a request body on it.
+            .method(Connection.Method.POST)
             .userAgent(BROWSER_UA)
             .header("Content-Type", "application/grpc-web+proto")
             .header("X-Grpc-Web", "1")

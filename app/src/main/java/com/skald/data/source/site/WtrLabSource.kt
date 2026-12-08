@@ -18,6 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
 import org.json.JSONObject
+import org.jsoup.Connection
 import org.jsoup.Jsoup
 
 /**
@@ -28,8 +29,8 @@ import org.jsoup.Jsoup
  * Google endpoint, which is deliberately not reproduced here — such chapters
  * stay in their source language instead.
  */
-class WtrLabSource : HtmlSource(
-    SiteConfig(id = "WTRLAB", name = "WTR-LAB", baseUrl = "https://wtr-lab.com/")
+class WtrLabSource(baseUrl: String = "https://wtr-lab.com/") : HtmlSource(
+    SiteConfig(id = "WTRLAB", name = "WTR-LAB", baseUrl = baseUrl)
 ) {
     private var baggage: String? = null
     private var trace: String? = null
@@ -37,11 +38,14 @@ class WtrLabSource : HtmlSource(
     override suspend fun fetchPopular(): List<OnlineBook> =
         finderPage(orderBy = "update")
 
-    /** The finder is a static shell; results live in the Next.js data route. */
+    /**
+     * The finder is a static HTML shell; results live in the Next.js data
+     * route, keyed by the buildId embedded in the shell's __NEXT_DATA__ JSON.
+     */
     private fun finderPage(orderBy: String, text: String? = null): List<OnlineBook> {
         val buildId = runCatching {
-            JSONObject(fetchString("${config.site}/en/novel-finder")).optString("buildId")
-        }.getOrDefault("")
+            BUILD_ID.find(fetchString("${config.site}/en/novel-finder"))?.groupValues?.get(1)
+        }.getOrNull().orEmpty()
         if (buildId.isEmpty()) return emptyList()
 
         val params = StringBuilder("orderBy=$orderBy&order=desc&status=all&release_status=all" +
@@ -221,6 +225,7 @@ class WtrLabSource : HtmlSource(
         Jsoup.connect(url)
             .userAgent(BROWSER_UA)
             .referrer(referer ?: config.site)
+            .method(Connection.Method.POST)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .apply { baggage?.let { header("baggage", it) }; trace?.let { header("sentry-trace", it) } }
@@ -238,6 +243,7 @@ class WtrLabSource : HtmlSource(
         const val KEY_MARKER = "TextEncoder().encode(\""
         /** Upstream slices 32 chars right after the marker's opening quote. */
         const val KEY_LENGTH = 32
+        val BUILD_ID = Regex(""""buildId"\s*:\s*"([^"]+)"""")
         val SERIE_ID = Regex("""(?:serie|novel)-?(\d+)/([^/?#]+)""")
         val CHAPTER_REF = Regex("""serie-(\d+)/[^/]+/chapter-(\d+)""")
         val GLOSSARY_REF = Regex("""(?:wtr-lab\s+)?※([0-9]+)[⛬〓]""")
