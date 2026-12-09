@@ -83,8 +83,7 @@ class MetadataStage(
             description = search.description(bestMatch.sourceId)
                 .getOrNull()?.takeIf { it.isNotBlank() }
         }
-        // AniList descriptions are already on the candidate but not yet plumbed;
-        // for now we only fetch OL descriptions. AniList blurbs can be added later.
+        // AniList-matched books get no description yet; see #32.
 
         val coverUri = coverUrl?.let { url ->
             search.fetchCover(url)

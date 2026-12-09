@@ -28,12 +28,10 @@ class DeleteBookUseCase @Inject constructor(
     suspend operator fun invoke(book: Book) {
         logI(TAG, "Deleting [${book.title}].")
 
-        // Deleting cover image
         book.coverImage?.let { coverImageHandler.deleteCover(it) }?.onFailure {
             logW(TAG, "Could not delete cover image with error: ${it.message}")
         }
 
-        // Deleting history
         historyRepository.deleteHistoryForBook(bookId = book.id).onFailure {
             logW(TAG, "Could not delete history for [${book.title}] with error: ${it.message}")
         }
@@ -45,7 +43,6 @@ class DeleteBookUseCase @Inject constructor(
             logW(TAG, "Could not delete analysis for [${book.title}]: ${it.message}")
         }
 
-        // Deleting book
         bookRepository.deleteBook(book).fold(
             onSuccess = {
                 logI(TAG, "Successfully deleted [${book.title}].")

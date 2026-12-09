@@ -140,12 +140,10 @@ class MainActivity : AppCompatActivity() {
             e.printStackTrace()
         }
 
-        // Edge to edge
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         setContent {
-            // Initializing Screen Models
             val libraryModel = hiltViewModel<LibraryModel>()
             val historyModel = hiltViewModel<HistoryModel>()
             val browseModel = hiltViewModel<BrowseModel>()
@@ -365,14 +363,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        // The activity can be destroyed while foreground work is still running
-        // (rotation, task removal, or Android reclaiming the UI process). The
-        // analysis and TTS services deliberately outlive this activity and use
-        // application.cacheDir for model delegates, copied input files, and
-        // temporary audio. Clearing the whole directory here races those
-        // services and makes an otherwise resumable analysis fail with missing
-        // files. Android owns cache eviction; service-owned temporary files
-        // are cleaned up by their respective operations.
+        // Never clear cacheDir here; see docs/adr/0002-activity-does-not-clear-cache.md.
         super.onDestroy()
     }
 }

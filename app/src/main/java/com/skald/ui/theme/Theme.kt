@@ -33,7 +33,6 @@ fun BookStoryTheme(
         SideEffect {
             val window = (view.context as Activity).window
 
-            // Disabling Autofill
             window.decorView.importantForAutofill =
                 View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 

@@ -160,7 +160,6 @@ class DocumentParser @Inject constructor(
                 element.html(element.html().replace(newlineRunRegex, ""))
             }
 
-            // Remove <head>'s title
             select("title").remove()
 
             // Markdown
@@ -183,7 +182,6 @@ class DocumentParser @Inject constructor(
                 element.append("]($link)")
             }
 
-            // Image (<img>)
             select("img").forEach { element ->
                 val src = element.attr("src")
                     .trim()
@@ -201,7 +199,6 @@ class DocumentParser @Inject constructor(
                 element.append("\n[[$src|$alt]]\n")
             }
 
-            // Image (<image>)
             select("image").forEach { element ->
                 val src = element.attr("xlink:href")
                     .trim()

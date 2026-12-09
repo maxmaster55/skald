@@ -80,7 +80,6 @@ class LlamaCharacterAnalyzer(
         } else if (isolateHandleId != -1L) {
             isolateHandleId  // Already loaded in the isolate
         } else if (isolatedVulkan != null) {
-            // Load in isolate
             val loadedHandle = isolatedVulkan.loadModel(
                 modelPath = modelFile.absolutePath,
                 nCtx = N_CTX,

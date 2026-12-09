@@ -87,7 +87,6 @@ class VulkanIsolateService : Service() {
 
     override fun onDestroy() {
         logD(TAG, "Vulkan isolate process shutting down")
-        // Free any remaining handles
         handleMap.forEach { (handleId, nativeHandle) ->
             val lock = handleLocks[handleId]
             if (lock != null) {
