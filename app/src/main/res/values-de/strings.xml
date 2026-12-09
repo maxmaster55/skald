@@ -355,4 +355,11 @@
     <string name="show_navigation_labels_option_desc">Navigationsleistenbeschriftungen unter den Symbolen anzeigen</string>
     <string name="horizontal_gesture_disable_scrolling_option">Scrollen deaktivieren</string>
     <string name="horizontal_gesture_disable_scrolling_option_desc">Scrollen im Reader vollständig deaktivieren</string>
+    <string name="up_next_continue_saved">Weiter · auf dem Handy gespeichert</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Offline · %1$d Buch in Arbeit</item>
+        <item quantity="other">Offline · %1$d Bücher in Arbeit</item>
+    </plurals>
+    <string name="up_next_offline_title">Du bist offline</string>
+    <string name="up_next_offline_body">Gespeicherte Kapitel lassen sich weiterhin öffnen. Neue Kapitel, Cover und Vorschläge werden geladen, sobald du wieder online bist.</string>
 </resources>

@@ -320,4 +320,13 @@
     <string name="crash_title">Ups! Aplikacja się zawiesiła.</string>
     <string name="crash_description">Proszę zgłosić ten komunikat o awarii w najwygodniejszy dla siebie sposób.</string>
     <string name="select_all_books_content_desc">Wybierz wszystkie książki</string>
+    <string name="up_next_continue_saved">Kontynuuj · zapisano w telefonie</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Offline · %1$d książka w toku</item>
+        <item quantity="few">Offline · %1$d książki w toku</item>
+        <item quantity="many">Offline · %1$d książek w toku</item>
+        <item quantity="other">Offline · %1$d książki w toku</item>
+    </plurals>
+    <string name="up_next_offline_title">Jesteś offline</string>
+    <string name="up_next_offline_body">Zapisane rozdziały nadal się otwierają. Nowe rozdziały, okładki i sugestie wczytają się, gdy wrócisz do sieci.</string>
 </resources>

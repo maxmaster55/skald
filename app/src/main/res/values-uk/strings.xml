@@ -474,4 +474,13 @@
     <string name="collapse_content_desc">Згорнути</string>
     <string name="remove_content_desc">Прибрати</string>
     <string name="note_content_desc">Примітка</string>
+    <string name="up_next_continue_saved">Продовжити · збережено на телефоні</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Офлайн · %1$d книга в процесі</item>
+        <item quantity="few">Офлайн · %1$d книги в процесі</item>
+        <item quantity="many">Офлайн · %1$d книг у процесі</item>
+        <item quantity="other">Офлайн · %1$d книги в процесі</item>
+    </plurals>
+    <string name="up_next_offline_title">Ви офлайн</string>
+    <string name="up_next_offline_body">Збережені розділи й надалі відкриваються. Нові розділи, обкладинки та пропозиції завантажаться, коли ви знову будете онлайн.</string>
 </resources>

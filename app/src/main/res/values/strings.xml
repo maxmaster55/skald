@@ -1133,5 +1133,4 @@
     <string name="player_hide_details">Hide details</string>
     <string name="player_error_body">Your place is saved. Press play to try again.</string>
     <string name="player_system_voice">System voice</string>
-    <string name="player_sleep">Sleep timer</string>
 </resources>

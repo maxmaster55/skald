@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -167,6 +170,13 @@ fun PlayerContent(
                     }
                 }
             )
+        },
+        bottomBar = {
+            ExtraActions(
+                chapterCount = state.chapterCount,
+                onOpenChapters = { showChapters = true },
+                onOpenSleep = { showSleep = true }
+            )
         }
     ) { padding ->
         Column(
@@ -258,8 +268,9 @@ fun PlayerContent(
             }
 
             Spacer(Modifier.height(20.dp))
-            // Secondary knobs as pills: what is speaking (tap to change it),
-            // the sleep timer, and the way back when a stand-in is speaking.
+            // Secondary knobs as pills: what is speaking (tap to change it) and
+            // the way back when a stand-in is speaking. The sleep timer lives
+            // once, in the bottom bar.
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -269,12 +280,6 @@ fun PlayerContent(
                     text = voice,
                     onClick = { showVoices = true },
                     tone = PillTone.Tonal,
-                    size = PillSize.Compact
-                )
-                SkaldPill(
-                    text = stringResource(R.string.player_sleep),
-                    onClick = { showSleep = true },
-                    tone = PillTone.Outline,
                     size = PillSize.Compact
                 )
                 if (failedVoice != null) {
@@ -289,13 +294,6 @@ fun PlayerContent(
 
             Spacer(Modifier.height(20.dp))
             SpeedRow(state.speed, onSpeedChange)
-
-            Spacer(Modifier.height(12.dp))
-            ExtraActions(
-                chapterCount = state.chapterCount,
-                onOpenChapters = { showChapters = true },
-                onOpenSleep = { showSleep = true }
-            )
 
             if (cast.isNotEmpty()) {
                 Spacer(Modifier.height(24.dp))
@@ -478,8 +476,13 @@ private fun ExtraActions(
     onOpenChapters: () -> Unit,
     onOpenSleep: () -> Unit
 ) {
+    // Edge-to-edge: the bar owns the navigation-bar inset so its labels clear
+    // the gesture handle instead of sitting on the screen edge.
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(top = 4.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
         if (chapterCount > 0) {

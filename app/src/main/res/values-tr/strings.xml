@@ -427,4 +427,11 @@
     <string name="show_navigation_labels_option_desc">Simgelerin altında gezinme çubuğu etiketlerini göster</string>
     <string name="horizontal_gesture_disable_scrolling_option">Kaydırmayı devre dışı bırak</string>
     <string name="horizontal_gesture_disable_scrolling_option_desc">Okuyucu kaydırmayı tamamen devre dışı bırakın</string>
+    <string name="up_next_continue_saved">Devam et · telefonda kayıtlı</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Çevrimdışı · %1$d kitap okunuyor</item>
+        <item quantity="other">Çevrimdışı · %1$d kitap okunuyor</item>
+    </plurals>
+    <string name="up_next_offline_title">Çevrimdışısınız</string>
+    <string name="up_next_offline_body">Kayıtlı bölümler açılmaya devam eder. Yeni bölümler, kapaklar ve öneriler tekrar çevrimiçi olduğunuzda yüklenir.</string>
 </resources>

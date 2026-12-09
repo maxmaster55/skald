@@ -4,4 +4,11 @@
   ~ SPDX-License-Identifier: GPL-3.0-only
   -->
 
-<resources></resources>
+<resources>    <string name="up_next_continue_saved">Продължи · запазено на телефона</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Офлайн · %1$d книга в процес</item>
+        <item quantity="other">Офлайн · %1$d книги в процес</item>
+    </plurals>
+    <string name="up_next_offline_title">Офлайн сте</string>
+    <string name="up_next_offline_body">Запазените глави все още се отварят. Новите глави, корици и предложения ще се заредят, когато сте отново онлайн.</string>
+</resources>

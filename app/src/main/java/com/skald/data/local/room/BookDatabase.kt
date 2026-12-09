@@ -64,7 +64,7 @@ import com.skald.data.local.dto.NovelEntityEntity
         // network and so downloaded state has somewhere to live at all.
         OnlineChapterEntity::class
     ],
-    version = 25,
+    version = 26,
     autoMigrations = [
         AutoMigration(18, 19),
         AutoMigration(19, 20),
@@ -72,6 +72,7 @@ import com.skald.data.local.dto.NovelEntityEntity
         AutoMigration(21, 22),
         AutoMigration(22, 23),
         AutoMigration(24, 25),
+        AutoMigration(25, 26),
         AutoMigration(1, 2),
         AutoMigration(2, 3),
         AutoMigration(3, 4, spec = DatabaseHelper.AUTO_MIGRATION_3_4::class),

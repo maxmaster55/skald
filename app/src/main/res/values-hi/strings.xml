@@ -192,4 +192,11 @@
     <string name="unknown">अज्ञात</string>
     <string name="report_bug_option">एक बग रिपोर्ट करो</string>
     <string name="credits_updates">नए अपडेट का प्रबंधन</string>
+    <string name="up_next_continue_saved">जारी रखें · फ़ोन पर सहेजा गया</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">ऑफ़लाइन · %1$d किताब पढ़ी जा रही है</item>
+        <item quantity="other">ऑफ़लाइन · %1$d किताबें पढ़ी जा रही हैं</item>
+    </plurals>
+    <string name="up_next_offline_title">आप ऑफ़लाइन हैं</string>
+    <string name="up_next_offline_body">सहेजे गए अध्याय अब भी खुलते हैं। नए अध्याय, कवर और सुझाव आपके वापस ऑनलाइन होने पर लोड होंगे।</string>
 </resources>

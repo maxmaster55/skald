@@ -52,4 +52,10 @@
     <string name="translate">Dịch</string>
     <string name="dictionary">Từ điển</string>
     <string name="next">Tiếp</string>
+    <string name="up_next_continue_saved">Tiếp tục · đã lưu trên điện thoại</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="other">Ngoại tuyến · %1$d sách đang đọc</item>
+    </plurals>
+    <string name="up_next_offline_title">Bạn đang ngoại tuyến</string>
+    <string name="up_next_offline_body">Các chương đã lưu vẫn mở được. Chương mới, bìa sách và gợi ý sẽ tải khi bạn trực tuyến trở lại.</string>
 </resources>

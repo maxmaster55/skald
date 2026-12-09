@@ -355,4 +355,13 @@
     <string name="collapse_content_desc">Sbalit</string>
     <string name="remove_content_desc">Odstranit</string>
     <string name="note_content_desc">Poznámka</string>
+    <string name="up_next_continue_saved">Pokračovat · uloženo v telefonu</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Offline · %1$d rozečtená kniha</item>
+        <item quantity="few">Offline · %1$d rozečtené knihy</item>
+        <item quantity="many">Offline · %1$d rozečtené knihy</item>
+        <item quantity="other">Offline · %1$d rozečtených knih</item>
+    </plurals>
+    <string name="up_next_offline_title">Jste offline</string>
+    <string name="up_next_offline_body">Uložené kapitoly se stále otevřou. Nové kapitoly, obálky a návrhy se načtou, až budete znovu online.</string>
 </resources>

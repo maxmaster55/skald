@@ -8,4 +8,10 @@
     <string name="library_screen">Perpustakaan</string>
     <string name="browse_screen">Jelajahi</string>
     <string name="settings_screen">Pengaturan</string>
+    <string name="up_next_continue_saved">Lanjutkan · tersimpan di ponsel</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="other">Offline · %1$d buku sedang dibaca</item>
+    </plurals>
+    <string name="up_next_offline_title">Anda sedang offline</string>
+    <string name="up_next_offline_body">Bab yang tersimpan tetap bisa dibuka. Bab baru, sampul, dan saran akan dimuat saat Anda kembali online.</string>
 </resources>

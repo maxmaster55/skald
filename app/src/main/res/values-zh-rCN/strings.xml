@@ -355,4 +355,10 @@
     <string name="show_navigation_labels_option_desc">在图标下方显示导航栏</string>
     <string name="horizontal_gesture_disable_scrolling_option">禁用滚动</string>
     <string name="horizontal_gesture_disable_scrolling_option_desc">完全禁用阅读器滚动</string>
+    <string name="up_next_continue_saved">继续 · 已保存在手机上</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="other">离线 · %1$d 本书在读</item>
+    </plurals>
+    <string name="up_next_offline_title">你已离线</string>
+    <string name="up_next_offline_body">已保存的章节仍可打开。新章节、封面和推荐将在你恢复联网后加载。</string>
 </resources>

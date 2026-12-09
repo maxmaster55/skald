@@ -5,4 +5,11 @@
   -->
 
 <resources>
+    <string name="up_next_continue_saved">දිගටම · දුරකථනයේ සුරකින ලදී</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">නොබැඳි · පොත් %1$d ක් කියවමින්</item>
+        <item quantity="other">නොබැඳි · පොත් %1$d ක් කියවමින්</item>
+    </plurals>
+    <string name="up_next_offline_title">ඔබ නොබැඳියි</string>
+    <string name="up_next_offline_body">සුරකින ලද පරිච්ඡේද තවමත් විවෘත වේ. නව පරිච්ඡේද, කවර සහ යෝජනා ඔබ නැවත සබැඳි වූ විට පූරණය වේ.</string>
 </resources>

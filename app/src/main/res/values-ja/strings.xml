@@ -279,4 +279,10 @@
     <string name="show_more_content_desc">表示を増やす</string>
     <string name="expand_content_desc">拡大する</string>
     <string name="note_content_desc">備考</string>
+    <string name="up_next_continue_saved">続きから · 端末に保存済み</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="other">オフライン · 読書中の本 %1$d 冊</item>
+    </plurals>
+    <string name="up_next_offline_title">オフラインです</string>
+    <string name="up_next_offline_body">保存済みの章は引き続き開けます。新しい章、表紙、おすすめはオンラインに戻ると読み込まれます。</string>
 </resources>

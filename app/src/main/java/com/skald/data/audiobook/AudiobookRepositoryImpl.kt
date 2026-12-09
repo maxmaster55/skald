@@ -216,7 +216,10 @@ class AudiobookRepositoryImpl @Inject constructor(
         AudiobookPlaybackService.start(application)
         scope.launch {
             val book = bookRepository.getBook(bookId).getOrNull() ?: return@launch
-            val titles = planFor(bookId).map { it.title }
+            val titles = withContext(Dispatchers.IO) {
+                database.audiobookDao.getForBook(bookId)
+                    ?.let { storedChapterTitles(database.audiobookDao.getChapters(it.id)) }
+            } ?: planFor(bookId).map { it.title }
             val position = preferences.position(bookId)
             val speed = preferences.speed(bookId)
             // No saved position yet (first listen): start where generation was
@@ -303,4 +306,14 @@ class AudiobookRepositoryImpl @Inject constructor(
         const val CHAPTER_COMPLETE = "COMPLETE"
         const val CHAPTER_SKIPPED = "SKIPPED"
     }
+}
+
+/**
+ * The titles generation stored on its chapter rows, in chapter order — what
+ * Play lists without re-segmenting the book. Null when there are no rows yet
+ * or any row predates stored titles (v26); the caller plans the book then.
+ */
+internal fun storedChapterTitles(rows: List<AudiobookChapterEntity>): List<String>? {
+    if (rows.isEmpty()) return null
+    return rows.sortedBy { it.chapterIndex }.map { it.title ?: return null }
 }

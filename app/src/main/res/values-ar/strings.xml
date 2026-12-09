@@ -355,4 +355,15 @@
     <string name="show_navigation_labels_option_desc">أظهر تسميات شريط التنقل أسفل الأيقونات</string>
     <string name="horizontal_gesture_disable_scrolling_option">عطّل التمرير</string>
     <string name="horizontal_gesture_disable_scrolling_option_desc">تعطيل تمرير القارئ بالكامل</string>
+    <string name="up_next_continue_saved">متابعة · محفوظ على الهاتف</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="zero">غير متصل · لا كتب قيد القراءة (%1$d)</item>
+        <item quantity="one">غير متصل · كتاب واحد قيد القراءة (%1$d)</item>
+        <item quantity="two">غير متصل · كتابان قيد القراءة (%1$d)</item>
+        <item quantity="few">غير متصل · %1$d كتب قيد القراءة</item>
+        <item quantity="many">غير متصل · %1$d كتابًا قيد القراءة</item>
+        <item quantity="other">غير متصل · %1$d كتاب قيد القراءة</item>
+    </plurals>
+    <string name="up_next_offline_title">أنت غير متصل</string>
+    <string name="up_next_offline_body">الفصول المحفوظة لا تزال تفتح. ستُحمَّل الفصول الجديدة والأغلفة والاقتراحات عند عودة الاتصال.</string>
 </resources>

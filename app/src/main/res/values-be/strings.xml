@@ -144,4 +144,13 @@
     <string name="file_details">Дэталі файла</string>
     <string name="description_changed">Апісанне было паспяхова зменена.</string>
     <string name="path_changed">Шлях да файла быў паспяхова зменены.</string>
+    <string name="up_next_continue_saved">Працягнуць · захавана на тэлефоне</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Па-за сеткай · %1$d кніга ў працэсе</item>
+        <item quantity="few">Па-за сеткай · %1$d кнігі ў працэсе</item>
+        <item quantity="many">Па-за сеткай · %1$d кніг у працэсе</item>
+        <item quantity="other">Па-за сеткай · %1$d кнігі ў працэсе</item>
+    </plurals>
+    <string name="up_next_offline_title">Вы па-за сеткай</string>
+    <string name="up_next_offline_body">Захаваныя раздзелы па-ранейшаму адкрываюцца. Новыя раздзелы, вокладкі і рэкамендацыі загрузяцца, калі вы зноў будзеце ў сетцы.</string>
 </resources>
