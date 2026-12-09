@@ -54,6 +54,7 @@ class AudiobookRepositoryImpl @Inject constructor(
 ) : AudiobookRepository {
 
     private val planner = ChapterPlanner()
+    private val plans = com.skald.domain.audiobook.PlanCache<List<com.skald.domain.audiobook.ChapterPlan>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /**
@@ -65,7 +66,10 @@ class AudiobookRepositoryImpl @Inject constructor(
         withContext(Dispatchers.Default) {
             val text = bookRepository.getText(bookId).getOrElse { emptyList() }
             val analysisChapters = analysisRepository.observeChapters(bookId).first()
-            planner.plan(text, analysisChapters)
+            // Hashing is linear and cheap next to segmenting; it keys the cache
+            // on content so an edited book never reuses an old plan.
+            val fingerprint = 31 * text.hashCode() + analysisChapters.hashCode()
+            plans.getOrPut(bookId, fingerprint) { planner.plan(text, analysisChapters) }
         }
 
     /**
