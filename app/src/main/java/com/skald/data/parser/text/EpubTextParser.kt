@@ -262,7 +262,6 @@ class EpubTextParser @Inject constructor(
         imageEntries: List<ZipEntry>,
         chapterTitleMap: Map<Source, ReaderText.Chapter>?
     ) {
-        // Getting all text
         val content = withContext(Dispatchers.IO) {
             zip.getInputStream(entry)
         }.bufferedReader().use { it.readText() }

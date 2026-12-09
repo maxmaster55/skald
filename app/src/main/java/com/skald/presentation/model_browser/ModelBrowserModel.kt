@@ -382,7 +382,6 @@ class ModelBrowserModel @Inject constructor(
      * - Slow: model is very large (>1GB) but fits
      */
     private fun computeRecommendationTier(file: HuggingFaceFile, deviceRam: Long): RecommendationTier {
-        // Check if model fits
         val maxSafeSize = (deviceRam * 0.8).toLong()  // 80% of available RAM
         if (file.bytes > maxSafeSize) return RecommendationTier.TOO_LARGE
         
@@ -397,7 +396,6 @@ class ModelBrowserModel @Inject constructor(
         // Check if it'''s a large model that might be slow
         if (file.bytes > 1_000_000_000L) return RecommendationTier.SLOW
         
-        // Otherwise compatible
         return RecommendationTier.COMPATIBLE
     }
     

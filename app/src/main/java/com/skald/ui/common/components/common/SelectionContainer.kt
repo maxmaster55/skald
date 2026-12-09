@@ -269,10 +269,7 @@ private class SelectionToolbar(
             }
         }
 
-        // Compose does not expose the selected text, so every action reads it the
-        // way the existing ones do: copy, read the clipboard, put the user's
-        // clipboard back. Ugly, but it is the reader's established mechanism and
-        // duplicating the selection machinery to avoid it would be worse.
+        // Selected text comes via a clipboard round-trip; see docs/adr/0001-selection-text-via-clipboard.md.
         callback.onHighlightRequested = withSelectedText(onCopyRequested, onHighlightRequest)
         callback.onAskAiRequested = withSelectedText(onCopyRequested, onAskAiRequest)
         callback.onSearchNovelRequested = withSelectedText(onCopyRequested, onSearchNovelRequest)

@@ -25,16 +25,13 @@ class ResetCoverImageUseCase @Inject constructor(
         logI(TAG, "Resetting cover image of [$bookId].")
 
         bookRepository.getBook(bookId).mapCatching { book ->
-            // Getting default cover image
             val defaultCoverImage = bookRepository.getDefaultCover(book).getOrThrow()
                 ?: throw NoSuchElementException("Could not find default cover image")
 
-            // Deleting old cover
             book.coverImage?.let { coverImageHandler.deleteCover(it) }?.onFailure {
                 logW(TAG, "Could not delete old cover image with error: ${it.message}")
             }
 
-            // Resetting cover
             val newCoverImage = defaultCoverImage.let {
                 coverImageHandler.saveCover(it).getOrThrow()
             }

@@ -26,7 +26,6 @@ class CanResetCoverImageUseCase @Inject constructor(
         logI(TAG, "Checking if can reset cover image of [$bookId].")
 
         bookRepository.getBook(bookId).mapCatching { book ->
-            // Getting default cover image
             val defaultCoverImage = bookRepository.getDefaultCover(book).getOrThrow()
                 ?: return@mapCatching false
 
@@ -35,7 +34,6 @@ class CanResetCoverImageUseCase @Inject constructor(
                 return@mapCatching true
             }
 
-            // Getting compressed cover images
             val compressedDefaultCoverImage =
                 coverImageHandler.compressCover(defaultCoverImage).getOrThrow()
             val compressedCoverImage = application.contentResolver

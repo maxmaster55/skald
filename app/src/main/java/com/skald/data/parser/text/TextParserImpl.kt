@@ -19,11 +19,9 @@ import javax.inject.Inject
 private const val TAG = "TextParser"
 
 class TextParserImpl @Inject constructor(
-    // Markdown parser (Markdown)
     private val txtTextParser: TxtTextParser,
     private val pdfTextParser: PdfTextParser,
 
-    // Document parser (HTML+Markdown)
     private val epubTextParser: EpubTextParser,
     private val htmlTextParser: HtmlTextParser,
     private val xmlTextParser: XmlTextParser
