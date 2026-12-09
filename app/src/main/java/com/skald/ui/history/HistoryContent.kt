@@ -6,6 +6,7 @@
 
 package com.skald.ui.history
 
+import com.skald.presentation.core.LoadPhase
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -55,7 +56,7 @@ fun HistoryContent(
     listState: LazyListState,
     canScrollBackward: Boolean,
     showSearch: Boolean,
-    isLoading: Boolean,
+    phase: LoadPhase,
     isRefreshing: Boolean,
     historyIsEmpty: Boolean,
     focusRequester: FocusRequester,
@@ -70,7 +71,8 @@ fun HistoryContent(
     dismissDialog: (HistoryEvent.OnDismissDialog) -> Unit,
     navigateToLibrary: (HistoryEvent.OnNavigateToLibrary) -> Unit,
     navigateToBookInfo: (HistoryEvent.OnNavigateToBookInfo) -> Unit,
-    navigateToReader: (HistoryEvent.OnNavigateToReader) -> Unit
+    navigateToReader: (HistoryEvent.OnNavigateToReader) -> Unit,
+    refreshList: (HistoryEvent.OnRefreshList) -> Unit
 ) {
     var showActionMenu by remember { mutableStateOf(false) }
     SetMascotAction(R.string.mascot_action_history_menu) { showActionMenu = true }
@@ -97,7 +99,7 @@ fun HistoryContent(
         listState = listState,
         canScrollBackward = canScrollBackward,
         showSearch = showSearch,
-        isLoading = isLoading,
+        phase = phase,
         isRefreshing = isRefreshing,
         historyIsEmpty = historyIsEmpty,
         focusRequester = focusRequester,
@@ -109,7 +111,9 @@ fun HistoryContent(
         deleteHistoryEntry = deleteHistoryEntry,
         showDeleteWholeHistoryDialog = showDeleteWholeHistoryDialog,
         navigateToBookInfo = navigateToBookInfo,
-        navigateToReader = navigateToReader
+        navigateToReader = navigateToReader,
+        refreshList = refreshList,
+        navigateToLibrary = navigateToLibrary
     )
 
     HistoryBackHandler(

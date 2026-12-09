@@ -8,6 +8,7 @@
 
 package com.skald.presentation.history
 
+import com.skald.presentation.core.LoadPhase
 import androidx.compose.runtime.LaunchedEffect
 import com.skald.presentation.core.DirtyFlag
 import android.os.Parcelable
@@ -102,7 +103,7 @@ object HistoryScreen : Screen, Parcelable {
             dialog = state.value.dialog,
             canScrollBackward = listState.canScrollBackward,
             showSearch = state.value.showSearch,
-            isLoading = state.value.isLoading,
+            phase = state.value.phase,
             isRefreshing = state.value.isRefreshing,
             historyIsEmpty = state.value.history.isEmpty(),
             focusRequester = focusRequester,
@@ -117,7 +118,8 @@ object HistoryScreen : Screen, Parcelable {
             dismissDialog = screenModel::onEvent,
             navigateToLibrary = screenModel::onEvent,
             navigateToBookInfo = screenModel::onEvent,
-            navigateToReader = screenModel::onEvent
+            navigateToReader = screenModel::onEvent,
+            refreshList = screenModel::onEvent
         )
     }
 }

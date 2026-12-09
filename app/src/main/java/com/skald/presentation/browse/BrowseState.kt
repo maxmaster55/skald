@@ -9,6 +9,7 @@ package com.skald.presentation.browse
 import androidx.compose.runtime.Immutable
 import com.skald.core.BottomSheet
 import com.skald.core.Dialog
+import com.skald.presentation.core.LoadPhase
 import com.skald.presentation.browse.model.SelectableFile
 import com.skald.presentation.browse.model.SelectableNullableBook
 
@@ -16,7 +17,8 @@ import com.skald.presentation.browse.model.SelectableNullableBook
 data class BrowseState(
     val files: List<SelectableFile> = emptyList(),
 
-    val isLoading: Boolean = true,
+    /** Where the folder scan is; see [com.skald.presentation.core.LoadMachine]. Empty is Ready with no files. */
+    val phase: LoadPhase = LoadPhase.Loading,
     val isRefreshing: Boolean = false,
 
     val selectedItemsCount: Int = 0,

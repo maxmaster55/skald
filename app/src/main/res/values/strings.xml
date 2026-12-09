@@ -1133,4 +1133,18 @@
     <string name="player_hide_details">Hide details</string>
     <string name="player_error_body">Your place is saved. Press play to try again.</string>
     <string name="player_system_voice">System voice</string>
+    <!-- Stage 5: Discover designed states -->
+    <string name="online_error_title">No catalog answered</string>
+    <string name="online_offline_title">You\'re offline</string>
+    <string name="online_offline_body">Catalogs need a connection. Books you already downloaded are in your library.</string>
+    <string name="browse_empty_title">No books in your folders yet</string>
+    <string name="browse_empty_body">Point Skald at the folders where your EPUB, PDF and TXT files live.</string>
+    <string name="browse_error_title">Couldn\'t read this folder</string>
+    <string name="browse_error_body">Skald lost access to it. Check the folder still exists and grant access again.</string>
+    <string name="browse_scan_settings">Scan settings</string>
+    <string name="history_empty_title">Nothing read yet</string>
+    <string name="history_empty_body">Books you open show up here, grouped by day.</string>
+    <string name="history_open_library">Open library</string>
+    <string name="history_error_title">Couldn\'t load your history</string>
+    <string name="history_error_body">Your reading history could not be read. Your books and progress are safe.</string>
 </resources>

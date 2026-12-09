@@ -20,9 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import com.skald.presentation.browse.BrowseEvent
+import com.skald.presentation.core.LoadPhase
 import com.skald.presentation.browse.model.BrowseLayout
 import com.skald.presentation.browse.model.SelectableFile
-import com.skald.ui.theme.DefaultTransition
 import com.skald.ui.common.components.refresh.BotRefreshIndicator
 
 @OptIn(ExperimentalMaterialApi::class)
@@ -42,9 +42,7 @@ fun BrowseScaffold(
     hasSelectedItems: Boolean,
     selectedItemsCount: Int,
     isRefreshing: Boolean,
-    isLoading: Boolean,
-    dialogHidden: Boolean,
-    filesEmpty: Boolean,
+    phase: LoadPhase,
     showSearch: Boolean,
     searchQuery: String,
     focusRequester: FocusRequester,
@@ -57,7 +55,8 @@ fun BrowseScaffold(
     showFilterBottomSheet: (BrowseEvent.OnShowFilterBottomSheet) -> Unit,
     showAddDialog: (BrowseEvent.OnShowAddDialog) -> Unit,
     updatePinnedPaths: (BrowseEvent.OnUpdatePinnedPaths) -> Unit,
-    navigateToBrowseSettings: (BrowseEvent.OnNavigateToBrowseSettings) -> Unit
+    navigateToBrowseSettings: (BrowseEvent.OnNavigateToBrowseSettings) -> Unit,
+    refreshList: (BrowseEvent.OnRefreshList) -> Unit
 ) {
     Scaffold(
         modifier = Modifier
@@ -92,68 +91,67 @@ fun BrowseScaffold(
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding())
         ) {
-            DefaultTransition(visible = !isLoading) {
-                BrowseLayout(
-                    files = files,
-                    pinnedPaths = pinnedPaths,
-                    layout = layout,
-                    gridSize = gridSize,
-                    autoGridSize = autoGridSize,
-                    listState = listState,
-                    gridState = gridState,
-                    headerContent = { header, pinned ->
-                        BrowseLayoutHeader(
-                            header = header,
-                            pinned = pinned,
-                            pin = {
-                                updatePinnedPaths(
-                                    BrowseEvent.OnUpdatePinnedPaths(
-                                        path = header
-                                    )
-                                )
-                            }
-                        )
-                    },
-                    itemContent = { file, groupFiles ->
-                        BrowseItem(
-                            file = file,
-                            layout = layout,
-                            hasSelectedItems = hasSelectedItems,
-                            onLongClick = {
-                                selectFiles(
-                                    BrowseEvent.OnSelectFiles(
-                                        files = groupFiles
-                                    )
-                                )
-                            },
-                            onClick = {
-                                selectFiles(
-                                    BrowseEvent.OnSelectFiles(
-                                        files = listOf(file)
-                                    )
-                                )
-                            }
-                        )
-                    }
+            val settings = { navigateToBrowseSettings(BrowseEvent.OnNavigateToBrowseSettings) }
+            when (phase) {
+                LoadPhase.Loading -> BrowseLoading()
+                is LoadPhase.Failed -> BrowseError(
+                    detail = phase.detail,
+                    onRetry = { refreshList(BrowseEvent.OnRefreshList(loading = true, hideSearch = false)) },
+                    onScanSettings = settings
                 )
+                LoadPhase.Ready -> if (files.isEmpty()) {
+                    BrowseEmpty(onSetUpScanning = settings)
+                } else {
+                    BrowseLayout(
+                        files = files,
+                        pinnedPaths = pinnedPaths,
+                        layout = layout,
+                        gridSize = gridSize,
+                        autoGridSize = autoGridSize,
+                        listState = listState,
+                        gridState = gridState,
+                        headerContent = { header, pinned ->
+                            BrowseLayoutHeader(
+                                header = header,
+                                pinned = pinned,
+                                pin = {
+                                    updatePinnedPaths(
+                                        BrowseEvent.OnUpdatePinnedPaths(
+                                            path = header
+                                        )
+                                    )
+                                }
+                            )
+                        },
+                        itemContent = { file, groupFiles ->
+                            BrowseItem(
+                                file = file,
+                                layout = layout,
+                                hasSelectedItems = hasSelectedItems,
+                                onLongClick = {
+                                    selectFiles(
+                                        BrowseEvent.OnSelectFiles(
+                                            files = groupFiles
+                                        )
+                                    )
+                                },
+                                onClick = {
+                                    selectFiles(
+                                        BrowseEvent.OnSelectFiles(
+                                            files = listOf(file)
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    )
+                }
             }
 
-            BrowseEmptyPlaceholder(
-                filesEmpty = filesEmpty,
-                dialogHidden = dialogHidden,
-                isLoading = isLoading,
+            BotRefreshIndicator(
                 isRefreshing = isRefreshing,
-                navigateToBrowseSettings = navigateToBrowseSettings
+                refreshState = refreshState
             )
-
-            // Empty-state companion already turns into its working animation
-            // while refreshing — do not stack a second mascot over it.
-            if (!filesEmpty) {
-                BotRefreshIndicator(
-                    isRefreshing = isRefreshing,
-                    refreshState = refreshState
-                )
-            }
         }
     }
 }

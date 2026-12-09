@@ -6,6 +6,7 @@
 
 package com.skald.presentation.browse
 
+import com.skald.presentation.core.LoadPhase
 import android.os.Parcelable
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -102,7 +103,7 @@ object BrowseScreen : Screen, Parcelable {
         ) {
             screenModel.onEvent(
                 BrowseEvent.OnRefreshList(
-                    loading = state.value.isLoading,
+                    loading = state.value.phase is LoadPhase.Loading,
                     hideSearch = false
                 )
             )
@@ -162,9 +163,7 @@ object BrowseScreen : Screen, Parcelable {
             hasSelectedItems = state.value.hasSelectedItems,
             selectedItemsCount = state.value.selectedItemsCount,
             isRefreshing = state.value.isRefreshing,
-            isLoading = state.value.isLoading,
-            dialogHidden = state.value.dialog == null,
-            filesEmpty = state.value.files.isEmpty(),
+            phase = state.value.phase,
             showSearch = state.value.showSearch,
             searchQuery = state.value.searchQuery,
             focusRequester = focusRequester,
@@ -182,7 +181,8 @@ object BrowseScreen : Screen, Parcelable {
             actionAddDialog = screenModel::onEvent,
             updatePinnedPaths = screenModel::onEvent,
             navigateToLibrary = screenModel::onEvent,
-            navigateToBrowseSettings = screenModel::onEvent
+            navigateToBrowseSettings = screenModel::onEvent,
+            refreshList = screenModel::onEvent
         )
     }
 }
