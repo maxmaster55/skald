@@ -19,6 +19,7 @@ import com.skald.ui.library.upnext.UpNextError
 import com.skald.ui.library.upnext.UpNextHeading
 import com.skald.ui.library.upnext.UpNextHero
 import com.skald.ui.library.upnext.UpNextLoading
+import com.skald.ui.library.upnext.UpNextOfflineNotice
 import com.skald.ui.library.upnext.becauseYouRead
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,5 +86,21 @@ class UpNextShotTest {
             onOpenSettings = {},
             initiallyShowDetail = true
         )
+    }
+
+    @Test
+    fun offline() = shoot("UpNext-Offline") {
+        val current = sampleBooks.first()
+        Column(Modifier.padding(top = 8.dp)) {
+            UpNextHeading(inProgress = 4, offline = true, modifier = Modifier.padding(bottom = 10.dp))
+            UpNextOfflineNotice(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp))
+            UpNextHero(
+                history = History(id = 1, book = current, time = NOW - 2 * 3_600_000L),
+                now = NOW,
+                onContinue = {},
+                onDetails = {},
+                offline = true
+            )
+        }
     }
 }

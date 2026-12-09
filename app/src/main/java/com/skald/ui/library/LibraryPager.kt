@@ -6,7 +6,10 @@
 
 package com.skald.ui.library
 
+import com.skald.domain.network.NetworkStatus
+import com.skald.presentation.library.LibraryHome
 import com.skald.presentation.library.LibraryPhase
+import com.skald.presentation.library.showsOfflineHome
 import com.skald.presentation.library.isLoading
 import com.skald.presentation.library.isRefreshing
 import com.skald.ui.common.components.placeholder.EmptyPlaceholder
@@ -35,6 +38,7 @@ import com.skald.ui.library.upnext.UpNextError
 import com.skald.ui.library.upnext.UpNextHeading
 import com.skald.ui.library.upnext.UpNextHero
 import com.skald.ui.library.upnext.UpNextLoading
+import com.skald.ui.library.upnext.UpNextOfflineNotice
 import com.skald.ui.library.upnext.becauseYouRead
 import com.skald.ui.library.upnext.isInProgress
 import com.skald.ui.theme.DefaultTransition
@@ -59,6 +63,7 @@ fun LibraryPager(
     readButton: Boolean,
     showProgress: Boolean,
     phase: LibraryPhase,
+    network: NetworkStatus,
     searchQuery: String,
     selectBook: (LibraryEvent.OnSelectBook) -> Unit,
     navigateToBrowse: (LibraryEvent.OnNavigateToBrowse) -> Unit,
@@ -159,19 +164,27 @@ fun LibraryPager(
                         category.value.isNotEmpty()
                     ) {
                         {
+                            val offline = LibraryHome(phase, network).showsOfflineHome
                             Column(Modifier.fillMaxWidth()) {
                                 UpNextHeading(
                                     inProgress = category.value.count { it.data.isInProgress() },
+                                    offline = offline,
                                     modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
                                 )
+                                if (offline) {
+                                    UpNextOfflineNotice(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp))
+                                }
                                 if (resume != null) {
                                     UpNextHero(
                                         history = resume,
                                         now = System.currentTimeMillis(),
                                         onContinue = { id -> navigateToReader(LibraryEvent.OnNavigateToReader(id)) },
-                                        onDetails = { id -> navigateToBookInfo(LibraryEvent.OnNavigateToBookInfo(id)) }
+                                        onDetails = { id -> navigateToBookInfo(LibraryEvent.OnNavigateToBookInfo(id)) },
+                                        offline = offline
                                     )
-                                    BecauseYouReadRail(
+                                    // Suggestions are an online nicety; offline the
+                                    // notice says they come back with the network.
+                                    if (!offline) BecauseYouReadRail(
                                         current = resume.book,
                                         books = becauseYouRead(resume.book, category.value.map { it.data }),
                                         onOpen = { id -> navigateToBookInfo(LibraryEvent.OnNavigateToBookInfo(id)) }

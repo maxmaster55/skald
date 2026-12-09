@@ -6,6 +6,7 @@
 
 package com.skald.ui.library
 
+import com.skald.domain.network.NetworkStatus
 import com.skald.presentation.library.LibraryPhase
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material.ExperimentalMaterialApi
@@ -42,6 +43,7 @@ fun LibraryContent(
     focusRequester: FocusRequester,
     pagerState: PagerState,
     phase: LibraryPhase,
+    network: NetworkStatus,
     doublePressExit: Boolean,
     categories: List<Category>,
     showDefaultCategory: Boolean,
@@ -119,6 +121,7 @@ fun LibraryContent(
         focusRequester = focusRequester,
         pagerState = pagerState,
         phase = phase,
+        network = network,
         layout = layout,
         gridSize = gridSize,
         autoGridSize = autoGridSize,

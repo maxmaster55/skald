@@ -177,9 +177,13 @@ fun PlayerContent(
                 .padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Artwork(state)
+            // A notice (error, voice fallback) adds a card to the column; shrink
+            // the art then so transport, speed and actions still fit one screen
+            // instead of the speed slider dropping off the bottom edge.
+            val compact = phase is PlayerUiState.Error || phase is PlayerUiState.VoiceFallback
+            Artwork(state, widthFraction = if (compact) 0.34f else 0.5f)
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(if (compact) 16.dp else 28.dp))
             StyledText(
                 text = state.bookTitle,
                 style = MaterialTheme.typography.headlineSmall.copy(
@@ -230,7 +234,7 @@ fun PlayerContent(
             // then the transport deck (scrubber + controls) as one surface,
             // then the secondary knobs. The big gaps are what separate them;
             // inside a zone things sit tight so they read as belonging together.
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(if (compact) 16.dp else 28.dp))
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
@@ -588,10 +592,10 @@ private fun speakerLabel(speaker: com.skald.domain.tts.narration.Speaker): Strin
 }
 
 @Composable
-private fun Artwork(state: NarrationState) {
+private fun Artwork(state: NarrationState, widthFraction: Float = 0.5f) {
     Surface(
         modifier = Modifier
-            .fillMaxWidth(0.5f)
+            .fillMaxWidth(widthFraction)
             .aspectRatio(2f / 3f),
         shape = MaterialTheme.shapes.large,
         tonalElevation = 4.dp,

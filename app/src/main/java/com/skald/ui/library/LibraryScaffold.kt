@@ -6,6 +6,7 @@
 
 package com.skald.ui.library
 
+import com.skald.domain.network.NetworkStatus
 import com.skald.presentation.library.LibraryPhase
 import com.skald.presentation.library.isLoading
 import com.skald.presentation.library.isRefreshing
@@ -48,6 +49,7 @@ fun LibraryScaffold(
     focusRequester: FocusRequester,
     pagerState: PagerState,
     phase: LibraryPhase,
+    network: NetworkStatus,
     refreshState: PullRefreshState,
     layout: LibraryLayout,
     gridSize: Int,
@@ -130,6 +132,7 @@ fun LibraryScaffold(
                 readButton = readButton,
                 showProgress = showProgress,
                 phase = phase,
+                network = network,
                 selectBook = selectBook,
                 navigateToBrowse = navigateToBrowse,
                 navigateToReader = navigateToReader,

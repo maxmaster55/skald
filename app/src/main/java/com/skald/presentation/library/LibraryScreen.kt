@@ -143,6 +143,7 @@ object LibraryScreen : Screen, Parcelable {
             focusRequester = focusRequester,
             pagerState = pagerState,
             phase = state.value.phase,
+            network = state.value.network,
             doublePressExit = settings.doublePressExit.value,
             layout = settings.libraryLayout.value,
             gridSize = settings.libraryGridSize.value,

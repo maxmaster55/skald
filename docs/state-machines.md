@@ -41,7 +41,21 @@ States: `Loading` (first scan, nothing shown) · `Refreshing` (re-scan behind a 
 | Loading/Refreshing | `Failed(hasBooks = false)` | Error | — |
 | Content/Empty/Error | `Loaded`/`Failed` | unchanged (stale) | — |
 
-Invariants: only `Refresh` emits effects; `Loading ⇒ isRefreshing`; settled phases are neither loading
+Connectivity is a second axis: the reducer state is `LibraryHome(phase, network: NetworkStatus)`, with
+`NetworkStatus.Online | Offline` fed from `NetworkMonitor` (a `ConnectivityManager` default-network
+`callbackFlow`) as `Network(status)` events.
+
+| From | Event | To | Effects |
+|---|---|---|---|
+| network = s | `Network(s)` | unchanged | — |
+| any | `Network(Offline)` | network = Offline, phase unchanged | — |
+| Offline, phase settled | `Network(Online)` | network = Online | Scan (background refresh) |
+| Offline, Loading/Refreshing | `Network(Online)` | network = Online | — (scan already running) |
+
+`showsOfflineHome` = Offline ∧ phase ∈ {Content, Refreshing}: cached list + offline notice, no suggestions rail.
+
+Invariants: only `Refresh` and a reconnect emit effects; the network never changes the phase;
+`Loading ⇒ isRefreshing`; settled phases are neither loading
 nor refreshing. Superseded scans are still cancelled by `refreshJob.cancelAndJoin()` under `refreshMutex`.
 Render: `Error` → `EmptyPlaceholder` with the message; the rest keep the existing pager/placeholder.
 
@@ -171,7 +185,7 @@ for when the Direction A screens land.
 | states.md | Current code |
 |---|---|
 | Up Next `Loading` / `Empty` / `Content` / `Error` | `LibraryPhase.Loading` / `Empty` / `Content` / `Error` (`Refreshing` has no counterpart) |
-| Up Next `Offline` | none yet |
+| Up Next `Offline` | `LibraryHome.showsOfflineHome` (`NetworkStatus.Offline` over `Content`/`Refreshing`) |
 | Novel `Loading` / `Content` / `Error` | `BookInfoLoad.Loading` / `Content`; source errors live in `CandidateSearch` |
 | Novel `SourceDisabled` / source `Error` | `CatalogPhase.SourceDisabled` / `Failed` |
 | Novel `Downloading` | none yet (download progress still `busy`/`downloading` flags) |
