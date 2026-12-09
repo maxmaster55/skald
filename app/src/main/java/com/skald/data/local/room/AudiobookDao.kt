@@ -78,4 +78,10 @@ interface AudiobookDao {
 
     @Query("DELETE FROM AudiobookChapterEntity WHERE audiobookId = :audiobookId")
     suspend fun deleteChapters(audiobookId: Long)
+
+    @Query(
+        "DELETE FROM AudiobookChapterEntity WHERE audiobookId IN " +
+            "(SELECT id FROM AudiobookEntity WHERE bookId = :bookId)"
+    )
+    suspend fun deleteChaptersForBook(bookId: Int)
 }

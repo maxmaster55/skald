@@ -64,7 +64,7 @@ class GenderInferrer(private val locale: Locale = Locale.ENGLISH) {
     }
 
     private fun gazetteerGender(name: String): Gender? {
-        val first = name.trim().substringAfterLast(' ').lowercase(locale)
+        val first = name.trim().substringBefore(' ').lowercase(locale)
         return when (first) {
             in MALE_NAMES -> Gender.MALE
             in FEMALE_NAMES -> Gender.FEMALE

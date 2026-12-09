@@ -44,6 +44,8 @@ object ChapterDetector {
     private val NUMBERED = Regex("^\\s*(\\d{1,3})\\s*[.:)]?\\s*(.{0,60})$")
 
     /** Sentence-ending punctuation: a heading almost never has it. */
+    private val WHITESPACE = Regex("\\s+")
+
     private val SENTENCE_END = Regex("[.!?…,;:\"'’”]\\s*$")
 
     /**
@@ -93,7 +95,7 @@ object ChapterDetector {
     /** ALL CAPS or Title Case, short, no trailing punctuation: a display heading. */
     private fun isTitleCase(line: String): Boolean {
         if (line.length > 60) return false
-        val words = line.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val words = line.split(WHITESPACE).filter { it.isNotBlank() }
         if (words.isEmpty() || words.size > 8) return false
         val letters = line.count { it.isLetter() }
         if (letters < 3) return false
@@ -109,5 +111,5 @@ object ChapterDetector {
     }
 
     private fun String.wordCount(): Int =
-        split(Regex("\\s+")).count { it.isNotBlank() }
+        split(WHITESPACE).count { it.isNotBlank() }
 }

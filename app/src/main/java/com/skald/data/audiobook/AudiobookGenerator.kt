@@ -210,7 +210,8 @@ class AudiobookGenerator @Inject constructor(
                         currentChapter = -1,
                         durationMs = durationMs,
                         estimatedBytes = estimatedBytes,
-                        status = AudiobookStatus.GENERATING
+                        status = AudiobookStatus.GENERATING,
+                        estimatedDurationMs = estimatedDurationMs
                     )
                     continue
                 }
@@ -267,7 +268,8 @@ class AudiobookGenerator @Inject constructor(
                             currentChapter = plan.index,
                             durationMs = durationMs,
                             estimatedBytes = estimatedBytes,
-                            status = AudiobookStatus.GENERATING
+                            status = AudiobookStatus.GENERATING,
+                            estimatedDurationMs = estimatedDurationMs
                         )
                     }
                     render = ChapterRenderMachine.reduce(render, ChapterRenderEvent.Finished)
@@ -303,7 +305,8 @@ class AudiobookGenerator @Inject constructor(
                         currentChapter = -1,
                         durationMs = durationMs,
                         estimatedBytes = estimatedBytes,
-                        status = AudiobookStatus.GENERATING
+                        status = AudiobookStatus.GENERATING,
+                        estimatedDurationMs = estimatedDurationMs
                     )
                 } catch (e: CancellationException) {
                     writer.abort()
@@ -473,9 +476,9 @@ class AudiobookGenerator @Inject constructor(
         currentChapter: Int,
         durationMs: Long,
         estimatedBytes: Long,
-        status: AudiobookStatus
+        status: AudiobookStatus,
+        estimatedDurationMs: Long
     ) {
-        val estimatedDurationMs = plans.sumOf { AudiobookMath.estimateDurationMs(it.charCount) }
         _progress.value = AudiobookProgress(
             bookId = book.id,
             status = status,

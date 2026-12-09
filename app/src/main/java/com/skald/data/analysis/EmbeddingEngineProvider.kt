@@ -115,6 +115,9 @@ class EmbeddingEngineProvider @Inject constructor(
      *   - NnApiEmbeddingEngine (TFLite via NNAPI) for MiniLM-L6
      *   - HashingEmbeddingEngine (no model) as fallback
      */
+    // Synchronized: search and the analysis worker call this concurrently, and an
+    // unguarded check-then-create built two native engines and leaked one.
+    @Synchronized
     fun engine(use: Use = Use.INTERACTIVE): EmbeddingEngine {
         val model = selectedModel
         // The built-in engine is a deliberate choice, not only a fallback — and

@@ -40,17 +40,7 @@ class WavWriter(
 
     /** Convert [samples] to 16-bit PCM and append. */
     fun write(samples: FloatArray) {
-        val shorts = ShortArray(samples.size)
-        for (i in samples.indices) {
-            val clamped = samples[i].coerceIn(-1f, 1f)
-            shorts[i] = (clamped * Short.MAX_VALUE).toInt().toShort()
-        }
-        val bytes = ByteArray(shorts.size * 2)
-        for (i in shorts.indices) {
-            bytes[i * 2] = (shorts[i].toInt() and 0xFF).toByte()
-            bytes[(i * 2) + 1] = ((shorts[i].toInt() shr 8) and 0xFF).toByte()
-        }
-        output.write(bytes)
+        output.write(pcm16(samples))
         samplesWritten += samples.size.toLong()
     }
 
@@ -124,4 +114,15 @@ object WavHeader {
             buffer[offset + i] = ((value shr (i * 8)) and 0xFF).toByte()
         }
     }
+}
+
+/** Little-endian 16-bit PCM in one pass and one buffer. */
+internal fun pcm16(samples: FloatArray): ByteArray {
+    val bytes = ByteArray(samples.size * 2)
+    for (i in samples.indices) {
+        val value = (samples[i].coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt()
+        bytes[i * 2] = (value and 0xFF).toByte()
+        bytes[i * 2 + 1] = ((value shr 8) and 0xFF).toByte()
+    }
+    return bytes
 }

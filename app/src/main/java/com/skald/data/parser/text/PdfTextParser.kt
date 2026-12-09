@@ -64,7 +64,7 @@ class PdfTextParser @Inject constructor(
                 yield()
 
                 if (c == ' ') {
-                    oldText[index - 1] != ' '
+                    index == 0 || oldText[index - 1] != ' '
                 } else {
                     true
                 }

@@ -101,4 +101,19 @@ class ChapterPlannerTest {
         )
         assertEquals(planner.plan(text), planner.plan(text))
     }
+
+    @Test
+    fun indicesStayContiguousWhenAnEmptyChapterIsDropped() {
+        val plans = planner.plan(
+            readerText(
+                "One" to "",
+                null to "The lantern guttered.",
+                "" to "",
+                "Three" to "",
+                null to "Mara stepped forward."
+            )
+        )
+        // Generator names files by index, player resolves by position: they must match.
+        assertEquals(plans.indices.toList(), plans.map { it.index })
+    }
 }
