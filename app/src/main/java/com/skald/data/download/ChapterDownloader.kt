@@ -215,10 +215,20 @@ class ChapterDownloader @Inject constructor(
     }
 
     /** Refreshes the source's chapter list for a shelved book. */
-    suspend fun refresh(book: OnlineBook): List<OnlineChapterEntity> {
-        val chapters = repository.chapters(book).getOrNull() ?: return dao.forBook(keyOf(book))
-        return store(book, chapters)
-    }
+    suspend fun refresh(book: OnlineBook): List<OnlineChapterEntity> =
+        refreshChecked(book).getOrElse { dao.forBook(keyOf(book)) }
+
+    /** Like [refresh], but a source that did not answer is a failure, not the stale list. */
+    suspend fun refreshChecked(book: OnlineBook): Result<List<OnlineChapterEntity>> =
+        repository.chapters(book).map { store(book, it) }
+
+    fun sourceName(book: OnlineBook): String = repository.displayName(book.sourceId)
+
+    fun sourceEnabled(book: OnlineBook): Boolean = repository.isEnabled(book.sourceId)
+
+    /** Every known chapter of a shelved book, downloaded or not; empty for ordinary files. */
+    suspend fun chaptersFor(bookId: Int): List<OnlineChapterEntity> =
+        dao.anyForBookId(bookId)?.let { dao.forBook(it.bookKey) }.orEmpty()
 
     /**
      * The library's progress is measured against the file, so a book that just

@@ -48,6 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skald.R
+import com.skald.presentation.book_info.CatalogPhase
+import com.skald.ui.states.SourceNotice
+import com.skald.presentation.book_info.isRefreshing
+import com.skald.ui.navigator.LocalNavigator
+import com.skald.presentation.settings.BrowseSettingsScreen
 import com.skald.presentation.book_info.OnlineChaptersModel
 import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.common.components.placeholder.EmptyPlaceholder
@@ -114,7 +119,7 @@ fun OnlineChaptersTabContent(bookId: Int) {
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                if (state.refreshing) {
+                if (state.catalog.isRefreshing) {
                     CircularProgressIndicator(Modifier.size(18.dp))
                 } else {
                     IconButton(onClick = model::refresh) {
@@ -128,12 +133,25 @@ fun OnlineChaptersTabContent(bookId: Int) {
             }
         }
 
+        (state.catalog as? CatalogPhase.Failed ?: state.catalog as? CatalogPhase.SourceDisabled)?.let { notice ->
+            item(key = "catalog-notice") {
+                val navigator = LocalNavigator.current
+                SourceNotice(
+                    phase = notice,
+                    onRetry = model::refresh,
+                    onOpenSources = { navigator.push(BrowseSettingsScreen) },
+                    onDismiss = model::dismissNotice,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+        }
+
         if (state.chapters.isEmpty()) {
             item(key = "catalog-empty") {
                 EmptyPlaceholder(
                     modifier = Modifier.fillParentMaxSize(),
                     message = stringResource(
-                        if (state.refreshing) R.string.online_chapters_refreshing
+                        if (state.catalog.isRefreshing) R.string.online_chapters_refreshing
                         else R.string.online_chapters_empty
                     ),
                     icon = rememberVectorPainter(Icons.Outlined.CloudDownload)

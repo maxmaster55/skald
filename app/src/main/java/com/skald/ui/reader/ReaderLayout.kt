@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -96,6 +97,9 @@ fun pageStartIndex(page: Int, pageStarts: IntArray): Int =
 fun pageOfIndex(index: Int, pageStarts: IntArray): Int =
     pageStarts.count { it <= index }
 
+/** Card shown after the last saved line (online novels only). */
+val LocalReaderEndCard = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+
 @Composable
 fun ReaderLayout(
     text: List<ReaderText>,
@@ -156,6 +160,7 @@ fun ReaderLayout(
     searchSelection: (ReaderEvent.OnSearchSelection) -> Unit,
     showHighlight: (ReaderEvent.OnShowHighlight) -> Unit
 ) {
+    val endCard = LocalReaderEndCard.current
     // A highlight can span paragraphs, so it is indexed under every one it
     // touches. Built once per change rather than scanned per paragraph, which
     // matters on a book with hundreds of highlights.
@@ -333,6 +338,11 @@ fun ReaderLayout(
                                         renderEntry(index, entry)
                                     }
                                 }
+                            }
+                        }
+                        if (endCard != null && text.isNotEmpty()) {
+                            item(key = "end-card") {
+                                Box(Modifier.padding(horizontal = sidePadding, vertical = 24.dp)) { endCard() }
                             }
                         }
                     }

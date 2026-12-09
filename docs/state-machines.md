@@ -64,6 +64,25 @@ Invariants: progress is read/written only in `Reading` (`isReading` guards `upda
 Render: `Empty`/`Error` → `ReaderErrorPlaceholder`; `Loading`/`Reading` → `ReaderScaffold`.
 Behaviour change: a parser exception now lands in `Error` instead of leaving the spinner forever.
 
+Online novels add the end-of-saved-text states (`ReaderState.online` set; others never see them):
+`EndOfAvailable` · `FetchingChapter(position)` · `ChapterError(position, UIText)`.
+
+| From | Event | To | Effects |
+|---|---|---|---|
+| Reading | `ReachedEnd` (last item visible) | EndOfAvailable | — |
+| EndOfAvailable/ChapterError | `LeftEnd` | Reading | — |
+| EndOfAvailable/ChapterError | `FetchChapter(p)` | FetchingChapter(p) | DownloadChapter(p) |
+| FetchingChapter(p) | `ChapterFetched` | Loading | ReopenAt(p) |
+| FetchingChapter(p) | `ChapterFailed(p, msg)` | ChapterError(p, msg) | — |
+| FetchingChapter(p) | `ChapterFailed(q ≠ p)` | unchanged (stale) | — |
+| ChapterError | `BackToSaved` | Reading | — |
+| EndOfAvailable | `Failed(msg)` | Error | ShowSystemBars |
+
+Invariants: one fetch at a time; `EndOfAvailable` keeps saving progress, `FetchingChapter`/`ChapterError`
+do not; every phase but `Empty`/`Error` shows the text (`showsText`). Render: `ReaderEndCard` is the
+list's last item — caught up, "N more chapters online" with Read ch. N, a fetching row, or the chapter
+error with Try again / Back to ch. N and the raw cause behind Details.
+
 Progress save effect (`CoalescingWriter`): `Idle` · `Pending(book, timer)`. Scroll stops, slider frames and
 chapter jumps `submit` → Pending (timer restarts); the timer (1 s quiet) or `flush` → one write of the newest
 book → Idle. `OnSaveProgress` (screen `ON_STOP`), `OnLeave` and opening another book flush. A write marks the
@@ -86,6 +105,23 @@ States: `Loading` · `Searching` · `Content` · `Empty`. Side machine `Analysis
 Invariants: only chapters arriving under a query emit effects; an empty answer before the list arrives
 never claims "no chapters". Render: `Loading` → skeleton rows, `Searching` → progress bar over the old list,
 `Empty` → empty message, `Content` → list. The analysis card shows only once `AnalysisStatus.Loaded`.
+
+## Novel page — source link: `CatalogMachine`
+
+States: `Idle` · `Refreshing(source)` · `Failed(source, UIText)` · `SourceDisabled(source)`. Replaces the
+`refreshing` flag on `OnlineChaptersState`.
+
+| From | Event | To | Effects |
+|---|---|---|---|
+| Refreshing | `Refresh` | unchanged | — |
+| other | `Refresh(enabled = false)` | SourceDisabled | — |
+| other | `Refresh(enabled = true)` | Refreshing | AskSource |
+| Refreshing | `Refreshed` / `RefreshFailed(msg)` | Idle / Failed | — |
+| Failed/SourceDisabled | `Dismiss` | Idle | — |
+
+Invariants: a switched-off source is never asked; late answers outside `Refreshing` change nothing; saved
+chapters open in every phase. Render: `SourceNotice` above the chapter list — switched off → Open Sources
+(Settings › Browse) / Not now; failed → Try again / Not now with the raw cause behind Details.
 
 ## Novel page — book info: `BookInfoMachine` + `CandidateSearchMachine`
 
@@ -137,9 +173,11 @@ for when the Direction A screens land.
 | Up Next `Loading` / `Empty` / `Content` / `Error` | `LibraryPhase.Loading` / `Empty` / `Content` / `Error` (`Refreshing` has no counterpart) |
 | Up Next `Offline` | none yet |
 | Novel `Loading` / `Content` / `Error` | `BookInfoLoad.Loading` / `Content`; source errors live in `CandidateSearch` |
-| Novel `Downloading` / `SourceDisabled` | none yet (online chapters still boolean flags) |
-| Reader `Loading` / `Reading` / `ChapterError` | `ReaderPhase.Loading` / `Reading` / `Error` |
-| Reader `EndOfChapters` | none (`ReaderPhase.Empty` = chapter with no text) |
+| Novel `SourceDisabled` / source `Error` | `CatalogPhase.SourceDisabled` / `Failed` |
+| Novel `Downloading` | none yet (download progress still `busy`/`downloading` flags) |
+| Reader `Loading` / `Reading` | `ReaderPhase.Loading` / `Reading` |
+| Reader `ChapterError` | `ReaderPhase.ChapterError` (book-level failure stays `Error`) |
+| Reader `EndOfChapters` | `ReaderPhase.EndOfAvailable` (+ `FetchingChapter`) |
 | Player `PreparingVoice` / `Playing` / `Paused` | `PlayerUiState.Preparing` / `Playing` / `Paused` |
 | Player `BufferingNext` / `VoiceError` | `Preparing` between chapters / `PlayerUiState.Error` |
 

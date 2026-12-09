@@ -38,6 +38,10 @@ class OnlineSourceRepositoryImpl @Inject constructor(
     // id here would hand a fresh reader whatever site sorts first alphabetically.
     override val sources: List<String> = sourcesById.keys.toList()
 
+    override fun displayName(sourceId: String): String = sourcesById[sourceId]?.name ?: sourceId
+
+    override fun isEnabled(sourceId: String): Boolean = sourcesById[sourceId]?.isEnabled == true
+
     override fun search(sourceId: String, query: String): Flow<Result<List<OnlineBook>>> = flow {
         emit(resolve(sourceId).search(query))
     }.flowOn(Dispatchers.IO).catch { e ->

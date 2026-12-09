@@ -13,6 +13,7 @@ import com.skald.data.download.ChapterDownloadService
 import com.skald.data.download.ChapterDownloader
 import com.skald.data.local.dto.OnlineChapterEntity
 import com.skald.data.local.room.BookDatabase
+import com.skald.core.ui.UIText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +31,8 @@ data class OnlineChaptersState(
     val busy: Int? = null,
     /** A batch download is running in [ChapterDownloadService] for this book. */
     val downloading: Boolean = false,
-    /** Asking the source for chapters published since the last check. */
-    val refreshing: Boolean = false
+    /** The link to the source: fresh, re-asking, failed or switched off. */
+    val catalog: CatalogPhase = CatalogPhase.Idle
 ) {
     val downloaded: Int get() = chapters.count { it.downloaded }
     val missing: List<Int> get() = chapters.filterNot { it.downloaded }.map { it.position }
@@ -114,11 +115,34 @@ class OnlineChaptersModel @Inject constructor(
 
     /** Re-asks the source for chapters published since the last check. */
     fun refresh() {
-        if (_state.value.refreshing) return
         viewModelScope.launch(Dispatchers.Default) {
-            _state.update { it.copy(refreshing = true) }
-            downloader.onlineBookFor(bookId)?.let { downloader.refresh(it) }
-            _state.update { it.copy(refreshing = false) }
+            // A book with no online link has no source to ask.
+            val book = downloader.onlineBookFor(bookId) ?: return@launch
+            val event = CatalogEvent.Refresh(downloader.sourceName(book), downloader.sourceEnabled(book))
+            if (dispatch(event).isEmpty()) return@launch
+            val result = downloader.refreshChecked(book)
+            dispatch(
+                result.fold(
+                    onSuccess = { CatalogEvent.Refreshed },
+                    onFailure = { CatalogEvent.RefreshFailed(UIText.StringValue(it.message ?: it.javaClass.simpleName)) }
+                )
+            )
         }
+    }
+
+    /** "Not now" on the source notice. */
+    fun dismissNotice() {
+        dispatch(CatalogEvent.Dismiss)
+    }
+
+    /** Steps the catalog machine; returns the effects it asked for. */
+    private fun dispatch(event: CatalogEvent): List<CatalogEffect> {
+        var effects: List<CatalogEffect> = emptyList()
+        _state.update {
+            val t = CatalogMachine.reduce(it.catalog, event)
+            effects = t.effects
+            it.copy(catalog = t.state)
+        }
+        return effects
     }
 }

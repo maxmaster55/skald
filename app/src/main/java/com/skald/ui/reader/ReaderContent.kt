@@ -6,7 +6,10 @@
 
 package com.skald.ui.reader
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.skald.presentation.reader.ReaderOnline
 import com.skald.presentation.reader.ReaderPhase
+import com.skald.ui.states.ReaderEndCard
 import com.skald.presentation.reader.ReaderMachine
 import com.skald.presentation.reader.isLoading
 import androidx.compose.foundation.layout.PaddingValues
@@ -130,7 +133,10 @@ fun ReaderContent(
     dismissDrawer: (ReaderEvent.OnDismissDrawer) -> Unit,
     navigateToBookInfo: (ReaderEvent.OnNavigateToBookInfo) -> Unit,
     navigateBack: (ReaderEvent.OnNavigateBack) -> Unit,
-    onProgressIndexChange: suspend (Int) -> Unit
+    onProgressIndexChange: suspend (Int) -> Unit,
+    online: ReaderOnline? = null,
+    readNextChapter: () -> Unit = {},
+    backToSaved: () -> Unit = {}
 ) {
     ReaderBottomSheet(
         bottomSheet = bottomSheet,
@@ -146,7 +152,21 @@ fun ReaderContent(
             navigateBack = navigateBack
         )
 
-        ReaderPhase.Loading, ReaderPhase.Reading -> {
+        else -> CompositionLocalProvider(
+            LocalReaderEndCard provides online?.let { info ->
+                @Composable {
+                    ReaderEndCard(
+                        phase = phase,
+                        lastChapter = info.saved,
+                        known = info.known,
+                        source = info.source,
+                        onReadNext = readNextChapter,
+                        onBackToSaved = backToSaved,
+                        onBackToNovel = { navigateToBookInfo(ReaderEvent.OnNavigateToBookInfo(changePath = false)) }
+                    )
+                }
+            }
+        ) {
         ReaderScaffold(
             book = book,
             text = text,

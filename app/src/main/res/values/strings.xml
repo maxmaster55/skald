@@ -1089,4 +1089,26 @@
     <string name="up_next_open_settings">Open Settings</string>
     <string name="state_show_details">Details</string>
     <string name="state_hide_details">Hide details</string>
+
+    <!-- Online novel states (novel page source notice, reader end card) -->
+    <string name="source_disabled_title">%1$s is switched off</string>
+    <string name="source_disabled_body">%1$s needs an API key before Skald can check it for new chapters. Saved chapters still open.</string>
+    <string name="source_open_sources">Open Sources</string>
+    <string name="source_not_now">Not now</string>
+    <string name="source_failed_title">Couldn\'t reach %1$s</string>
+    <string name="source_failed_body">The chapter list may be out of date. Saved chapters still open.</string>
+    <string name="reader_end_of_chapter">End of ch. %1$d</string>
+    <string name="reader_fetching_chapter">Getting ch. %1$d from %2$s…</string>
+    <string name="reader_chapter_error_title">Ch. %1$d didn\'t load</string>
+    <string name="reader_chapter_error_body">%1$s didn\'t send the chapter. Your place is saved.</string>
+    <string name="reader_back_to_chapter">Back to ch. %1$d</string>
+    <plurals name="reader_more_online_title">
+        <item quantity="one">%1$d more chapter online</item>
+        <item quantity="other">%1$d more chapters online</item>
+    </plurals>
+    <string name="reader_more_online_body">Skald saves the next one from %1$s when you open it.</string>
+    <string name="reader_read_chapter">Read ch. %1$d</string>
+    <string name="reader_back_to_novel">Back to novel</string>
+    <string name="reader_caught_up_title">You\'re caught up</string>
+    <string name="reader_caught_up_body">Chapter %1$d is the newest one on %2$s. New chapters show on Up next when Skald finds them.</string>
 </resources>

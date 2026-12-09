@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -374,6 +375,16 @@ data class ReaderScreen(
                 )
             )
         }
+        // The end card is the list's last item: seeing the end of the list means
+        // the reader reached the last saved line of an online novel.
+        LaunchedEffect(listState) {
+            androidx.compose.runtime.snapshotFlow {
+                !state.value.phase.isLoading && listState.layoutInfo.totalItemsCount > 0 &&
+                    !listState.canScrollForward
+            }
+                .distinctUntilChanged()
+                .collect { atEnd -> screenModel.onEvent(ReaderEvent.OnEndVisible(atEnd)) }
+        }
         LaunchedEffect(listState) {
             screenModel.updateProgress(listState)
         }
@@ -539,7 +550,10 @@ data class ReaderScreen(
             dismissDrawer = screenModel::onEvent,
             navigateBack = screenModel::onEvent,
             navigateToBookInfo = screenModel::onEvent,
-            onProgressIndexChange = { index -> screenModel.commitProgress(index) }
+            onProgressIndexChange = { index -> screenModel.commitProgress(index) },
+            online = state.value.online,
+            readNextChapter = { screenModel.onEvent(ReaderEvent.OnReadNextChapter) },
+            backToSaved = { screenModel.onEvent(ReaderEvent.OnBackToSaved) }
         )
     }
 }

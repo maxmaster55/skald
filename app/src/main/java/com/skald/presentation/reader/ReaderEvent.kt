@@ -19,6 +19,15 @@ sealed class ReaderEvent {
 
     data object OnRestoreScroll : ReaderEvent()
 
+    /** The last saved line is on screen ([atEnd]) or scrolled away from. */
+    data class OnEndVisible(val atEnd: Boolean) : ReaderEvent()
+
+    /** Fetch the next chapter from the source (also Try again). */
+    data object OnReadNextChapter : ReaderEvent()
+
+    /** Leave a chapter error and keep reading what is saved. */
+    data object OnBackToSaved : ReaderEvent()
+
     data class OnMenuVisibility(
         val show: Boolean,
         val saveCheckpoint: Boolean
