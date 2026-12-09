@@ -254,8 +254,8 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
         element.select("br").after("\n")
         element.select("p, div, h1, h2, h3, h4, h5, h6, li").after("\n\n")
         return element.wholeText()
-            .replace(Regex("[ \\t\\u00a0]+"), " ")
-            .replace(Regex("\n{3,}"), "\n\n")
+            .replace(INLINE_SPACE, " ")
+            .replace(BLANK_RUN, "\n\n")
             .trim()
     }
 
@@ -355,6 +355,8 @@ abstract class HtmlSource(protected val config: SiteConfig) : OnlineSource {
     private fun hostKey(url: URL): String = url.host.lowercase().removePrefix("www.")
 
     private companion object {
+        private val INLINE_SPACE = Regex("[ \\t\\u00a0]+")
+        private val BLANK_RUN = Regex("\n{3,}")
         /** Whole-novel downloads stop here; nothing legitimate on these sites is longer. */
         const val MAX_CHAPTERS = 2000
         val IMAGE_ATTRS = listOf("data-lazy-src", "data-src", "data-original", "src", "data-lazy-srcset", "srcset")

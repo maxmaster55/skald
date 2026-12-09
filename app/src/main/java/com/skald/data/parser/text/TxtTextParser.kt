@@ -77,6 +77,8 @@ class TxtTextParser @Inject constructor(
             emit(readerText.toList())
             logI(TAG, "Successfully finished streaming TXT parsing.")
         } catch (e: Exception) {
+            // Leaving the reader cancels this flow; that is not a parse error.
+            if (e is kotlinx.coroutines.CancellationException) throw e
             logE(TAG, "Could not stream-parse text with message: ${e.message}.")
         }
     }.flowOn(Dispatchers.IO)

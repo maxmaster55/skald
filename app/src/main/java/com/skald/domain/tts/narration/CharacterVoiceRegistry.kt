@@ -71,6 +71,10 @@ class CharacterVoiceRegistry(
         if (dialoguePool.isEmpty()) return narratorVoiceId
         val used = assignments.values.toSet()
         return dialoguePool.firstOrNull { it != unknownVoiceId && it !in used }
-            ?: dialoguePool[assignments.size % dialoguePool.size]
+            ?: dialoguePool.filter { it != unknownVoiceId }.let { named ->
+                // Reuse a voice once all are taken, but never the "unknown speaker"
+                // one, or a named character would sound like anonymous dialogue.
+                if (named.isEmpty()) narratorVoiceId else named[assignments.size % named.size]
+            }
     }
 }

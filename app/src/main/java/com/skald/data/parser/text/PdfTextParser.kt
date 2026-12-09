@@ -60,9 +60,9 @@ class PdfTextParser @Inject constructor(
             yield()
 
             val readerText = mutableListOf<ReaderText>()
+            // No yield per character: a suspension check per char made the
+            // collapse pass cost more than the extraction itself.
             val text = oldText.filterIndexed { index, c ->
-                yield()
-
                 if (c == ' ') {
                     index == 0 || oldText[index - 1] != ' '
                 } else {
