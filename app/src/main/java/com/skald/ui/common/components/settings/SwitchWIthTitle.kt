@@ -6,28 +6,22 @@
 
 package com.skald.ui.common.components.settings
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.skald.ui.common.components.common.StyledText
+import com.skald.ui.common.components.settings_row.RowPosition
+import com.skald.ui.common.components.settings_row.RowTrailing
+import com.skald.ui.common.components.settings_row.SettingsRow
 import com.skald.ui.common.helpers.LocalSettings
 
+/**
+ * A toggle setting, drawn as the shared Setting Row so every settings page
+ * reads the same. [horizontalPadding] and [verticalPadding] place the row card.
+ */
 @Composable
 fun SwitchWithTitle(
     modifier: Modifier = Modifier,
@@ -40,48 +34,15 @@ fun SwitchWithTitle(
 ) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalSettings.current.hapticFeedback.value
-
-    Row(
-        modifier = modifier
-            .clickable {
-                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                onClick()
-            }
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            StyledText(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            )
-            description?.let {
-                StyledText(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                )
-            }
+    SettingsRow(
+        title = title,
+        subtitle = description?.takeIf { it.isNotBlank() },
+        position = RowPosition.Only,
+        trailing = RowTrailing.Toggle(selected),
+        modifier = modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding / 2),
+        onClick = {
+            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+            onClick()
         }
-
-        if (description.isNullOrBlank()) {
-            Spacer(modifier = Modifier.width(18.dp))
-            VerticalDivider(
-                modifier = Modifier.height(34.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.width(18.dp))
-        Switch(
-            checked = selected,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.secondary,
-                checkedTrackColor = MaterialTheme.colorScheme.secondaryContainer,
-            )
-        )
-    }
+    )
 }

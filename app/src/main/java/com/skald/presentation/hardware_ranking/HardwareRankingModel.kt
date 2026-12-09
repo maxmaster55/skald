@@ -44,7 +44,7 @@ data class HardwareRankingState(
     val rankedByJob: Map<ComputeJob, List<RankedResult>> = emptyMap(),
     /** Downloaded but never measured — shown separately, never scored. */
     val untested: List<Pair<String, ComputeJob>> = emptyList(),
-    val benchmarking: Boolean = false
+    val sweep: Sweep = Sweep.Idle
 )
 
 /**
@@ -65,12 +65,12 @@ class HardwareRankingModel @Inject constructor(
     private val mascotStatus: MascotStatusController
 ) : ViewModel() {
 
-    private val benchmarking = MutableStateFlow(false)
+    private val sweep = MutableStateFlow<Sweep>(Sweep.Idle)
 
     val state: StateFlow<HardwareRankingState> = combine(
         computeReports.reports,
-        benchmarking
-    ) { reports, busy ->
+        sweep
+    ) { reports, current ->
         val labelled = reports.values.map { report ->
             RankedResult(labelFor(report), report)
         }
@@ -90,33 +90,41 @@ class HardwareRankingModel @Inject constructor(
                     results.sortedBy { it.report.winner?.msPerOp ?: Double.MAX_VALUE }
                 },
             untested = untestedEmbeddings + untestedGeneration,
-            benchmarking = busy
+            sweep = current
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HardwareRankingState())
 
     /** Same sweep AiSettingsModel.runBenchmark runs — one shared cache, two views onto it. */
-    fun runBenchmark() = viewModelScope.launch {
-        val token = mascotStatus.begin(MascotOperation.HARDWARE_TEST)
-        benchmarking.value = true
-        try {
-            withContext(Dispatchers.IO) {
-                embeddings.choices()
-                    .filter { embeddings.isInstalled(it) && it.requiresDownload }
-                    .forEach { model -> runCatching { embeddings.probe(model) } }
-                runCatching { embeddings.engine().embed(PROBE_TEXT) }
-                runCatching { analyzers.probeAllGenerationModels() }
-                runCatching { ttsEngines.probeAllInstalled() }
+    fun runBenchmark() {
+        if (dispatch(SweepEvent.Start).none { it == SweepEffect.Run }) return
+        viewModelScope.launch {
+            val token = mascotStatus.begin(MascotOperation.HARDWARE_TEST)
+            try {
+                withContext(Dispatchers.IO) {
+                    embeddings.choices()
+                        .filter { embeddings.isInstalled(it) && it.requiresDownload }
+                        .forEach { model -> runCatching { embeddings.probe(model) } }
+                    runCatching { embeddings.engine().embed(PROBE_TEXT) }
+                    runCatching { analyzers.probeAllGenerationModels() }
+                    runCatching { ttsEngines.probeAllInstalled() }
+                }
+                mascotStatus.success(token)
+                dispatch(SweepEvent.Finished)
+            } catch (cancelled: CancellationException) {
+                mascotStatus.cancel(token)
+                dispatch(SweepEvent.Finished)
+                throw cancelled
+            } catch (failure: Exception) {
+                mascotStatus.error(token)
+                dispatch(SweepEvent.Failed(failure.message ?: failure::class.java.name))
             }
-            mascotStatus.success(token)
-        } catch (cancelled: CancellationException) {
-            mascotStatus.cancel(token)
-            throw cancelled
-        } catch (failure: Throwable) {
-            mascotStatus.error(token)
-            throw failure
-        } finally {
-            benchmarking.value = false
         }
+    }
+
+    private fun dispatch(event: SweepEvent): List<SweepEffect> {
+        var effects = emptyList<SweepEffect>()
+        sweep.update { current -> RankingMachine.reduce(current, event).also { effects = it.effects }.state }
+        return effects
     }
 
     /** Whichever human name the settings screen would show for this report. */

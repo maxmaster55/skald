@@ -48,8 +48,8 @@ data class ChatState(
     val bookId: Int? = null,
     val bookTitle: String = "",
     val messages: List<ChatMessage> = emptyList(),
-    val generating: Boolean = false,
-    val modelAvailable: Boolean = false
+    val turn: AskTurn = AskTurn.Idle,
+    val model: AnswerModel = AnswerModel.Checking
 )
 
 
@@ -80,7 +80,7 @@ class ChatModel @Inject constructor(
                     bookTitle = state.bookTitle.ifBlank {
                         books.firstOrNull { it.id == chosen }?.title.orEmpty()
                     },
-                    modelAvailable = ragService.isAvailable()
+                    model = if (ragService.isAvailable()) AnswerModel.Installed else AnswerModel.Missing
                 )
             }
             if (chosen != null) requestHistory(chosen)
@@ -123,7 +123,7 @@ class ChatModel @Inject constructor(
                 bookId = bookId,
                 bookTitle = bookTitle,
                 messages = emptyList(),
-                generating = false
+                turn = AskMachine.reduce(it.turn, AskEvent.Abandon).state
             )
         }
         historyJob = viewModelScope.launch {
@@ -137,16 +137,13 @@ class ChatModel @Inject constructor(
     }
 
     fun sendMessage(text: String) {
-        val current = _state.value
-        val bookId = current.bookId
-        if (bookId == null || text.isBlank() || current.generating) return
-
-        // Claim the generating slot synchronously, before any database work is
-        // launched, so rapid taps cannot enqueue duplicate questions.
-        _state.update { it.copy(generating = true) }
-        val mascotToken = mascotStatus.begin(MascotOperation.CHAT)
+        val bookId = _state.value.bookId ?: return
+        // Claimed synchronously through the reducer, before any database work,
+        // so rapid taps cannot enqueue duplicate questions.
+        val effects = dispatch(AskEvent.Send(text))
+        if (effects.isEmpty()) return
         generationJob = viewModelScope.launch {
-            try {
+            answer(bookId, text) {
                 val userId = database.chatMessageDao.insert(
                     ChatMessageEntity(
                         bookId = bookId,
@@ -161,46 +158,69 @@ class ChatModel @Inject constructor(
                     if (state.bookId != bookId) state
                     else state.copy(messages = state.messages + ChatMessage.User(text, userId))
                 }
+            }
+        }
+    }
 
-                val answer = ragService.ask(bookId, current.bookTitle, text)
-                val newMsg = ChatMessage.Assistant(
+    /** Re-asks the question whose answer stopped halfway; it is already in the thread. */
+    fun retry() {
+        val bookId = _state.value.bookId ?: return
+        dispatch(AskEvent.Retry).forEach { effect ->
+            when (effect) {
+                is AskEffect.Ask -> generationJob = viewModelScope.launch { answer(bookId, effect.question) }
+            }
+        }
+    }
+
+    private fun dispatch(event: AskEvent): List<AskEffect> {
+        var effects = emptyList<AskEffect>()
+        _state.update { state ->
+            val next = AskMachine.reduce(state.turn, event)
+            effects = next.effects
+            state.copy(turn = next.state)
+        }
+        return effects
+    }
+
+    /** [recordQuestion] runs inside the same guard, so a failed write is an Error too. */
+    private suspend fun answer(bookId: Int, question: String, recordQuestion: suspend () -> Unit = {}) {
+        val mascotToken = mascotStatus.begin(MascotOperation.CHAT)
+        try {
+            recordQuestion()
+            val answer = ragService.ask(bookId, _state.value.bookTitle, question)
+            val newMsg = ChatMessage.Assistant(
+                text = answer.answer,
+                sources = answer.sources,
+                answered = answer.answered
+            )
+            val assistantId = database.chatMessageDao.insert(
+                ChatMessageEntity(
+                    bookId = bookId,
+                    role = ChatMessageEntity.ROLE_ASSISTANT,
                     text = answer.answer,
-                    sources = answer.sources,
-                    answered = answer.answered
+                    answered = answer.answered,
+                    createdAt = System.currentTimeMillis()
                 )
-
-                val assistantId = database.chatMessageDao.insert(
-                    ChatMessageEntity(
-                        bookId = bookId,
-                        role = ChatMessageEntity.ROLE_ASSISTANT,
-                        text = answer.answer,
-                        answered = answer.answered,
-                        createdAt = System.currentTimeMillis()
-                    )
+            )
+            currentCoroutineContext().ensureActive()
+            _state.update { state ->
+                if (state.bookId != bookId) state
+                else state.copy(
+                    turn = AskMachine.reduce(state.turn, AskEvent.Answered).state,
+                    messages = state.messages + newMsg.copy(id = assistantId)
                 )
-
-                currentCoroutineContext().ensureActive()
-                _state.update { state ->
-                    if (state.bookId != bookId) state
-                    else state.copy(
-                        generating = false,
-                        messages = state.messages + newMsg.copy(id = assistantId)
-                    )
-                }
-                mascotStatus.success(mascotToken)
-            } catch (e: CancellationException) {
-                mascotStatus.cancel(mascotToken)
-                throw e
-            } catch (e: Exception) {
-                mascotStatus.error(mascotToken)
-                _state.update { state ->
-                    if (state.bookId == bookId) state.copy(generating = false) else state
-                }
-            } finally {
-                if (generationJob === kotlinx.coroutines.currentCoroutineContext()[Job]) {
-                    generationJob = null
-                    _state.update { it.copy(generating = false) }
-                }
+            }
+            mascotStatus.success(mascotToken)
+        } catch (e: CancellationException) {
+            mascotStatus.cancel(mascotToken)
+            throw e
+        } catch (e: Exception) {
+            mascotStatus.error(mascotToken)
+            // Shown as the Error state with the raw text behind Details.
+            val message = e.message ?: e::class.java.name
+            _state.update { state ->
+                if (state.bookId != bookId) state
+                else state.copy(turn = AskMachine.reduce(state.turn, AskEvent.Failed(message)).state)
             }
         }
     }
@@ -220,7 +240,7 @@ class ChatModel @Inject constructor(
             activeHistory?.cancelAndJoin()
             database.chatMessageDao.deleteForBook(bookId)
             _state.update { state ->
-                if (state.bookId == bookId) state.copy(messages = emptyList(), generating = false)
+                if (state.bookId == bookId) state.copy(messages = emptyList(), turn = AskTurn.Idle)
                 else state
             }
         }

@@ -172,6 +172,36 @@ States mirror the shared `NarrationController` (the mini player and notification
 Invariants: intents never change the screen state (only the controller does); skip is clamped.
 Render: `Idle` with no book → `PlayerNothingPlaying`; everything else → `PlayerContent` (Error shows its banner).
 
+## Ask — `AskMachine` (`presentation/chat`)
+
+`Idle → Thinking(question) → Idle | Failed(question, message)`; `Retry` from `Failed` re-asks the
+kept question, `Abandon` (book switch, thread cleared) ends any turn. `Send` while `Thinking` is a
+no-op, so a double tap never asks twice. The answer model is its own sealed
+`AnswerModel { Checking, Installed, Missing }`. `askScreen(turn, messages)` derives the designed
+Empty / Content / Thinking / Error state.
+
+## Character — `ImageSearchMachine` (`presentation/character`)
+
+Page: `CharacterPhase { Loading, Content, Missing }`. Image lookup:
+`Idle → Searching → Found(candidates) | NothingFound`, `Close` withdraws it; late results after
+`Close` are dropped.
+
+## Model browser — `ModelBrowserMachine`
+
+Hub search `Idle → Searching → Results | Empty | Failed(message)`; repo files
+`Closed → Loading(repo) → Listed(repo, files) | Failed(repo, message)`. Answers for a superseded
+search or repo are dropped.
+
+## Hardware ranking — `RankingMachine`
+
+`Idle → Running → Idle | Failed(message)`; `Start` while `Running` emits nothing, so the
+multi-minute sweep never runs twice. `rankingScreen(sweep, hasRows)` keeps measured rows on
+screen while a re-run is in progress.
+
+A source guard freezes Boolean UI flags (`mutableStateOf(true|false)`, `val x: Boolean = …`) per
+file in `ui/` and `presentation/` (`app/src/test/resources/guard/boolean-flags.txt`); counts may
+only go down.
+
 ## Not yet machines
 
 The novel page's online catalog tab (`OnlineChaptersModel`: `refreshing`/`busy`/`missing`) and the

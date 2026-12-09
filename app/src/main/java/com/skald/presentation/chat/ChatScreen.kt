@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.parcelize.Parcelize
 import com.skald.presentation.navigator.Screen
 import com.skald.presentation.reader.ReaderScreen
+import com.skald.presentation.settings.AiVoiceSettingsScreen
 import com.skald.ui.chat.ChatContent
 import com.skald.ui.navigator.LocalNavigator
 
@@ -47,8 +48,8 @@ data class ChatScreen(
             books = state.value.books,
             bookTitle = state.value.bookTitle,
             messages = state.value.messages,
-            generating = state.value.generating,
-            modelAvailable = state.value.modelAvailable,
+            turn = state.value.turn,
+            model = state.value.model,
             onClose = { navigator.pop() },
             onSend = model::sendMessage,
             onOpenSource = { source ->
@@ -59,7 +60,9 @@ data class ChatScreen(
             },
             onChooseBook = model::chooseBook,
             onReset = model::reset,
-            onDeleteMessage = model::deleteMessage
+            onDeleteMessage = model::deleteMessage,
+            onRetry = model::retry,
+            onGetModel = { navigator.push(AiVoiceSettingsScreen) }
         )
     }
 }

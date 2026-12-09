@@ -7,6 +7,18 @@
 
 package com.skald.ui.chat
 
+import com.skald.presentation.chat.AnswerModel
+import com.skald.presentation.chat.AskScreen
+import com.skald.presentation.chat.AskTurn
+import com.skald.presentation.chat.askScreen
+import com.skald.ui.common.components.chat.ChatRole
+import com.skald.ui.common.components.chat.bubbleShape
+import com.skald.ui.common.components.chat.bubbleTextStyle
+import com.skald.ui.states.AskEmpty
+import com.skald.ui.states.AskError
+import com.skald.ui.states.AskNoModel
+import com.skald.ui.states.AskThinking
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -101,7 +113,6 @@ import com.skald.ui.common.components.common.StyledText
 import com.skald.ui.settings.general.components.currentMascotConfig
 import com.maxmaster.materialmascot.live.LocalShakeDizzy
 import com.maxmaster.materialmascot.live.dizzyWobble
-import com.skald.ui.common.components.common.ThinkingIndicator
 import com.skald.ui.common.helpers.LocalSettings
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -118,15 +129,19 @@ fun ChatContent(
     books: List<ChatBook>,
     bookTitle: String,
     messages: List<ChatMessage>,
-    generating: Boolean,
-    modelAvailable: Boolean,
+    turn: AskTurn,
+    model: AnswerModel,
     onClose: () -> Unit,
     onSend: (String) -> Unit,
     onOpenSource: (SearchResult) -> Unit,
     onChooseBook: (ChatBook) -> Unit,
     onReset: () -> Unit,
-    onDeleteMessage: (ChatMessage) -> Unit
+    onDeleteMessage: (ChatMessage) -> Unit,
+    onRetry: () -> Unit = {},
+    onGetModel: () -> Unit = {}
 ) {
+    // Derived for the chrome below; the turn itself is the only state.
+    val generating = turn is AskTurn.Thinking
     val settings = LocalSettings.current
     val mascotConfig = currentMascotConfig()
     val dizzy = LocalShakeDizzy.current
@@ -309,8 +324,8 @@ fun ChatContent(
                 .padding(top = padding.calculateTopPadding())
                 .imePadding()
         ) {
-            if (!modelAvailable) {
-                ModelBanner()
+            if (model == AnswerModel.Missing) {
+                AskNoModel(onGetModel = onGetModel)
             }
 
             LazyColumn(
@@ -320,28 +335,9 @@ fun ChatContent(
                 state = listState,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
             ) {
-                if (messages.isEmpty() && !generating) {
+                if (askScreen(turn, messages.size) == AskScreen.Empty) {
                     item(key = "empty") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 48.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            StyledText(
-                                text = stringResource(R.string.chat_empty),
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            StyledText(
-                                text = stringResource(R.string.chat_hint),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.outline
-                                )
-                            )
-                        }
+                        AskEmpty(onSuggestion = onSend, modifier = Modifier.animateItem())
                     }
                 }
 
@@ -420,32 +416,14 @@ fun ChatContent(
                 // The bot bubble only makes sense before the first token
                 // arrives; keeping it during streaming would sit behind the
                 // growing answer text.
-                if (generating && messages.lastOrNull() !is ChatMessage.Assistant) {
-                    item(key = "generating") {
-                        // The pending answer occupies the same space the answer
-                        // will, so the indicator appearing is not followed by a
-                        // layout jump when the text lands. It slides in the way
-                        // a message does, using the same assistant bubble.
-                        val slideIn = remember { Animatable(1f) }
-                        LaunchedEffect(Unit) {
-                            slideIn.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
-                        }
-                        Bubble(
-                            modifier = Modifier
-                                .animateItem()
-                                .graphicsLayer { translationY = slideIn.value * 10.dp.toPx() },
-                            text = "",
-                            alignment = Alignment.CenterStart,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            textColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                MaterialBot(config = mascotConfig.copy(size = 42.dp), contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                ThinkingIndicator()
-                            }
-                        }
+                when (val screen = askScreen(turn, messages.size)) {
+                    AskScreen.Thinking -> if (messages.lastOrNull() !is ChatMessage.Assistant) {
+                        item(key = "generating") { AskThinking(Modifier.animateItem()) }
                     }
+                    is AskScreen.Error -> item(key = "error") {
+                        AskError(screen.message, onRetry = onRetry, onChangeModel = onGetModel, modifier = Modifier.animateItem())
+                    }
+                    AskScreen.Empty, AskScreen.Content -> Unit
                 }
             }
 
@@ -750,14 +728,15 @@ private fun Bubble(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         contentAlignment = alignment
     ) {
+        val role = if (alignment == Alignment.CenterEnd) ChatRole.User else ChatRole.Ai
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = role.bubbleShape(),
             color = color,
             modifier = Modifier
-                .fillMaxWidth(0.85f)
+                .widthIn(max = 300.dp)
                 .shadow(
                     elevation = 2.dp,
-                    shape = RoundedCornerShape(20.dp),
+                    shape = role.bubbleShape(),
                     clip = false
                 )
                 .then(
@@ -776,7 +755,7 @@ private fun Bubble(
                 StyledText(
                     text = text,
                     modifier = Modifier.padding(14.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(color = textColor)
+                    style = role.bubbleTextStyle().copy(color = textColor)
                 )
             } else {
                 // Empty text slot — used for the thinking indicator while generating.
@@ -840,25 +819,5 @@ private fun Sources(sources: List<SearchResult>, onOpenSource: (SearchResult) ->
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ModelBanner() {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .shadow(elevation = 1.dp, shape = RoundedCornerShape(12.dp)),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.errorContainer
-    ) {
-        StyledText(
-            text = stringResource(R.string.chat_no_model),
-            modifier = Modifier.padding(12.dp),
-            style = MaterialTheme.typography.labelMedium.copy(
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-        )
     }
 }

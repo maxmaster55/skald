@@ -60,10 +60,7 @@ data class ModelBrowserState(
 
     /** Jobs the results are narrowed to. Empty means every job. */
     val kinds: Set<ModelKind> = emptySet(),
-    val repos: List<HuggingFaceRepo> = emptyList(),
-    val searching: Boolean = false,
-    val searched: Boolean = false,
-    val error: String? = null,
+    val search: RepoSearch = RepoSearch.Idle,
 
     /** Shown on an empty search box; verified models that work in this app. */
     val suggestions: List<HuggingFaceSuggestion> = emptyList(),
@@ -72,9 +69,7 @@ data class ModelBrowserState(
     val deviceRamBytes: Long = 0L,
 
     /** The repo whose files are open, if any. */
-    val openRepo: HuggingFaceRepo? = null,
-    val files: List<HuggingFaceFile> = emptyList(),
-    val loadingFiles: Boolean = false,
+    val repoFiles: RepoFiles = RepoFiles.Closed,
 
     /** Recommendation tiers for displayed files, keyed by file name. */
     val fileRecommendations: Map<String, RecommendationTier> = emptyMap(),
@@ -218,7 +213,10 @@ class ModelBrowserModel @Inject constructor(
 
         searchJob?.cancel()
         _state.update {
-            it.copy(searching = true, error = null, openRepo = null, files = emptyList())
+            it.copy(
+                search = ModelBrowserMachine.reduce(it.search, SearchEvent.Start),
+                repoFiles = ModelBrowserMachine.reduce(it.repoFiles, FilesEvent.Close)
+            )
         }
         searchJob = viewModelScope.launch(Dispatchers.Default) {
             catalog.search(
@@ -228,15 +226,16 @@ class ModelBrowserModel @Inject constructor(
             )
                 .onSuccess { repos ->
                     _state.update {
-                        it.copy(repos = repos, searching = false, searched = true, error = null)
+                        it.copy(search = ModelBrowserMachine.reduce(it.search, SearchEvent.Loaded(repos)))
                     }
                 }
                 .onFailure { failure ->
                     _state.update {
                         it.copy(
-                            searching = false,
-                            searched = true,
-                            error = failure.message ?: "Search failed"
+                            search = ModelBrowserMachine.reduce(
+                                it.search,
+                                SearchEvent.Failed(failure.message ?: failure::class.java.name)
+                            )
                         )
                     }
                 }
@@ -244,27 +243,29 @@ class ModelBrowserModel @Inject constructor(
     }
 
     fun openRepo(repo: HuggingFaceRepo) {
-        _state.update {
-            it.copy(openRepo = repo, files = emptyList(), loadingFiles = true, error = null)
-        }
+        _state.update { it.copy(repoFiles = ModelBrowserMachine.reduce(it.repoFiles, FilesEvent.Open(repo))) }
         viewModelScope.launch(Dispatchers.Default) {
             catalog.ggufFiles(repo.id, formats = _state.value.tags.formats())
                 .onSuccess { files ->
                     updateFileRecommendations(files)
-                    _state.update { it.copy(files = files, loadingFiles = false) }
+                    _state.update {
+                        it.copy(repoFiles = ModelBrowserMachine.reduce(it.repoFiles, FilesEvent.Loaded(repo, files)))
+                    }
                 }
                 .onFailure { failure ->
                     _state.update {
                         it.copy(
-                            loadingFiles = false,
-                            error = failure.message ?: "Could not list files"
+                            repoFiles = ModelBrowserMachine.reduce(
+                                it.repoFiles,
+                                FilesEvent.Failed(repo, failure.message ?: failure::class.java.name)
+                            )
                         )
                     }
                 }
         }
     }
 
-    fun closeRepo() = _state.update { it.copy(openRepo = null, files = emptyList(), error = null) }
+    fun closeRepo() = _state.update { it.copy(repoFiles = ModelBrowserMachine.reduce(it.repoFiles, FilesEvent.Close)) }
 
     /**
      * Adds [file] to the picker and starts its download. A model that is already

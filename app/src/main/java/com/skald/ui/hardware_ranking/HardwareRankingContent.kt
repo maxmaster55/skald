@@ -37,10 +37,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
@@ -64,6 +62,15 @@ import androidx.compose.ui.unit.dp
 import com.skald.R
 import com.skald.data.compute.ComputeJob
 import com.skald.presentation.hardware_ranking.HardwareRankingState
+import com.skald.presentation.hardware_ranking.RankingScreen
+import com.skald.presentation.hardware_ranking.Sweep
+import com.skald.presentation.hardware_ranking.rankingScreen
+import com.skald.ui.states.RankingEmpty
+import com.skald.ui.common.components.orb.ThinkingOrb
+import com.skald.ui.common.components.pill.PillTone
+import com.skald.ui.common.components.pill.SkaldPill
+import com.skald.ui.states.RankingError
+import com.skald.ui.states.RankingTesting
 import com.skald.presentation.hardware_ranking.RankedResult
 import com.skald.ui.common.components.common.AnimatedVisibility
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
@@ -137,16 +144,22 @@ fun HardwareRankingContent(
             // indeterminate because the sweep itself reports no percentage to
             // fake one from — it just marks whole sections done as they land.
             AnimatedVisibility(
-                visible = state.benchmarking,
+                visible = state.sweep is Sweep.Running,
                 modifier = Modifier.fillMaxWidth(),
                 enter = fadeIn(tween(200)) + expandVertically(tween(200)),
                 exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
             ) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ThinkingOrb(size = 24.dp)
+                    StyledText(
+                        text = stringResource(R.string.ranking_testing),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
 
             LazyColumnWithScrollbar(
@@ -159,7 +172,7 @@ fun HardwareRankingContent(
                 contentPadding = PaddingValues(vertical = 16.dp)
             ) {
                 item(key = "run") {
-                    RunTestBlock(benchmarking = state.benchmarking, onRunBenchmark = onRunBenchmark)
+                    RunTestBlock(benchmarking = state.sweep is Sweep.Running, onRunBenchmark = onRunBenchmark)
                 }
 
                 JOB_ORDER.forEach { job ->
@@ -209,9 +222,13 @@ fun HardwareRankingContent(
                     }
                 }
 
-                if (rankedByJob.isEmpty() && state.untested.isEmpty() && !state.benchmarking) {
-                    item(key = "empty") {
-                        EmptyState()
+                val hasRows = rankedByJob.isNotEmpty() || state.untested.isNotEmpty()
+                when (val screen = rankingScreen(state.sweep, hasRows)) {
+                    RankingScreen.Content -> Unit
+                    RankingScreen.Empty -> item(key = "empty") { RankingEmpty(onRun = onRunBenchmark) }
+                    RankingScreen.Testing -> item(key = "testing") { RankingTesting() }
+                    is RankingScreen.Error -> item(key = "error") {
+                        RankingError(screen.message, onRetry = onRunBenchmark)
                     }
                 }
             }
@@ -227,34 +244,16 @@ private fun RunTestBlock(benchmarking: Boolean, onRunBenchmark: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
     ) {
-        Button(
-            onClick = { if (!benchmarking) onRunBenchmark() },
-            enabled = !benchmarking,
+        SkaldPill(
+            text = stringResource(
+                if (benchmarking) R.string.ai_hardware_running
+                else R.string.ai_hardware_run
+            ),
+            // A second tap while running is a no-op in RankingMachine.
+            onClick = onRunBenchmark,
+            tone = if (benchmarking) PillTone.Tonal else PillTone.Filled,
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (benchmarking) {
-                    // The button is disabled while running, so the spinner rides
-                    // on the disabled container — content-colored, not primary,
-                    // or it would vanish against the tinted background.
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        strokeWidth = 2.5.dp
-                    )
-                }
-                StyledText(
-                    text = stringResource(
-                        if (benchmarking) R.string.ai_hardware_running
-                        else R.string.ai_hardware_run
-                    ),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-        }
+        )
         Spacer(Modifier.height(8.dp))
         StyledText(
             text = stringResource(R.string.ai_hardware_desc),
@@ -481,20 +480,6 @@ private fun UntestedRow(name: String) {
 }
 
 /** Nothing has run yet — the screen's one job is to get the user to run it. */
-@Composable
-private fun EmptyState() {
-    StyledText(
-        text = stringResource(R.string.ai_hardware_ranking_empty),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 32.dp),
-        style = MaterialTheme.typography.bodyMedium.copy(
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-    )
-}
-
 /**
  * How long a freshly measured row keeps its landing highlight before fading
  * back to its resting card color.

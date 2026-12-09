@@ -30,15 +30,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -50,7 +47,15 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.skald.R
 import com.skald.data.images.ImageCandidate
+import com.skald.presentation.character.CharacterPhase
 import com.skald.presentation.character.CharacterState
+import com.skald.presentation.character.ImageSearch
+import com.skald.ui.common.components.pill.PillSize
+import com.skald.ui.common.components.pill.PillTone
+import com.skald.ui.common.components.pill.SkaldPill
+import com.skald.ui.common.components.skeleton.Skeleton
+import com.skald.ui.common.components.state.StateBlock
+import com.skald.ui.states.CharacterLoading
 import com.skald.ui.common.components.common.StyledText
 
 /**
@@ -84,6 +89,22 @@ fun CharacterContent(
             )
         }
     ) { padding ->
+        when (state.phase) {
+            CharacterPhase.Loading -> {
+                CharacterLoading(Modifier.padding(padding))
+                return@Scaffold
+            }
+            CharacterPhase.Missing -> {
+                StateBlock(
+                    title = stringResource(R.string.character_missing_title),
+                    body = stringResource(R.string.character_missing_body),
+                    modifier = Modifier.padding(padding).padding(20.dp),
+                    actions = { SkaldPill(stringResource(R.string.go_back_content_desc), onBack, size = PillSize.Compact) }
+                )
+                return@Scaffold
+            }
+            CharacterPhase.Content -> Unit
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -131,49 +152,66 @@ fun CharacterContent(
 
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onFindAlternatives, enabled = !state.searching) {
+                SkaldPill(
+                    stringResource(
+                        if (state.imageUrl == null) R.string.character_find_image
+                        else R.string.character_replace_image
+                    ),
+                    onFindAlternatives,
+                    tone = PillTone.Tonal,
+                    size = PillSize.Compact
+                )
+                if (state.imageUrl != null) {
+                    SkaldPill(
+                        stringResource(R.string.character_remove_image),
+                        onRemoveImage,
+                        tone = PillTone.Outline,
+                        size = PillSize.Compact
+                    )
+                }
+            }
+
+            when (val search = state.imageSearch) {
+                ImageSearch.Idle -> Unit
+                ImageSearch.Searching -> {
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        repeat(3) { Skeleton(MaterialTheme.shapes.medium, Modifier.size(96.dp, 128.dp)) }
+                    }
+                }
+                ImageSearch.NothingFound -> {
+                    Spacer(Modifier.height(12.dp))
                     StyledText(
-                        stringResource(
-                            if (state.imageUrl == null) R.string.character_find_image
-                            else R.string.character_replace_image
+                        text = stringResource(R.string.character_no_images),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     )
                 }
-                if (state.imageUrl != null) {
-                    TextButton(onClick = onRemoveImage) {
-                        StyledText(stringResource(R.string.character_remove_image))
-                    }
-                }
-            }
-
-            if (state.searching) {
-                Spacer(Modifier.height(16.dp))
-                CircularProgressIndicator(Modifier.size(22.dp))
-            }
-
-            if (state.candidates.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                StyledText(
-                    text = stringResource(R.string.character_pick_image),
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(state.candidates, key = { it.imageUrl }) { candidate ->
-                        Surface(
-                            modifier = Modifier
-                                .size(96.dp, 128.dp)
-                                .clickable { onChoose(candidate) },
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            AsyncImage(
-                                model = candidate.thumbnailUrl ?: candidate.imageUrl,
-                                contentDescription = candidate.title,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
+                is ImageSearch.Found -> {
+                    Spacer(Modifier.height(12.dp))
+                    StyledText(
+                        text = stringResource(R.string.character_pick_image),
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(search.candidates, key = { it.imageUrl }) { candidate ->
+                            Surface(
+                                modifier = Modifier
+                                    .size(96.dp, 128.dp)
+                                    .clickable { onChoose(candidate) },
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                AsyncImage(
+                                    model = candidate.thumbnailUrl ?: candidate.imageUrl,
+                                    contentDescription = candidate.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
                         }
                     }
                 }

@@ -34,7 +34,7 @@ data object HardwareRankingScreen : Screen, Parcelable {
         // user came back to read a number they already have.
         LaunchedEffect(Unit) {
             val empty = state.value.rankedByJob.isEmpty() && state.value.untested.isEmpty()
-            if (empty && !state.value.benchmarking) screenModel.runBenchmark()
+            if (empty) screenModel.runBenchmark()
         }
 
         HardwareRankingContent(

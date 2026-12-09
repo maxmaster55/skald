@@ -22,6 +22,10 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.skald.ui.common.components.settings_row.SettingsGroup
+import com.skald.ui.common.components.settings_row.SettingsRow
+import com.skald.ui.common.components.settings_row.rowPosition
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.skald.R
@@ -66,110 +70,56 @@ fun SettingsLayout(
         )
     }
 
+    val onlineSourceName = (SourceCatalog.byId[settings.onlineSource.value]
+        ?: SourceCatalog.all.firstOrNull())?.name
+        ?: stringResource(id = R.string.online_settings_desc)
+    // Grouped by what the reader is doing: reading, how it looks, where books
+    // come from, and the app itself.
+    val groups = listOf(
+        R.string.settings_group_reading to listOf(
+            Entry(Icons.Outlined.LocalLibrary, R.string.reader_settings, stringResource(R.string.reader_settings_desc), navigateToReaderSettings),
+            Entry(Icons.Outlined.AutoAwesome, R.string.ai_voice_settings, stringResource(R.string.ai_voice_settings_desc), navigateToAiVoiceSettings)
+        ),
+        R.string.settings_group_look to listOf(
+            Entry(Icons.Outlined.Palette, R.string.appearance_settings, stringResource(R.string.appearance_settings_desc), navigateToAppearanceSettings),
+            Entry(Icons.Outlined.Face, R.string.mascot_settings, stringResource(R.string.mascot_settings_desc), navigateToMascotSettings)
+        ),
+        R.string.settings_group_books to listOf(
+            Entry(Icons.Outlined.CollectionsBookmark, R.string.library_settings, stringResource(R.string.library_settings_desc), navigateToLibrarySettings),
+            Entry(Icons.Outlined.Explore, R.string.browse_settings, stringResource(R.string.browse_settings_desc), navigateToBrowseSettings),
+            // A setting, not a shortcut: it owns which catalog the online
+            // screen opens with, named as the screen will pick it.
+            Entry(Icons.Outlined.Public, R.string.online_sources_header, onlineSourceName) { showSourcePicker = true }
+        ),
+        R.string.settings_group_app to listOf(
+            Entry(Icons.Outlined.DisplaySettings, R.string.general_settings, stringResource(R.string.general_settings_desc), navigateToGeneralSettings),
+            Entry(Icons.Outlined.Info, R.string.about_screen, stringResource(R.string.about_settings_desc), navigateToAbout)
+        )
+    )
+
     LazyColumnWithScrollbar(
         Modifier
             .fillMaxSize()
             .padding(top = paddingValues.calculateTopPadding()),
         state = listState,
-        contentPadding = PaddingValues(vertical = 16.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp)
     ) {
-        item {
-            SettingsLayoutItem(
-                index = 0,
-                icon = Icons.Outlined.LocalLibrary,
-                title = stringResource(id = R.string.reader_settings),
-                description = stringResource(id = R.string.reader_settings_desc)
-            ) {
-                navigateToReaderSettings()
-            }
-        }
-        item {
-            SettingsLayoutItem(
-                index = 1,
-                icon = Icons.Outlined.AutoAwesome,
-                title = stringResource(id = R.string.ai_voice_settings),
-                description = stringResource(id = R.string.ai_voice_settings_desc)
-            ) {
-                navigateToAiVoiceSettings()
-            }
-        }
-        item {
-            SettingsLayoutItem(
-                index = 2,
-                icon = Icons.Outlined.Palette,
-                title = stringResource(id = R.string.appearance_settings),
-                description = stringResource(id = R.string.appearance_settings_desc)
-            ) {
-                navigateToAppearanceSettings()
-            }
-        }
-        item {
-            SettingsLayoutItem(
-                index = 3,
-                icon = Icons.Outlined.Face,
-                title = stringResource(id = R.string.mascot_settings),
-                description = stringResource(id = R.string.mascot_settings_desc)
-            ) {
-                navigateToMascotSettings()
-            }
-        }
-        item {
-            SettingsLayoutItem(
-                index = 4,
-                icon = Icons.Outlined.CollectionsBookmark,
-                title = stringResource(id = R.string.library_settings),
-                description = stringResource(id = R.string.library_settings_desc)
-            ) {
-                navigateToLibrarySettings()
-            }
-        }
-        item {
-            SettingsLayoutItem(
-                index = 5,
-                icon = Icons.Outlined.Explore,
-                title = stringResource(id = R.string.browse_settings),
-                description = stringResource(id = R.string.browse_settings_desc)
-            ) {
-                navigateToBrowseSettings()
-            }
-        }
-        item {
-            // A setting, not a shortcut: browsing already has the globe in the
-            // Browse top bar, so this row owns the one thing that is actually
-            // a preference — which catalog the online screen opens with.
-            SettingsLayoutItem(
-                index = 6,
-                icon = Icons.Outlined.Public,
-                title = stringResource(id = R.string.online_sources_header),
-                // Empty preference means "let the app pick", and the online
-                // screen picks the first catalog — so name that one rather
-                // than showing a generic blurb the screen disagrees with.
-                description = (SourceCatalog.byId[settings.onlineSource.value]
-                    ?: SourceCatalog.all.firstOrNull())?.name
-                    ?: stringResource(id = R.string.online_settings_desc)
-            ) {
-                showSourcePicker = true
-            }
-        }
-        item {
-            SettingsLayoutItem(
-                index = 7,
-                icon = Icons.Outlined.DisplaySettings,
-                title = stringResource(id = R.string.general_settings),
-                description = stringResource(id = R.string.general_settings_desc)
-            ) {
-                navigateToGeneralSettings()
-            }
-        }
-        item {
-            SettingsLayoutItem(
-                index = 8,
-                icon = Icons.Outlined.Info,
-                title = stringResource(id = R.string.about_screen),
-                description = stringResource(id = R.string.about_settings_desc)
-            ) {
-                navigateToAbout()
+        groups.forEach { (titleRes, entries) ->
+            item(key = titleRes) {
+                SettingsGroup(title = stringResource(titleRes), modifier = Modifier.padding(bottom = 16.dp)) {
+                    entries.forEachIndexed { index, entry ->
+                        SettingsRow(
+                            title = stringResource(entry.title),
+                            subtitle = entry.subtitle,
+                            leading = entry.icon,
+                            position = rowPosition(index, entries.size),
+                            onClick = entry.onClick
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+private class Entry(val icon: ImageVector, val title: Int, val subtitle: String, val onClick: () -> Unit)

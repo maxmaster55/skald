@@ -43,8 +43,8 @@ data class CharacterState(
     /** The narration voice assigned to this character, when one is. */
     val voiceName: String? = null,
 
-    val candidates: List<ImageCandidate> = emptyList(),
-    val searching: Boolean = false
+    val phase: CharacterPhase = CharacterPhase.Loading,
+    val imageSearch: ImageSearch = ImageSearch.Idle
 )
 
 /**
@@ -71,8 +71,12 @@ class CharacterModel @Inject constructor(
     fun init(bookId: Int, entityId: Long) {
         this.entityId = entityId
         viewModelScope.launch(Dispatchers.Default) {
-            val book = getBookUseCase(bookId) ?: return@launch
-            val entity = database.novelEntityDao.getEntity(entityId) ?: return@launch
+            val book = getBookUseCase(bookId)
+            val entity = database.novelEntityDao.getEntity(entityId)
+            if (book == null || entity == null) {
+                _state.update { it.copy(phase = CharacterPhase.Missing) }
+                return@launch
+            }
             val voice = narration.cast.value.firstOrNull { it.name == entity.name }
 
             _state.update {
@@ -89,7 +93,8 @@ class CharacterModel @Inject constructor(
                     imageStatus = runCatching { ImageStatus.valueOf(entity.imageStatus) }
                         .getOrDefault(ImageStatus.PENDING),
                     userSelected = entity.imageUserSelected,
-                    voiceName = voice?.displayVoiceName
+                    voiceName = voice?.displayVoiceName,
+                    phase = CharacterPhase.Content
                 )
             }
         }
@@ -98,9 +103,9 @@ class CharacterModel @Inject constructor(
     /** Look for alternatives so the user can pick a different picture. */
     fun findAlternatives() {
         val current = _state.value
-        if (current.name.isBlank()) return
+        if (current.name.isBlank() || current.imageSearch is ImageSearch.Searching) return
 
-        _state.update { it.copy(searching = true) }
+        search(ImageSearchEvent.Start)
         viewModelScope.launch(Dispatchers.Default) {
             val query = imageSearch.buildQuery(
                 current.name,
@@ -142,9 +147,7 @@ class CharacterModel @Inject constructor(
                 ?.let { imageSearch.rank(it, current.name, current.book.title) }
                 .orEmpty()
 
-            _state.update {
-                it.copy(candidates = fromAniList + fromWiki, searching = false)
-            }
+            search(ImageSearchEvent.Results(fromAniList + fromWiki))
         }
     }
 
@@ -161,7 +164,7 @@ class CharacterModel @Inject constructor(
             userSelected = true
         )
         init(_state.value.book.id, entityId)
-        _state.update { it.copy(candidates = emptyList()) }
+        search(ImageSearchEvent.Close)
     }
 
     /**
@@ -181,6 +184,10 @@ class CharacterModel @Inject constructor(
             userSelected = true
         )
         init(_state.value.book.id, entityId)
+    }
+
+    private fun search(event: ImageSearchEvent) {
+        _state.update { it.copy(imageSearch = ImageSearchMachine.reduce(it.imageSearch, event)) }
     }
 
     private companion object {

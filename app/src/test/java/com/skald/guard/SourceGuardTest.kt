@@ -72,4 +72,27 @@ class SourceGuardTest {
         val offenders = appSources().filter { count(it, token) > 0 }.map { it.key() }
         assertEquals(emptyList<String>(), offenders)
     }
+
+    /**
+     * UI state is a sealed phase reduced by a pure machine, not a pile of
+     * Booleans. Existing flags are frozen per file; a count may only go down
+     * (lower its line in guard/boolean-flags.txt when it does).
+     */
+    @Test
+    fun `no new Boolean UI flags`() {
+        val token = Regex("""mutableStateOf\((?:true|false)\)|\bval \w+: Boolean = (?:true|false)\b""")
+        val frozen = javaClass.getResource("/guard/boolean-flags.txt")!!.readText().lines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .associate { line -> line.substringBeforeLast(' ') to line.substringAfterLast(' ').toInt() }
+        val found = appSources()
+            .filter { "/com/skald/ui/" in it.key() || "/com/skald/presentation/" in it.key() }
+            .associate { it.key() to count(it, token) }
+            .filterValues { it > 0 }
+        val over = found.filter { (path, n) -> n > (frozen[path] ?: 0) }
+        assertEquals(
+            "Boolean UI flag added. Model the state as a sealed phase with a pure reduce instead.",
+            emptyMap<String, Int>(),
+            over
+        )
+    }
 }
