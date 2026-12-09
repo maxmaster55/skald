@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.skald.core.log.logE
 import com.skald.data.local.room.BookDatabase
+import com.skald.data.network.NetworkMonitor
 import com.skald.domain.use_case.book.DeleteBookUseCase
 import com.skald.domain.use_case.book.SearchBooksUseCase
 import com.skald.domain.use_case.book.UpdateBookUseCase
@@ -45,7 +46,8 @@ class LibraryModel @Inject constructor(
     private val searchBooksUseCase: SearchBooksUseCase,
     private val deleteBookUseCase: DeleteBookUseCase,
     private val getHistoryUseCase: GetHistoryUseCase,
-    private val database: BookDatabase
+    private val database: BookDatabase,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val mutex = Mutex()
@@ -64,6 +66,23 @@ class LibraryModel @Inject constructor(
                 hideSearch = true
             )
         )
+
+        /* Observe connectivity - - - - - - - - */
+        // Network status is reducer input like any other event: the machine
+        // decides what it means (offline notice, re-scan on reconnect).
+        viewModelScope.launch {
+            networkMonitor.status.collect { status ->
+                var effects: List<LibraryLoadEffect> = emptyList()
+                _state.update {
+                    val step = LibraryMachine.reduce(it.home, LibraryLoadEvent.Network(status))
+                    effects = step.effects
+                    it.copy(phase = step.state.phase, network = step.state.network)
+                }
+                if (LibraryLoadEffect.Scan in effects) {
+                    onEvent(LibraryEvent.OnRefreshList(loading = false, hideSearch = false))
+                }
+            }
+        }
 
         /* Observe channel - - - - - - - - - - - */
         viewModelScope.launch {

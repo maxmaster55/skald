@@ -1,6 +1,6 @@
 /*
  * Skald — Direction A "Up Next" home: continue hero, Because-you-read rail,
- * and the designed loading / empty / error states of the library phase.
+ * and the designed loading / empty / error / offline states of the library.
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
@@ -26,17 +26,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.skald.R
@@ -82,7 +88,7 @@ fun BookCover(book: Book, width: Int, height: Int, radius: Int, modifier: Modifi
 }
 
 @Composable
-fun UpNextHeading(inProgress: Int, modifier: Modifier = Modifier) {
+fun UpNextHeading(inProgress: Int, modifier: Modifier = Modifier, offline: Boolean = false) {
     Column(modifier.padding(horizontal = HorizontalMargin, vertical = 4.dp)) {
         Text(
             stringResource(R.string.up_next_title),
@@ -90,7 +96,11 @@ fun UpNextHeading(inProgress: Int, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-            pluralStringResource(R.plurals.up_next_in_progress, inProgress, inProgress),
+            if (offline) {
+                pluralStringResource(R.plurals.up_next_offline_in_progress, inProgress, inProgress)
+            } else {
+                pluralStringResource(R.plurals.up_next_in_progress, inProgress, inProgress)
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -105,6 +115,7 @@ fun UpNextHero(
     onContinue: (Int) -> Unit,
     onDetails: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    offline: Boolean = false,
 ) {
     val book = history.book
     val percent = (book.progress * 100).toInt()
@@ -123,7 +134,10 @@ fun UpNextHero(
                 BookCover(book, 104, 156, nestedRadius(HeroOuter, HeroInset).value.toInt())
                 Column(Modifier.padding(top = 6.dp, end = 4.dp)) {
                     Text(
-                        stringResource(R.string.up_next_continue_kicker, ago).uppercase(),
+                        (
+                            if (offline) stringResource(R.string.up_next_continue_saved)
+                            else stringResource(R.string.up_next_continue_kicker, ago)
+                        ).uppercase(),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -271,6 +285,49 @@ fun UpNextLoading(modifier: Modifier = Modifier) {
                     Skeleton(line, Modifier.fillMaxWidth(0.9f).height(12.dp))
                     Skeleton(line, Modifier.fillMaxWidth(0.6f).height(10.dp))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Offline notice above the cached home: what still works (saved chapters)
+ * and what waits for the network. Announced politely when it appears.
+ */
+@Composable
+fun UpNextOfflineNotice(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(HeroOuter),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.up_next_offline_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    stringResource(R.string.up_next_offline_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

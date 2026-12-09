@@ -10,6 +10,7 @@ import androidx.compose.runtime.Immutable
 import com.skald.core.BottomSheet
 import com.skald.core.Dialog
 import com.skald.domain.model.history.History
+import com.skald.domain.network.NetworkStatus
 import com.skald.presentation.library.model.SelectableBook
 
 @Immutable
@@ -25,6 +26,9 @@ data class LibraryState(
     /** The book list's load lifecycle; the only source of loading/empty/error. */
     val phase: LibraryPhase = LibraryPhase.Loading,
 
+    /** Connectivity, from the network callback; with [phase] it forms [home]. */
+    val network: NetworkStatus = NetworkStatus.Online,
+
     val selectedItemsCount: Int = 0,
     val hasSelectedItems: Boolean = false,
 
@@ -34,4 +38,6 @@ data class LibraryState(
 
     val dialog: Dialog? = null,
     val bottomSheet: BottomSheet? = null
-)
+) {
+    val home: LibraryHome get() = LibraryHome(phase, network)
+}

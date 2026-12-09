@@ -1087,6 +1087,13 @@
     <string name="up_next_error_body">Skald couldn\'t read its library file. Your saved chapters are still on this phone.</string>
     <string name="up_next_try_again">Try again</string>
     <string name="up_next_open_settings">Open Settings</string>
+    <string name="up_next_continue_saved">Continue · saved on phone</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Offline · %1$d book in progress</item>
+        <item quantity="other">Offline · %1$d books in progress</item>
+    </plurals>
+    <string name="up_next_offline_title">You\'re offline</string>
+    <string name="up_next_offline_body">Saved chapters still open. New chapters, covers and suggestions load when you\'re back online.</string>
     <string name="state_show_details">Details</string>
     <string name="state_hide_details">Hide details</string>
 

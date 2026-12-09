@@ -6,8 +6,11 @@
 
 package com.skald.presentation.library
 
+import com.skald.domain.network.NetworkStatus.Offline
+import com.skald.domain.network.NetworkStatus.Online
 import com.skald.presentation.library.LibraryLoadEvent.Failed
 import com.skald.presentation.library.LibraryLoadEvent.Loaded
+import com.skald.presentation.library.LibraryLoadEvent.Network
 import com.skald.presentation.library.LibraryLoadEvent.Refresh
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,5 +89,72 @@ class LibraryMachineTest {
         listOf(LibraryPhase.Content, LibraryPhase.Empty, LibraryPhase.Error("x")).forEach {
             assertFalse(it.isLoading || it.isRefreshing)
         }
+    }
+
+    /* Network - - - - - - - - - - - - - - - - */
+
+    private fun home(phase: LibraryPhase, offline: Boolean) =
+        LibraryHome(phase, if (offline) Offline else Online)
+
+    @Test
+    fun `going offline keeps the phase and emits nothing`() {
+        all.forEach {
+            val t = LibraryMachine.reduce(home(it, offline = false), Network(Offline))
+            assertEquals(home(it, offline = true), t.state)
+            assertTrue(t.effects.isEmpty())
+        }
+    }
+
+    @Test
+    fun `reconnecting over a settled list rescans in the background`() {
+        listOf(LibraryPhase.Content, LibraryPhase.Empty, LibraryPhase.Error("x")).forEach {
+            val t = LibraryMachine.reduce(home(it, offline = true), Network(Online))
+            assertEquals(home(it, offline = false), t.state)
+            assertEquals(listOf(LibraryLoadEffect.Scan), t.effects)
+        }
+    }
+
+    @Test
+    fun `reconnecting during a scan does not start another`() {
+        listOf(LibraryPhase.Loading, LibraryPhase.Refreshing).forEach {
+            val t = LibraryMachine.reduce(home(it, offline = true), Network(Online))
+            assertEquals(home(it, offline = false), t.state)
+            assertTrue(t.effects.isEmpty())
+        }
+    }
+
+    @Test
+    fun `repeated network status is a no-op`() {
+        all.forEach { phase ->
+            listOf(true, false).forEach { offline ->
+                val h = home(phase, offline)
+                val t = LibraryMachine.reduce(h, Network(if (offline) Offline else Online))
+                assertEquals(h, t.state)
+                assertTrue(t.effects.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun `load events keep the network axis`() {
+        val t = LibraryMachine.reduce(home(LibraryPhase.Loading, offline = true), Loaded(2))
+        assertEquals(home(LibraryPhase.Content, offline = true), t.state)
+        val f = LibraryMachine.reduce(home(LibraryPhase.Refreshing, offline = true), Failed("io", hasBooks = true))
+        assertEquals(home(LibraryPhase.Content, offline = true), f.state)
+    }
+
+    @Test
+    fun `offline home shows only over a visible list`() {
+        assertTrue(home(LibraryPhase.Content, offline = true).showsOfflineHome)
+        assertTrue(home(LibraryPhase.Refreshing, offline = true).showsOfflineHome)
+        listOf(LibraryPhase.Loading, LibraryPhase.Empty, LibraryPhase.Error("x")).forEach {
+            assertFalse(home(it, offline = true).showsOfflineHome)
+        }
+        all.forEach { assertFalse(home(it, offline = false).showsOfflineHome) }
+    }
+
+    @Test
+    fun `phase-only reducer ignores network events`() {
+        all.forEach { assertEquals(it, step(it, Network(Offline)).state) }
     }
 }
