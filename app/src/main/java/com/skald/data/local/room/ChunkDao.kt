@@ -29,6 +29,10 @@ interface ChunkDao {
     @Query("SELECT * FROM ChunkEntity WHERE bookId = :bookId ORDER BY chapterIndex ASC, `index` ASC")
     suspend fun getChunks(bookId: Int): List<ChunkEntity>
 
+    /** Same order as [getChunks], without loading every chunk's text. */
+    @Query("SELECT id FROM ChunkEntity WHERE bookId = :bookId ORDER BY chapterIndex ASC, `index` ASC")
+    suspend fun getChunkIds(bookId: Int): List<Long>
+
     @Query("SELECT * FROM ChunkEntity WHERE id IN (:ids)")
     suspend fun getChunksByIds(ids: List<Long>): List<ChunkEntity>
 

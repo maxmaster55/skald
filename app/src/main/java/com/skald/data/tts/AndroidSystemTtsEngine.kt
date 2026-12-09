@@ -25,6 +25,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -53,6 +55,11 @@ import kotlin.coroutines.resumeWithException
 class AndroidSystemTtsEngine @Inject constructor(
     private val application: Application
 ) : TtsEngine() {
+
+    // One utterance at a time: the progress listener is engine-global, a null
+    // utteranceId is accepted as a match, and cancel calls the global stop().
+    // All three are only safe when no other request is in flight.
+    private val synthesisMutex = Mutex()
 
     override val model = SYSTEM_TTS
 
@@ -182,7 +189,7 @@ class AndroidSystemTtsEngine @Inject constructor(
     override suspend fun synthesize(
         request: TtsRequest,
         onAudio: (samples: FloatArray) -> Boolean
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ): Result<Unit> = synthesisMutex.withLock { withContext(Dispatchers.IO) {
         runCatching {
             val engine = tts ?: error("System TTS is not loaded")
             if (request.text.isBlank()) return@runCatching
@@ -310,7 +317,7 @@ class AndroidSystemTtsEngine @Inject constructor(
         }.onFailure { error ->
             Log.e(TAG, "synthesize failed", error)
         }
-    }
+    } }
 
     override suspend fun onRelease() = teardownConnection()
 

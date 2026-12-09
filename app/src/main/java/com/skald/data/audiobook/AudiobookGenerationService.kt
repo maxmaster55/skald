@@ -74,6 +74,8 @@ class AudiobookGenerationService : Service() {
     @Volatile
     private var stopping = false
 
+    private var lastNotified: AudiobookNotificationKey? = null
+
     /**
      * Wake lock to keep the CPU running during generation when screen is off.
      */
@@ -105,7 +107,14 @@ class AudiobookGenerationService : Service() {
                         mascotToken = null
                     }
                 }
-                if (!stopping) notify(progress)
+                // NotificationManager is a Binder call; the generator publishes per
+                // sentence, so only post when something the user can see changed.
+                val key = AudiobookNotificationKey.of(progress)
+                if (!stopping && key != lastNotified) {
+                    lastNotified = key
+                    notify(progress)
+                    if (progress.status == AudiobookStatus.GENERATING) renewWakeLock()
+                }
             }
         }
     }
@@ -331,8 +340,18 @@ class AudiobookGenerationService : Service() {
         if (wakeLock == null) {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AudiobookGenerationService::WakeLock")
-            wakeLock?.acquire()
+                .apply { setReferenceCounted(false) }
         }
+        renewWakeLock()
+    }
+
+    /**
+     * Timed and renewed on visible progress: a generator parked in its buffer
+     * wait (or wedged) stops renewing, so the CPU lock lapses instead of
+     * draining the battery for as long as the service lives.
+     */
+    private fun renewWakeLock() {
+        wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
     }
 
     /**
@@ -362,6 +381,7 @@ class AudiobookGenerationService : Service() {
         // After ModelDownloadService (4021), NarrationService (4022) and
         // NovelAnalysisService (4023).
         private const val NOTIFICATION_ID = 4024
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
         private const val EXTRA_BOOK_ID = "book_id"
         private const val EXTRA_ENGINE_ID = "engine_id"
         private const val EXTRA_START_CHAPTER = "start_chapter"
@@ -402,5 +422,26 @@ class AudiobookGenerationService : Service() {
                 .putExtra(EXTRA_BOOK_ID, bookId)
             runCatching { context.startService(intent) }
         }
+    }
+}
+
+/** What the notification shows; equal keys mean a repost would change nothing. */
+internal data class AudiobookNotificationKey(
+    val bookId: Int,
+    val status: AudiobookStatus,
+    val percent: Int,
+    val completedChapters: Int,
+    val chapterCount: Int,
+    val currentChapter: Int
+) {
+    companion object {
+        fun of(progress: AudiobookProgress) = AudiobookNotificationKey(
+            bookId = progress.bookId,
+            status = progress.status,
+            percent = (progress.fraction * 100).toInt(),
+            completedChapters = progress.completedChapters,
+            chapterCount = progress.chapterCount,
+            currentChapter = progress.currentChapter
+        )
     }
 }

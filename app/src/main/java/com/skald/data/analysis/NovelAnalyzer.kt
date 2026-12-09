@@ -146,8 +146,9 @@ class NovelAnalyzer @Inject constructor(
                     totalItems = progress.totalItems,
                     error = progress.error,
                     attempt = progress.attempt,
-                    totalCharacters = context.totalCharacters,
-                    totalWords = context.totalWords,
+                    // A resumed run that never re-reads the text keeps the stored totals.
+                    totalCharacters = context.totalCharacters.takeIf { it > 0 } ?: existing?.totalCharacters ?: 0,
+                    totalWords = context.totalWords.takeIf { it > 0 } ?: existing?.totalWords ?: 0,
                     createdAt = existing?.createdAt ?: System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis()
                 )
@@ -275,8 +276,11 @@ class NovelAnalyzer @Inject constructor(
         // The rows and the rendered WAVs go together. Dropping only the rows
         // leaves hundreds of megabytes on disk keyed to a book that no longer
         // exists, which nothing in the app can then reach or delete.
+        // Chapter rows have no FK to their audiobook, so they go first, by book.
+        database.audiobookDao.deleteChaptersForBook(bookId)
         database.audiobookDao.deleteForBook(bookId)
         audiobookStorage.deleteBook(bookId)
+        database.chatMessageDao.deleteForBook(bookId)
         database.novelEntityDao.deleteRelationships(bookId)
         database.novelEntityDao.deleteMentions(bookId)
         database.novelEntityDao.deleteEntities(bookId)

@@ -6,6 +6,7 @@
 
 package com.skald.data.source.gutenberg
 
+import com.skald.core.helpers.cancellableCatching
 import com.skald.core.log.logI
 import com.skald.core.log.logW
 import com.skald.data.source.OnlineSource
@@ -40,13 +41,13 @@ class GutenbergSource @Inject constructor() : OnlineSource {
     override val id: String = Companion.ID
     override val name: String = "Project Gutenberg"
 
-    override suspend fun search(query: String): Result<List<OnlineBook>> = runCatching {
+    override suspend fun search(query: String): Result<List<OnlineBook>> = cancellableCatching {
         withContext(Dispatchers.IO) {
             fetchCatalog("$BASE_URL?search=${URLEncoder.encode(query.trim(), "UTF-8")}")
         }
     }
 
-    override suspend fun popular(): Result<List<OnlineBook>> = runCatching {
+    override suspend fun popular(): Result<List<OnlineBook>> = cancellableCatching {
         withContext(Dispatchers.IO) {
             fetchCatalog("$BASE_URL?sort=popular")
         }
@@ -60,7 +61,7 @@ class GutenbergSource @Inject constructor() : OnlineSource {
     override suspend fun chapters(book: OnlineBook): Result<List<OnlineChapter>> =
         Result.success(listOf(OnlineChapter(index = 0, title = book.title, url = book.url)))
 
-    override suspend fun textOf(book: OnlineBook): Result<String> = runCatching {
+    override suspend fun textOf(book: OnlineBook): Result<String> = cancellableCatching {
         withContext(Dispatchers.IO) { fetchText(book.url) }
     }
 

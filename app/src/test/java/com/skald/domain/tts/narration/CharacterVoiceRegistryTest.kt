@@ -77,4 +77,12 @@ class CharacterVoiceRegistryTest {
         registry.assign("Elara", 5)
         assertEquals(5, registry.voiceFor(Speaker.Character("Elara")))
     }
+
+    @Test
+    fun exhaustedPoolNeverReusesTheUnknownSpeakerVoice() {
+        val registry = CharacterVoiceRegistry(narratorVoiceId = 0, availableVoices = voices(3))
+        val unknown = registry.voiceFor(Speaker.UnknownSpeaker)
+        val cast = (1..6).map { registry.voiceFor(Speaker.Character("C$it")) }
+        assertTrue(cast.none { it == unknown || it == 0 })
+    }
 }

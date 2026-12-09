@@ -40,29 +40,29 @@ class RelationshipExtractionStage : AnalysisStageRunner<AnalysisContext> {
         val entityDao = context.database.novelEntityDao
         entityDao.deleteRelationships(context.bookId)
 
-        val chunks = context.database.chunkDao.getChunks(context.bookId)
+        val chunkIds = context.database.chunkDao.getChunkIds(context.bookId)
         val weights = HashMap<Pair<Long, Long>, Int>()
         val evidence = HashMap<Pair<Long, Long>, Long>()
 
-        report(StageProgress(0, chunks.size))
+        report(StageProgress(0, chunkIds.size))
 
         // One query for every chunk's mentions instead of one query per chunk —
         // a long novel can have thousands of chunks, and Room round-trips add up.
         val mentionsByChunk = entityDao.getMentionsForBook(context.bookId)
             .groupBy { it.chunkId }
 
-        for ((i, chunk) in chunks.withIndex()) {
+        for ((i, chunkId) in chunkIds.withIndex()) {
             coroutineContext.ensureActive()
-            val mentions = mentionsByChunk[chunk.id].orEmpty()
+            val mentions = mentionsByChunk[chunkId].orEmpty()
             val entityIds = mentions.map { it.entityId }.distinct().sorted()
             for (j in entityIds.indices) {
                 for (k in j + 1 until entityIds.size) {
                     val key = entityIds[j] to entityIds[k]
                     weights[key] = (weights[key] ?: 0) + 1
-                    evidence.putIfAbsent(key, chunk.id)
+                    evidence.putIfAbsent(key, chunkId)
                 }
             }
-            if (i % 50 == 0) report(StageProgress(i, chunks.size))
+            if (i % 50 == 0) report(StageProgress(i, chunkIds.size))
         }
 
         entityDao.insertRelationships(

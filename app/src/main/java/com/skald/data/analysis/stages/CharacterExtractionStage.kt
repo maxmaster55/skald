@@ -7,6 +7,7 @@
 
 package com.skald.data.analysis.stages
 
+import androidx.room.withTransaction
 import com.skald.core.log.logD
 import com.skald.data.analysis.AnalysisContext
 import com.skald.data.local.dto.EntityMentionEntity
@@ -201,7 +202,9 @@ class CharacterExtractionStage(
         // characters at all until someone re-ran the whole analysis.
         // NonCancellable because a cancellation between the delete and the
         // inserts would do exactly the same damage.
-        withContext(NonCancellable) {
+        // One transaction too: observers of the entity table must never see the
+        // half-written cast (rows without mentions or importance).
+        val storedCount = withContext(NonCancellable) { context.database.withTransaction {
         entityDao.deleteMentions(context.bookId)
         entityDao.deleteEntities(context.bookId)
 
@@ -254,9 +257,10 @@ class CharacterExtractionStage(
                 importanceOf(entity.mentionCount, topMentions, entity.spanIn(totalChapters)).name
             )
         }
+        stored.size
+        } }
 
-        report(StageProgress(chunks.size, chunks.size, "${stored.size} characters"))
-        }
+        report(StageProgress(chunks.size, chunks.size, "$storedCount characters"))
     }
 }
 

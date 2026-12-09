@@ -138,7 +138,10 @@ class AudiobookPlayer @Inject constructor(
     fun previousChapter() {
         val current = _state.value
         val restartWindow = 5000L
-        if (current.positionMs > restartWindow) {
+        // State positionMs is only written on seeks and chapter loads; the live
+        // player position is the one the user is actually hearing.
+        val position = mediaPlayer?.currentPosition?.toLong() ?: current.positionMs
+        if (position > restartWindow) {
             playChapter(current.chapterIndex, 0L)
         } else {
             val previous = current.chapterIndex - 1
@@ -269,6 +272,7 @@ class AudiobookPlayer @Inject constructor(
         val current = _state.value
         if (current.bookId < 0) return
         val ms = mediaPlayer?.currentPosition?.toLong() ?: current.positionMs
+        _state.update { if (it.bookId == current.bookId) it.copy(positionMs = ms) else it }
         scope.launch {
             preferences.savePosition(current.bookId, current.chapterIndex, ms)
         }

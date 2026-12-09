@@ -48,9 +48,13 @@ class VoicePreviewPlayer @Inject constructor(
     val playingVoiceId: StateFlow<Int?> = _playingVoiceId.asStateFlow()
 
     fun preview(engineId: TtsEngineId, voiceId: Int, sampleText: String) {
-        job?.cancel()
+        val previous = job
+        previous?.cancel()
         _playingVoiceId.value = voiceId
         job = scope.launch {
+            // Wait for the old sample to release its track and engine lease;
+            // otherwise rapid taps stack synth calls on the engine's native lock.
+            previous?.join()
             narration.pause()
             val lease = engines.acquire(engineId).getOrNull()
             if (lease == null) {

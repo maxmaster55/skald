@@ -128,6 +128,8 @@ class EpubTextParser @Inject constructor(
 
             logI(TAG, "Successfully finished streaming EPUB parsing.")
         } catch (e: Exception) {
+            // Leaving the reader cancels this flow; that is not a parse error.
+            if (e is kotlinx.coroutines.CancellationException) throw e
             logE(TAG, "Could not stream-parse text with message: ${e.message}.")
         }
     }

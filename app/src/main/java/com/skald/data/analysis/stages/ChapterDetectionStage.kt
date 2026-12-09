@@ -138,15 +138,20 @@ class ChapterDetectionStage : AnalysisStageRunner<AnalysisContext> {
         }
         if (headingIndices.isEmpty()) return emptyList()
 
-        val offsetByReaderIndex = paragraphs.associateBy { it.readerIndex }
         val lastOffset = paragraphs.lastOrNull()?.endOffset ?: 0
+        // A blank heading has no paragraph of its own, so look up the first
+        // paragraph at or after it; an exact-key miss used to mean offset 0.
+        val readerIndices = paragraphs.map { it.readerIndex }
+        fun offsetAtOrAfter(readerIndex: Int): Int {
+            val found = readerIndices.binarySearch(readerIndex)
+            val at = if (found >= 0) found else -found - 1
+            return paragraphs.getOrNull(at)?.startOffset ?: lastOffset
+        }
 
         return headingIndices.mapIndexed { position, (readerIndex, chapter) ->
             val nextReaderIndex = headingIndices.getOrNull(position + 1)?.first
-            val start = offsetByReaderIndex[readerIndex]?.startOffset ?: 0
-            val end = nextReaderIndex
-                ?.let { offsetByReaderIndex[it]?.startOffset }
-                ?: lastOffset
+            val start = offsetAtOrAfter(readerIndex)
+            val end = nextReaderIndex?.let { offsetAtOrAfter(it) } ?: lastOffset
 
             Boundary(
                 title = chapter.title.ifBlank { "Chapter ${position + 1}" },

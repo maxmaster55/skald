@@ -78,6 +78,9 @@ class ChapterPlanner(
                 plans += ChapterPlan(index = position, title = title, utterances = chapter)
             }
         }
+        // Index after dropping empties: the generator names files by index and
+        // the player resolves them by list position, so the two must agree.
         return plans.filter { it.utterances.isNotEmpty() }
+            .mapIndexed { position, plan -> plan.copy(index = position) }
     }
 }

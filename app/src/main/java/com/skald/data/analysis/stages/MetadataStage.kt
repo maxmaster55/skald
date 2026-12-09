@@ -43,8 +43,10 @@ class MetadataStage(
 
     override val stage = AnalysisStage.METADATA_LOOKUP
 
+    // Offline must be SKIPPED, not a no-op run: the orchestrator never reruns a
+    // DONE stage, so an offline pass would cancel the lookup for good.
     override suspend fun isAvailable(context: AnalysisContext): Boolean =
-        runCatching { preferences.onlineMetadata.first() }.getOrDefault(true)
+        runCatching { preferences.onlineMetadata.first() }.getOrDefault(true) && search.isOnline()
 
     override suspend fun run(context: AnalysisContext, report: suspend (StageProgress) -> Unit) {
         val book = context.book
@@ -54,12 +56,6 @@ class MetadataStage(
         if (!needsCover && !needsDescription) {
             logD(TAG, "[${book.id}] already has a cover and a blurb")
             report(StageProgress(1, 1))
-            return
-        }
-
-        if (!search.isOnline()) {
-            logD(TAG, "offline, deferring metadata lookup")
-            report(StageProgress(0, 1, "Waiting for a connection"))
             return
         }
 

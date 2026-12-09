@@ -81,11 +81,13 @@ class AudiobookRepositoryImpl @Inject constructor(
     override fun observeProgress(bookId: Int): Flow<AudiobookProgress?> =
         database.audiobookDao.observeForBook(bookId)
             .flatMapLatest { stored ->
+                // Stat the files once per row change, not once per live sentence.
+                val completeBytes by lazy { storage.sizeBytes(bookId) }
                 val chapters = stored
                     ?.let { database.audiobookDao.observeChapters(it.id) }
                     ?: flowOf(emptyList())
                 combine(chapters, generator.progress) { rows, live ->
-                    stored?.let { toProgress(it, rows, live, bookId) }
+                    stored?.let { toProgress(it, rows, live, bookId) { completeBytes } }
                 }
             }
             .distinctUntilChanged()
@@ -93,7 +95,7 @@ class AudiobookRepositoryImpl @Inject constructor(
     override suspend fun getProgress(bookId: Int): AudiobookProgress? = withContext(Dispatchers.IO) {
         val stored = database.audiobookDao.getForBook(bookId)
         val chapters = stored?.let { database.audiobookDao.getChapters(it.id) }.orEmpty()
-        stored?.let { toProgress(it, chapters, generator.progress.value, bookId) }
+        stored?.let { toProgress(it, chapters, generator.progress.value, bookId) { storage.sizeBytes(bookId) } }
     }
 
     override fun requestGeneration(
@@ -259,7 +261,8 @@ class AudiobookRepositoryImpl @Inject constructor(
         stored: AudiobookEntity,
         chapters: List<AudiobookChapterEntity>,
         live: AudiobookProgress?,
-        bookId: Int
+        bookId: Int,
+        completeBytes: () -> Long
     ): AudiobookProgress {
         val status = runCatching { AudiobookStatus.valueOf(stored.status) }
             .getOrDefault(AudiobookStatus.FAILED)
@@ -287,7 +290,7 @@ class AudiobookRepositoryImpl @Inject constructor(
             durationMs = stored.durationMs,
             estimatedDurationMs = live?.estimatedDurationMs ?: stored.durationMs,
             writtenBytes = if (status == AudiobookStatus.COMPLETE) {
-                storage.sizeBytes(bookId)
+                completeBytes()
             } else {
                 live?.writtenBytes ?: 0L
             },
