@@ -242,4 +242,11 @@
     <string name="selected_content_desc">தேர்ந்தெடுக்கப்பட்டது</string>
     <string name="app_icon_content_desc">பயன்பாட்டு படவுரு</string>
     <string name="history_content_desc">படித்தல் வரலாறு</string>
+    <string name="up_next_continue_saved">தொடர்க · மொபைலில் சேமிக்கப்பட்டது</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">ஆஃப்லைன் · %1$d புத்தகம் படிப்பில்</item>
+        <item quantity="other">ஆஃப்லைன் · %1$d புத்தகங்கள் படிப்பில்</item>
+    </plurals>
+    <string name="up_next_offline_title">நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்</string>
+    <string name="up_next_offline_body">சேமித்த அத்தியாயங்கள் இன்னும் திறக்கும். புதிய அத்தியாயங்கள், அட்டைகள் மற்றும் பரிந்துரைகள் நீங்கள் மீண்டும் ஆன்லைனுக்கு வந்ததும் ஏற்றப்படும்.</string>
 </resources>

@@ -193,4 +193,12 @@
     <string name="change_path">Schimbați calea</string>
     <string name="create_category">Creați categoria</string>
     <string name="reset_cover">Resetați coperta</string>
+    <string name="up_next_continue_saved">Continuă · salvat pe telefon</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Offline · %1$d carte în curs</item>
+        <item quantity="few">Offline · %1$d cărți în curs</item>
+        <item quantity="other">Offline · %1$d de cărți în curs</item>
+    </plurals>
+    <string name="up_next_offline_title">Ești offline</string>
+    <string name="up_next_offline_body">Capitolele salvate se deschid în continuare. Capitolele noi, copertele și sugestiile se vor încărca după ce revii online.</string>
 </resources>

@@ -5,4 +5,11 @@
   -->
 
 <resources>
+    <string name="up_next_continue_saved">Jätka · telefoni salvestatud</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Võrguühenduseta · %1$d pooleli raamat</item>
+        <item quantity="other">Võrguühenduseta · %1$d pooleli raamatut</item>
+    </plurals>
+    <string name="up_next_offline_title">Oled võrguühenduseta</string>
+    <string name="up_next_offline_body">Salvestatud peatükid avanevad endiselt. Uued peatükid, kaaned ja soovitused laaditakse, kui oled taas võrgus.</string>
 </resources>

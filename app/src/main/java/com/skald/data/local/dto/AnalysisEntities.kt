@@ -199,7 +199,12 @@ data class AudiobookChapterEntity(
     /** PENDING / GENERATING / COMPLETE / FAILED. */
     val status: String,
     val error: String?,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /**
+     * The plan title this chapter was rendered under, so Play lists chapters
+     * without re-segmenting the book. Null on rows written before v26.
+     */
+    @ColumnInfo(defaultValue = "NULL") val title: String? = null
 )
 
 @Entity(

@@ -353,4 +353,12 @@
     <string name="show_navigation_labels_option">Mostrar rótulos de navegação</string>
     <string name="show_navigation_labels_option_desc">Mostrar rótulos embaixo dos ícones na barra de navegação</string>
     <string name="select_all_books_content_desc">Selecionar todos os livros</string>
+    <string name="up_next_continue_saved">Continuar · salvo no celular</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Offline · %1$d livro em andamento</item>
+        <item quantity="many">Offline · %1$d livros em andamento</item>
+        <item quantity="other">Offline · %1$d livros em andamento</item>
+    </plurals>
+    <string name="up_next_offline_title">Você está offline</string>
+    <string name="up_next_offline_body">Os capítulos salvos continuam abrindo. Novos capítulos, capas e sugestões serão carregados quando você voltar a ficar online.</string>
 </resources>

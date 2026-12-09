@@ -5,4 +5,12 @@
   -->
 
 <resources>
+    <string name="up_next_continue_saved">Continua · desat al telèfon</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Sense connexió · %1$d llibre en curs</item>
+        <item quantity="many">Sense connexió · %1$d llibres en curs</item>
+        <item quantity="other">Sense connexió · %1$d llibres en curs</item>
+    </plurals>
+    <string name="up_next_offline_title">No tens connexió</string>
+    <string name="up_next_offline_body">Els capítols desats encara s\'obren. Els capítols nous, les portades i els suggeriments es carregaran quan tornis a tenir connexió.</string>
 </resources>

@@ -5,4 +5,10 @@
   -->
 
 <resources>
+    <string name="up_next_continue_saved">繼續 · 已儲存在手機上</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="other">離線 · %1$d 本書閱讀中</item>
+    </plurals>
+    <string name="up_next_offline_title">你已離線</string>
+    <string name="up_next_offline_body">已儲存的章節仍可開啟。新章節、封面和推薦將在你恢復連線後載入。</string>
 </resources>

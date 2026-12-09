@@ -351,4 +351,12 @@
     <string name="crash_description">Veuillez signaler ce message de crash de la manière la plus pratique pour vous.</string>
     <string name="library_per_category_sort_option_note">Le tri peut être changé dans la Bibliothèque.</string>
     <string name="select_all_books_content_desc">Sélectionner tous les livres</string>
+    <string name="up_next_continue_saved">Reprendre · enregistré sur le téléphone</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Hors ligne · %1$d livre en cours</item>
+        <item quantity="many">Hors ligne · %1$d livres en cours</item>
+        <item quantity="other">Hors ligne · %1$d livres en cours</item>
+    </plurals>
+    <string name="up_next_offline_title">Vous êtes hors ligne</string>
+    <string name="up_next_offline_body">Les chapitres enregistrés s\'ouvrent toujours. Les nouveaux chapitres, couvertures et suggestions se chargeront à votre retour en ligne.</string>
 </resources>

@@ -29,4 +29,11 @@
     <string name="error_no_share_app">Δεν βρέθηκε εφαρμογή μοιρασμού.</string>
     <string name="error_no_file_manager_app">Δεν βρέθηκε εφαρμογή επιλογής φακέλου.</string>
     <string name="error_could_not_get_text">Το αρχείο είναι άδιο, λείπει ή μη προσβάσιμο. Επαληθεύστε το αρχείο, τις ρυθμήσεις εύρεσης ή αλλάξτε το μονοπάτι και δοκιμάστε ξανά.</string>
+    <string name="up_next_continue_saved">Συνέχεια · αποθηκευμένο στο τηλέφωνο</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Εκτός σύνδεσης · %1$d βιβλίο σε εξέλιξη</item>
+        <item quantity="other">Εκτός σύνδεσης · %1$d βιβλία σε εξέλιξη</item>
+    </plurals>
+    <string name="up_next_offline_title">Είστε εκτός σύνδεσης</string>
+    <string name="up_next_offline_body">Τα αποθηκευμένα κεφάλαια ανοίγουν κανονικά. Νέα κεφάλαια, εξώφυλλα και προτάσεις θα φορτωθούν όταν συνδεθείτε ξανά.</string>
 </resources>

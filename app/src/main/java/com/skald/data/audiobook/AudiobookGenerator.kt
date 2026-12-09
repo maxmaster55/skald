@@ -392,7 +392,11 @@ class AudiobookGenerator @Inject constructor(
         // stored value is what every chapter below actually gets checked against.
         val effectiveStart = existing?.startChapterIndex ?: startChapterIndex
         plans.forEach { plan ->
-            val row = byIndex[plan.index]
+            // Rows from before titles were stored pick theirs up on the next resume.
+            val row = byIndex[plan.index]?.let { stored ->
+                if (stored.title != null) stored
+                else stored.copy(title = plan.title).also { database.audiobookDao.upsertChapter(it) }
+            }
             val skip = plan.index < effectiveStart
             when {
                 row == null -> database.audiobookDao.upsertChapter(
@@ -408,7 +412,8 @@ class AudiobookGenerator @Inject constructor(
                         durationMs = 0,
                         status = if (skip) CHAPTER_SKIPPED else CHAPTER_PENDING,
                         error = null,
-                        updatedAt = timestamp
+                        updatedAt = timestamp,
+                        title = plan.title
                     )
                 )
                 // Already settled — a chosen start chapter, once picked, is not

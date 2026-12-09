@@ -17,4 +17,11 @@
     <string name="remove_category">വിഭാഗം നീക്കം ചെയ്യണോ?</string>
     <string name="add_books_description">ഏതൊക്കെ പുസ്തകങ്ങളാണ് ചേർക്കേണ്ടതെന്ന് നിങ്ങൾക്ക് തിരഞ്ഞെടുക്കാം. പുസ്തകത്തിന്റെ ശീർഷകവും കവർ ചിത്രവും പിന്നീട് എഡിറ്റ് ചെയ്യാം. ലോഡിംഗ് പ്രക്രിയയ്ക്ക് നിരവധി മിനിറ്റ് വരെ എടുത്തേക്കാം.</string>
     <string name="delete_books_description">ഇത് ഡാറ്റാബേസിൽ നിന്ന് തിരഞ്ഞെടുത്ത എല്ലാ പുസ്തകങ്ങളെയും (%1$s) ഇല്ലാതാക്കും. നിങ്ങളുടെ ഉപകരണത്തിൽ നിന്ന് തിരഞ്ഞെടുത്ത പുസ്തകങ്ങളെ ഇത് ഇല്ലാതാക്കില്ല.</string>
+    <string name="up_next_continue_saved">തുടരുക · ഫോണിൽ സംരക്ഷിച്ചത്</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">ഓഫ്‌ലൈൻ · %1$d പുസ്തകം വായനയിൽ</item>
+        <item quantity="other">ഓഫ്‌ലൈൻ · %1$d പുസ്തകങ്ങൾ വായനയിൽ</item>
+    </plurals>
+    <string name="up_next_offline_title">നിങ്ങൾ ഓഫ്‌ലൈനിലാണ്</string>
+    <string name="up_next_offline_body">സംരക്ഷിച്ച അധ്യായങ്ങൾ ഇപ്പോഴും തുറക്കാം. പുതിയ അധ്യായങ്ങൾ, കവറുകൾ, നിർദ്ദേശങ്ങൾ എന്നിവ വീണ്ടും ഓൺലൈനാകുമ്പോൾ ലോഡ് ചെയ്യും.</string>
 </resources>

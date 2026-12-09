@@ -4,4 +4,12 @@
   ~ SPDX-License-Identifier: GPL-3.0-only
   -->
 
-<resources></resources>
+<resources>    <string name="up_next_continue_saved">Turpināt · saglabāts tālrunī</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="zero">Bezsaistē · %1$d grāmatu procesā</item>
+        <item quantity="one">Bezsaistē · %1$d grāmata procesā</item>
+        <item quantity="other">Bezsaistē · %1$d grāmatas procesā</item>
+    </plurals>
+    <string name="up_next_offline_title">Jūs esat bezsaistē</string>
+    <string name="up_next_offline_body">Saglabātās nodaļas joprojām atveras. Jaunas nodaļas, vāki un ieteikumi ielādēsies, kad atkal būsiet tiešsaistē.</string>
+</resources>

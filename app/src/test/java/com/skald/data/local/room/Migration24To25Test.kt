@@ -59,7 +59,8 @@ class Migration24To25Test {
             .build()
         try {
             val db = room.openHelper.writableDatabase
-            assertEquals(25, db.version)
+            // Room runs every later auto-migration too, up to the current version.
+            assertEquals(26, db.version)
             db.query("SELECT COUNT(*), MAX(time) FROM HistoryEntity WHERE bookId = 7").use { c ->
                 c.moveToFirst()
                 assertEquals(2, c.getInt(0))

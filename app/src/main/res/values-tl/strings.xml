@@ -17,4 +17,11 @@
     <string name="add_books_description">Pwede ka mamili kung anong mga libro ang gusto mong idagdag. Pwede mong baguhin ang Pamagat at ang Imahe ng pabalat mamaya. Maaaring umabot ng ilang minuto ang proseso.</string>
     <string name="error_no_browser">Walang nahanap na browser app.</string>
     <string name="categories_empty">Walang kategorya.</string>
+    <string name="up_next_continue_saved">Ituloy · naka-save sa telepono</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Offline · %1$d aklat na binabasa</item>
+        <item quantity="other">Offline · %1$d aklat na binabasa</item>
+    </plurals>
+    <string name="up_next_offline_title">Offline ka</string>
+    <string name="up_next_offline_body">Nabubuksan pa rin ang mga naka-save na kabanata. Maglo-load ang mga bagong kabanata, cover at mungkahi kapag online ka na ulit.</string>
 </resources>

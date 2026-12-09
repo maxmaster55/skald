@@ -40,4 +40,11 @@
     <string name="error_no_share_app">Nem található megosztó alkalmazás.</string>
     <string name="error_no_file_manager_app">Nem található alkalmazás a mappa kiválasztásához.</string>
     <string name="error_could_not_get_text">A fájl üres, hiányzik, vagy nem elérhető. Ellenőrizd a fájlt, a beolvasási beállításokat, vagy módosítsd az elérési utat, majd próbáld újra.</string>
+    <string name="up_next_continue_saved">Folytatás · a telefonra mentve</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Offline · %1$d könyv folyamatban</item>
+        <item quantity="other">Offline · %1$d könyv folyamatban</item>
+    </plurals>
+    <string name="up_next_offline_title">Offline vagy</string>
+    <string name="up_next_offline_body">A mentett fejezetek továbbra is megnyílnak. Az új fejezetek, borítók és javaslatok akkor töltődnek be, amikor újra online leszel.</string>
 </resources>

@@ -353,4 +353,12 @@
     <string name="library_per_category_sort_option_note">El método de clasificación se puede cambiar en la libreria.</string>
     <string name="show_navigation_labels_option">Mostrar etiquetas de navegación</string>
     <string name="show_navigation_labels_option_desc">Mostrar etiquetación de navegación bajo los iconos</string>
+    <string name="up_next_continue_saved">Continuar · guardado en el teléfono</string>
+    <plurals name="up_next_offline_in_progress">
+        <item quantity="one">Sin conexión · %1$d libro en curso</item>
+        <item quantity="many">Sin conexión · %1$d libros en curso</item>
+        <item quantity="other">Sin conexión · %1$d libros en curso</item>
+    </plurals>
+    <string name="up_next_offline_title">Estás sin conexión</string>
+    <string name="up_next_offline_body">Los capítulos guardados se siguen abriendo. Los capítulos nuevos, las portadas y las sugerencias se cargarán cuando vuelvas a estar en línea.</string>
 </resources>
