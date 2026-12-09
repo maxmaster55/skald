@@ -62,6 +62,7 @@ class PlayerModel @Inject constructor(
                 PlayerEffect.PreviousChapter -> controller.previousChapter()
                 is PlayerEffect.SeekToChapter -> controller.seekToChapter(effect.chapterIndex)
                 PlayerEffect.Stop -> controller.stop()
+                PlayerEffect.RetryVoice -> controller.retryVoice()
             }
         }
     }

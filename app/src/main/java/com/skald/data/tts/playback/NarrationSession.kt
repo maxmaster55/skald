@@ -97,6 +97,13 @@ class NarrationSession @Inject constructor(
     private var utterances: List<Utterance> = emptyList()
     private var book: Book = Book.default
 
+    /** Engine the current player speaks with; null while none is installed. */
+    private var activeEngine: TtsEngineId? = null
+    /** The voice the user chose, kept so a fallback can offer to go back to it. */
+    private var preferredSelector: (Utterance) -> Int = { 0 }
+    /** Non-null while narration runs on a stand-in voice; see [VoiceFallback]. */
+    private var fallback: VoiceFallback? = null
+
     /** Where a chapter starts, in reader-list terms. */
     private data class ChapterMark(val readerIndex: Int, val title: String)
 
@@ -162,15 +169,11 @@ class NarrationSession @Inject constructor(
         val startIndex = utterances.indexOfFirst { it.blockIndex >= startBlockIndex }
             .coerceAtLeast(0)
 
-        val newPlayer = NarrationPlayer(
-            engine = engine,
-            voiceSelector = { utterance ->
-                if (characterVoicesOn) registry.voiceFor(utterance.speaker)
-                else narratorVoiceId
-            },
-            speed = { currentSpeed },
-            pitch = { currentPitch }
-        )
+        val selector: (Utterance) -> Int = { utterance ->
+            if (characterVoicesOn) registry.voiceFor(utterance.speaker)
+            else narratorVoiceId
+        }
+        val newPlayer = newPlayer(engine, selector)
         // The user stopped while the engine was loading: abandon preparation.
         // Checked before touching `player` so a stale start can neither begin
         // speaking afterwards nor release a newer start's active player.
@@ -180,24 +183,10 @@ class NarrationSession @Inject constructor(
             return
         }
 
-        player?.release()
-        player = newPlayer
-        lease?.close()
-        lease = newLease
+        preferredSelector = selector
+        fallback = null
+        install(newPlayer, newLease, engineId)
         handedOver = true
-
-        // Mirror the player's state into the session's, adding the media
-        // metadata the player has no business knowing about.
-        mirrorJob = sessionScope.launch {
-            var previousStatus: NarrationStatus? = null
-            newPlayer.state.collect { playerState ->
-                _state.value = playerState.withMetadata()
-                if (playerState.status == NarrationStatus.ERROR && previousStatus != NarrationStatus.ERROR) {
-                    mascotStatus.begin(MascotOperation.NARRATION).also(mascotStatus::error)
-                }
-                previousStatus = playerState.status
-            }
-        }
         android.util.Log.i("SkaldNar", "startIndex=$startIndex, starting playback")
         newPlayer.setPlaylist(utterances, startIndex)
         newPlayer.play()
@@ -348,7 +337,8 @@ class NarrationSession @Inject constructor(
             chapterCount = chapters.size,
             chapterTitles = chapters.map { it.title },
             coverUri = book.coverImage,
-            readingBlockIndex = blockIndex
+            readingBlockIndex = blockIndex,
+            fallback = fallback
         )
     }
 
@@ -393,6 +383,96 @@ class NarrationSession @Inject constructor(
         return alternative to lease
     }
 
+    private fun newPlayer(engine: TtsEngine, selector: (Utterance) -> Int) =
+        NarrationPlayer(
+            engine = engine,
+            voiceSelector = selector,
+            speed = { currentSpeed },
+            pitch = { currentPitch }
+        )
+
+    /** Make [newPlayer] the current one and mirror its state, adding metadata. */
+    private suspend fun install(newPlayer: NarrationPlayer, newLease: TtsEngineLease, engineId: TtsEngineId) {
+        player?.release()
+        player = newPlayer
+        lease?.close()
+        lease = newLease
+        activeEngine = engineId
+        mirror(newPlayer)
+    }
+
+    private fun mirror(target: NarrationPlayer) {
+        mirrorJob?.cancel()
+        mirrorJob = sessionScope.launch {
+            var previousStatus: NarrationStatus? = null
+            target.state.collect { playerState ->
+                val failedNow = playerState.status == NarrationStatus.ERROR &&
+                    previousStatus != NarrationStatus.ERROR
+                previousStatus = playerState.status
+                val failedEngine = activeEngine
+                if (failedNow && failedEngine != null && failedEngine != TtsEngineId.SYSTEM) {
+                    // A neural voice gave out mid-book (usually memory): keep the
+                    // listener's place on the system voice instead of stopping.
+                    activeEngine = null
+                    sessionScope.launch { fallBackToSystem(failedEngine, playerState) }
+                    return@collect
+                }
+                _state.value = playerState.withMetadata()
+                if (failedNow) {
+                    mascotStatus.begin(MascotOperation.NARRATION).also(mascotStatus::error)
+                }
+            }
+        }
+    }
+
+    private suspend fun fallBackToSystem(failed: TtsEngineId, failedState: NarrationState) {
+        val generation = startGeneration
+        val systemLease = engines.acquire(TtsEngineId.SYSTEM).getOrNull()
+        if (systemLease == null || generation != startGeneration) {
+            systemLease?.close()
+            _state.value = failedState.withMetadata()
+            return
+        }
+        android.util.Log.w("SkaldNar", "Voice $failed failed (${failedState.errorMessage}); falling back to system")
+        fallback = VoiceFallback(failed = failed, active = TtsEngineId.SYSTEM, detail = failedState.errorMessage)
+        val standInPlayer = newPlayer(systemLease.engine) { 0 }
+        install(standInPlayer, systemLease, TtsEngineId.SYSTEM)
+        standInPlayer.setPlaylist(utterances, failedState.index.coerceIn(0, utterances.lastIndex.coerceAtLeast(0)))
+        standInPlayer.play()
+    }
+
+    /**
+     * Go back to the voice that failed, from the current sentence. If it fails
+     * to load again the stand-in carries on and the notice stays up.
+     */
+    suspend fun retryPreferredVoice() {
+        val current = fallback ?: return
+        val standIn = player ?: return
+        val generation = ++startGeneration
+        val index = _state.value.index.coerceAtLeast(0)
+        standIn.pause()
+        mirrorJob?.cancel()
+        // Preparing with nothing audible yet reads as "warming up the voice".
+        _state.value = _state.value.copy(status = NarrationStatus.PREPARING, audibleIndex = -1)
+        val retried = engines.acquire(current.failed)
+        if (generation != startGeneration) {
+            retried.getOrNull()?.close()
+            return
+        }
+        val retriedLease = retried.getOrNull()
+        if (retriedLease == null) {
+            fallback = current.copy(detail = retried.exceptionOrNull()?.message ?: current.detail)
+            mirror(standIn)
+            standIn.play()
+            return
+        }
+        fallback = null
+        val restored = newPlayer(retriedLease.engine, preferredSelector)
+        install(restored, retriedLease, current.failed)
+        restored.setPlaylist(utterances, index)
+        restored.play()
+    }
+
     fun setSpeed(speed: Float) {
         currentSpeed = speed
         // Persisted, or the next session reads the old value straight back out
@@ -418,6 +498,7 @@ class NarrationSession @Inject constructor(
 
     fun stop() {
         startGeneration++
+        fallback = null
         player?.stop()
         // The mirror would otherwise leave the last playing snapshot on screen.
         mirrorJob?.cancel()

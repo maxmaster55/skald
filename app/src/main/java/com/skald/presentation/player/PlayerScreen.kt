@@ -35,7 +35,7 @@ data object PlayerScreen : Screen, Parcelable {
 
         val content: @Composable (PlayerUiState) -> Unit = { ui ->
             PlayerContent(
-                state = ui.narration,
+                phase = ui,
                 cast = cast.value,
                 engineId = engineId.value,
                 installedVoices = installedVoices.value,
@@ -54,7 +54,8 @@ data object PlayerScreen : Screen, Parcelable {
                     screenModel.onEvent(PlayerEvent.Stop)
                     navigator.pop()
                 },
-                onBack = { navigator.pop() }
+                onBack = { navigator.pop() },
+                onRetryVoice = { screenModel.onEvent(PlayerEvent.RetryVoice) }
             )
         }
 
@@ -67,10 +68,12 @@ data object PlayerScreen : Screen, Parcelable {
             }
 
             is PlayerUiState.Preparing,
+            is PlayerUiState.Buffering,
+            is PlayerUiState.VoiceFallback,
             is PlayerUiState.Playing,
             is PlayerUiState.Paused,
             is PlayerUiState.Ended,
-            // Error keeps the full player: PlayerContent shows its ErrorBanner.
+            // Error keeps the full player: the status zone explains, Details holds the raw text.
             is PlayerUiState.Error -> content(ui)
         }
     }

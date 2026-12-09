@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +98,10 @@ fun LazyItemScope.ReaderLayoutTextParagraph(
     }
 
     val narrateFrom = LocalNarrateFrom.current
+    // Read-aloud band: soft peach (the theme's container tone), never the
+    // text colour or a marker yellow. The user's strength setting still scales
+    // it; the default 0.18 lands at about 60 % of the container tone.
+    val readAloudTint = MaterialTheme.colorScheme.primaryContainer
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Column(
         modifier = Modifier
@@ -141,7 +146,7 @@ fun LazyItemScope.ReaderLayoutTextParagraph(
                                     )
                                 )
                             }
-                            drawPath(path, color = fontColor.copy(alpha = highlightedReadingAlpha))
+                            drawPath(path, color = readAloudTint.copy(alpha = (highlightedReadingAlpha / 0.3f).coerceIn(0f, 1f)))
                         }
                     }
                 } else Modifier

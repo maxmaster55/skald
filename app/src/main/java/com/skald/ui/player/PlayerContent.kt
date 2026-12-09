@@ -7,6 +7,13 @@
 
 package com.skald.ui.player
 
+import com.skald.ui.common.components.cover.GeneratedCover
+import com.skald.ui.common.components.pill.SkaldPill
+import com.skald.ui.common.components.pill.PillTone
+import com.skald.ui.common.components.pill.PillSize
+import com.skald.presentation.player.PlayerUiState
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -100,10 +107,10 @@ import androidx.compose.runtime.mutableFloatStateOf
  * mini bar use. Laid out the way a listener expects an audiobook player to look:
  * cover, what is playing, where you are, and the transport.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun PlayerContent(
-    state: NarrationState,
+    phase: PlayerUiState,
     cast: List<CastMember>,
     engineId: TtsEngineId,
     installedVoices: List<TtsModel>,
@@ -119,8 +126,10 @@ fun PlayerContent(
     onSetSleepTimer: (Int) -> Unit,
     onAssignVoice: (String, Int) -> Unit,
     onStop: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onRetryVoice: () -> Unit = {}
 ) {
+    val state = phase.narration
     var showChapters by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     var showActionMenu by remember { mutableStateOf(false) }
@@ -142,7 +151,13 @@ fun PlayerContent(
                         )
                     }
                 },
-                title = {},
+                title = {
+                    Text(
+                        text = playerHeader(phase),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
                 actions = {
                     IconButton(onClick = onStop) {
                         Icon(
@@ -200,13 +215,16 @@ fun PlayerContent(
                 )
             }
 
-            if (state.status == NarrationStatus.ERROR) {
-                Spacer(Modifier.height(20.dp))
-                ErrorBanner(state.errorMessage)
-            } else if (state.text.isNotBlank()) {
-                Spacer(Modifier.height(20.dp))
-                NowReading(state)
-            }
+            val fallback = state.fallback
+            val voice = voiceLabel(fallback?.active ?: engineId, installedVoices)
+            val failedVoice = fallback?.let { voiceLabel(it.failed, installedVoices) }
+            Spacer(Modifier.height(20.dp))
+            PlayerStatusZone(
+                phase = phase,
+                voice = voice,
+                failedVoice = failedVoice,
+                onRetryVoice = onRetryVoice
+            )
 
             // Three zones, not one evenly-spaced stack: identity above,
             // then the transport deck (scrubber + controls) as one surface,
@@ -235,7 +253,37 @@ fun PlayerContent(
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(20.dp))
+            // Secondary knobs as pills: what is speaking (tap to change it),
+            // the sleep timer, and the way back when a stand-in is speaking.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SkaldPill(
+                    text = voice,
+                    onClick = { showVoices = true },
+                    tone = PillTone.Tonal,
+                    size = PillSize.Compact
+                )
+                SkaldPill(
+                    text = stringResource(R.string.player_sleep),
+                    onClick = { showSleep = true },
+                    tone = PillTone.Outline,
+                    size = PillSize.Compact
+                )
+                if (failedVoice != null) {
+                    SkaldPill(
+                        text = stringResource(R.string.player_retry_voice, failedVoice),
+                        onClick = onRetryVoice,
+                        tone = PillTone.Filled,
+                        size = PillSize.Compact
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
             SpeedRow(state.speed, onSpeedChange)
 
             Spacer(Modifier.height(12.dp))
@@ -421,100 +469,6 @@ private fun PlayerActionMenuRow(
 }
 
 @Composable
-private fun NowReading(state: NarrationState) {
-    // The companion IS the narrator: it reads along while playing, dozes to
-    // idle when paused, and wears each speaker's color as voices change.
-    val playing = state.status == NarrationStatus.PLAYING
-    val targetBody = (state.speaker ?: Speaker.Narrator).mascotColor()
-    val body by animateColorAsState(
-        targetValue = targetBody,
-        animationSpec = tween(durationMillis = 550, easing = MascotPaletteEasing),
-        label = "speakerBody"
-    )
-    DisposableEffect(Unit) {
-        val stageClaim = BotStage.enter()
-        onDispose { BotStage.exit(stageClaim) }
-    }
-
-    val eye by animateColorAsState(
-        targetValue = eyeColorFor(targetBody),
-        animationSpec = tween(durationMillis = 550, easing = MascotPaletteEasing),
-        label = "speakerEye"
-    )
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CompanionBot(
-                size = 52.dp,
-                color = body,
-                eyeColor = eye,
-                state = if (playing) BotState.Narrating else BotState.Idle,
-                modifier = Modifier.padding(end = 12.dp)
-            )
-            Column {
-                StyledText(
-                    text = stringResource(R.string.tts_now_playing),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                )
-                Spacer(Modifier.height(6.dp))
-                StyledText(
-                    text = state.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 3
-                )
-                state.speaker?.let { speaker ->
-                    Spacer(Modifier.height(6.dp))
-                    StyledText(
-                        text = speakerLabel(speaker),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = MaterialTheme.colorScheme.primary
-                        ),
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Shown instead of [NowReading] when narration has stopped with an error. */
-@Composable
-private fun ErrorBanner(message: String?) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.errorContainer
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            StyledText(
-                text = stringResource(R.string.tts_narration_error),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-            )
-            if (!message.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
-                StyledText(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    ),
-                    maxLines = 3
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun ExtraActions(
     chapterCount: Int,
     onOpenChapters: () -> Unit,
@@ -637,7 +591,7 @@ private fun speakerLabel(speaker: com.skald.domain.tts.narration.Speaker): Strin
 private fun Artwork(state: NarrationState) {
     Surface(
         modifier = Modifier
-            .fillMaxWidth(0.78f)
+            .fillMaxWidth(0.5f)
             .aspectRatio(2f / 3f),
         shape = MaterialTheme.shapes.large,
         tonalElevation = 4.dp,
@@ -653,14 +607,11 @@ private fun Artwork(state: NarrationState) {
         } else {
             // A clean placeholder rather than an empty box: plenty of books have
             // no cover, and a blank rectangle reads as a loading failure.
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.MenuBook,
-                    contentDescription = null,
-                    modifier = Modifier.size(72.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            GeneratedCover(
+                title = state.bookTitle,
+                author = state.author.ifBlank { null },
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }
