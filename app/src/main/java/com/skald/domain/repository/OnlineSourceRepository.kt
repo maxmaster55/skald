@@ -21,6 +21,12 @@ interface OnlineSourceRepository {
     /** All registered source ids, for the picker UI. */
     val sources: List<String>
 
+    /** Display name of [sourceId], or the id itself for an unknown source. */
+    fun displayName(sourceId: String): String = sourceId
+
+    /** False when the source is switched off (e.g. it needs an API key the user has not added). */
+    fun isEnabled(sourceId: String): Boolean = true
+
     fun search(sourceId: String, query: String): Flow<Result<List<OnlineBook>>>
 
     /**

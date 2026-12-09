@@ -42,7 +42,21 @@ data class ReaderState(
     val askAi: AskAiState? = null,
 
     val bottomSheet: BottomSheet? = null,
-    val drawer: Drawer? = null
+    val drawer: Drawer? = null,
+
+    /** Set for a book saved from an online source; drives the end-of-saved-text card. */
+    val online: ReaderOnline? = null
+)
+
+/**
+ * An online novel's reach: [saved] chapters are in the book, the source lists
+ * [known]. Chapter numbers are 1-based; the next one to fetch is index [saved].
+ */
+@Immutable
+data class ReaderOnline(
+    val source: String,
+    val saved: Int,
+    val known: Int
 )
 
 /** A question about a selected passage, and the model's answer to it. */

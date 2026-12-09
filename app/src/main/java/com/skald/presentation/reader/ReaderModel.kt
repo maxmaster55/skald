@@ -6,6 +6,7 @@
 
 package com.skald.presentation.reader
 
+import com.skald.data.download.ChapterDownloader
 import com.skald.core.log.logE
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.lazy.LazyListState
@@ -61,7 +62,8 @@ class ReaderModel @Inject constructor(
     private val getHistoryForBookUseCase: GetHistoryForBookUseCase,
     private val getChapterProgressUseCase: GetChapterProgressUseCase,
     private val analysisRepository: AnalysisRepository,
-    private val ragService: NovelRagService
+    private val ragService: NovelRagService,
+    private val chapterDownloader: ChapterDownloader
 ) : ViewModel() {
 
     private val mutex = Mutex()
@@ -160,6 +162,12 @@ class ReaderModel @Inject constructor(
             when (effect) {
                 ReaderLoadEffect.ShowSystemBars ->
                     _effects.emit(ReaderEffect.OnSystemBarsVisibility(show = true))
+
+                is ReaderLoadEffect.DownloadChapter -> viewModelScope.launch(Dispatchers.IO) {
+                    fetchChapter(effect.position)
+                }
+
+                is ReaderLoadEffect.ReopenAt -> reopenAt(effect.position)
             }
         }
     }
@@ -167,6 +175,16 @@ class ReaderModel @Inject constructor(
     fun onEvent(event: ReaderEvent) {
         viewModelScope.launch {
             when (event) {
+                is ReaderEvent.OnEndVisible -> if (_state.value.online != null) {
+                    dispatchLoad(if (event.atEnd) ReaderLoadEvent.ReachedEnd else ReaderLoadEvent.LeftEnd)
+                }
+
+                ReaderEvent.OnReadNextChapter -> _state.value.online?.let {
+                    if (it.saved < it.known) dispatchLoad(ReaderLoadEvent.FetchChapter(it.saved))
+                }
+
+                ReaderEvent.OnBackToSaved -> dispatchLoad(ReaderLoadEvent.BackToSaved)
+
                 is ReaderEvent.OnLoadText -> {
                     withContext(Dispatchers.Default) {
                         // Chapters (or, for chapter-less formats, chunks) stream in
@@ -720,6 +738,41 @@ class ReaderModel @Inject constructor(
         }.also { eventStack.add(it) }
     }
 
+    /** Reads an online novel's reach from its stored chapter list; null for ordinary books. */
+    private suspend fun loadOnline(bookId: Int) {
+        val book = chapterDownloader.onlineBookFor(bookId) ?: return
+        val chapters = chapterDownloader.chaptersFor(bookId)
+        if (chapters.isEmpty()) return
+        val saved = chapters.lastOrNull { it.downloaded }?.position?.plus(1) ?: 0
+        val online = ReaderOnline(chapterDownloader.sourceName(book), saved, chapters.size)
+        _state.update { it.copy(online = online) }
+    }
+
+    private suspend fun fetchChapter(position: Int) {
+        val bookId = _state.value.book.id
+        val book = chapterDownloader.onlineBookFor(bookId)
+        val ok = book != null && runCatching { chapterDownloader.download(book, listOf(position)) }
+            .onFailure { logE("ReaderModel", "Chapter fetch failed: ${it.message}") }
+            .getOrDefault(false)
+        dispatchLoad(
+            if (ok) {
+                ReaderLoadEvent.ChapterFetched
+            } else {
+                ReaderLoadEvent.ChapterFailed(
+                    position,
+                    UIText.StringValue("download(${book?.sourceId}, chapter=${position + 1}) returned no text")
+                )
+            }
+        )
+    }
+
+    /** The book grew by a chapter: re-open it at that chapter's first line. */
+    private suspend fun reopenAt(position: Int) {
+        val bookId = _state.value.book.id
+        val book = chapterDownloader.onlineBookFor(bookId) ?: return
+        init(bookId, chapterDownloader.readerIndexOf(book, position))
+    }
+
     fun init(bookId: Int, startReaderIndex: Int = -1) {
         viewModelScope.launch(Dispatchers.Default) {
             val book = getBookUseCase(bookId)
@@ -741,6 +794,7 @@ class ReaderModel @Inject constructor(
             }
 
             onEvent(ReaderEvent.OnLoadText)
+            loadOnline(bookId)
         }
 
         highlightsJob?.cancel()
