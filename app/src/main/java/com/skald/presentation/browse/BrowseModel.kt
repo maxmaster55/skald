@@ -6,6 +6,9 @@
 
 package com.skald.presentation.browse
 
+import com.skald.presentation.core.LoadEvent
+import com.skald.presentation.core.LoadMachine
+import com.skald.presentation.core.LoadPhase
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -74,7 +77,7 @@ class BrowseModel @Inject constructor(
                 if (!listRequested) return@collectLatest
                 onEvent(
                     BrowseEvent.OnRefreshList(
-                        loading = _state.value.isLoading,
+                        loading = _state.value.phase is LoadPhase.Loading,
                         hideSearch = false
                     )
                 )
@@ -105,7 +108,7 @@ class BrowseModel @Inject constructor(
                             _state.update {
                                 it.copy(
                                     isRefreshing = event.showRefreshIndicator || wasRefreshing,
-                                    isLoading = event.loading,
+                                    phase = LoadMachine.reduce(it.phase, LoadEvent.Started(event.loading)).state,
                                     showSearch = if (event.hideSearch) false else it.showSearch
                                 )
                             }
@@ -132,7 +135,7 @@ class BrowseModel @Inject constructor(
                                         files = selectableFiles,
                                         selectedItemsCount = 0,
                                         hasSelectedItems = false,
-                                        isLoading = false,
+                                        phase = LoadMachine.reduce(it.phase, LoadEvent.Succeeded).state,
                                         isRefreshing = false
                                     )
                                 }
@@ -143,11 +146,11 @@ class BrowseModel @Inject constructor(
                                 // Flash the bot so the user sees the refresh
                                 // failure instead of stale data with no hint.
                                 mascotStatus.begin(MascotOperation.SCAN).also(mascotStatus::error)
-                                // Keep the last successful list on transient provider
-                                // failures, but always release loading UI.
+                                // The last successful list stays in state for the
+                                // retry, but the screen says the scan failed.
                                 _state.update {
                                     it.copy(
-                                        isLoading = false,
+                                        phase = LoadMachine.reduce(it.phase, LoadEvent.Failed(error.toString())).state,
                                         isRefreshing = false
                                     )
                                 }

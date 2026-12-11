@@ -21,19 +21,16 @@ import com.skald.presentation.history.model.GroupedHistory
 import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.common.data.ScrollbarData
 import com.skald.ui.settings.components.SettingsSubcategoryTitle
-import com.skald.ui.theme.DefaultTransition
 
 @Composable
 fun HistoryLayout(
     listState: LazyListState,
     history: List<GroupedHistory>,
-    isLoading: Boolean,
     isRefreshing: Boolean,
     deleteHistoryEntry: (HistoryEvent.OnDeleteHistoryEntry) -> Unit,
     navigateToBookInfo: (HistoryEvent.OnNavigateToBookInfo) -> Unit,
     navigateToReader: (HistoryEvent.OnNavigateToReader) -> Unit,
 ) {
-    DefaultTransition(visible = !isLoading) {
         LazyColumnWithScrollbar(
             modifier = Modifier.fillMaxSize(),
             state = listState,
@@ -98,5 +95,4 @@ fun HistoryLayout(
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
-    }
 }

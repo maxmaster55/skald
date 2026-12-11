@@ -6,6 +6,9 @@
 
 package com.skald.presentation.history
 
+import com.skald.presentation.core.LoadPhase
+import com.skald.presentation.core.LoadMachine
+import com.skald.presentation.core.LoadEvent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -110,20 +113,32 @@ class HistoryModel @Inject constructor(
                         _state.update {
                             it.copy(
                                 isRefreshing = true,
-                                isLoading = event.loading,
+                                phase = LoadMachine.reduce(it.phase, LoadEvent.Started(event.loading)).state,
                                 showSearch = if (event.hideSearch) false else it.showSearch
                             )
                         }
 
                         ensureActive()
-                        val history = getHistoryUseCase(
-                            if (_state.value.showSearch) _state.value.searchQuery
-                            else ""
-                        )
-                        _state.update {
-                            it.copy(
-                                history = history,
-                                isLoading = false
+                        val history = runCatching {
+                            getHistoryUseCase(
+                                if (_state.value.showSearch) _state.value.searchQuery
+                                else ""
+                            )
+                        }
+                        ensureActive()
+                        _state.update { current ->
+                            history.fold(
+                                onSuccess = {
+                                    current.copy(
+                                        history = it,
+                                        phase = LoadMachine.reduce(current.phase, LoadEvent.Succeeded).state
+                                    )
+                                },
+                                onFailure = {
+                                    current.copy(
+                                        phase = LoadMachine.reduce(current.phase, LoadEvent.Failed(it.toString())).state
+                                    )
+                                }
                             )
                         }
 
@@ -232,7 +247,7 @@ class HistoryModel @Inject constructor(
                         _state.update {
                             it.copy(
                                 dialog = null,
-                                isLoading = true
+                                phase = LoadMachine.reduce(it.phase, LoadEvent.Started(showSkeleton = true)).state
                             )
                         }
 

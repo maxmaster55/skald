@@ -74,6 +74,7 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.skald.R
+import com.skald.presentation.online.CatalogFeed
 import com.skald.data.download.CoverFetch
 import com.skald.data.source.SourceCatalog
 import com.skald.domain.model.source.OnlineBook
@@ -85,15 +86,10 @@ import com.skald.ui.common.components.common.LazyColumnWithScrollbar
 import com.skald.ui.common.components.common.SearchTextField
 import com.skald.ui.common.components.common.Snackbar
 import com.skald.ui.common.components.common.StyledText
-import com.skald.ui.common.components.placeholder.EmptyPlaceholder
 import com.skald.ui.navigator.LocalNavigator
 import com.skald.ui.navigator.NavigatorBackIconButton
 import com.skald.presentation.mascot.SetMascotAction
-import androidx.compose.runtime.DisposableEffect
-import com.maxmaster.materialmascot.engine.BotState
-import com.maxmaster.materialmascot.live.BotStage
 import com.skald.presentation.reader.ReaderScreen
-import com.skald.ui.main.CompanionBot
 
 /** Fallback browse genres when the local shelf has none yet. */
 private val BROWSE_GENRES = listOf(
@@ -221,92 +217,22 @@ fun OnlineScreenContent(
                 state = listState,
                 contentPadding = PaddingValues(vertical = 12.dp)
             ) {
-                if (state.value.error) {
-                    item(key = "error") {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            DisposableEffect(Unit) {
-                                val claim = BotStage.enter()
-                                onDispose { BotStage.exit(claim) }
-                            }
-                            CompanionBot(
-                                size = 96.dp,
-                                state = BotState.Sad,
-                                modifier = Modifier.padding(bottom = 12.dp)
-                            )
-                            // A dead pinned sweep and a dead single catalog
-                            // want different next steps; retry stays one tap
-                            // away either way.
-                            EmptyPlaceholder(
-                                message = stringResource(
-                                    if (state.value.errorFromPinnedSearch) {
-                                        R.string.online_error_pinned_desc
-                                    } else {
-                                        R.string.online_error_desc
-                                    }
-                                ),
-                                actionTitle = stringResource(R.string.online_retry_option),
-                                action = model::retry
-                            )
-                        }
+                val feed = state.value.feed
+                val books = state.value.books
+                when {
+                    feed is CatalogFeed.Failed -> item(key = "error") {
+                        OnlineFeedError(failed = feed, onRetry = model::retry)
                     }
-                } else if (state.value.loading && state.value.books.isEmpty()) {
-                    item(key = "skeleton") {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(top = 40.dp)
-                        ) {
-                            // One bot per screen: claim the stage so the
-                            // floating pill steps aside while we think.
-                            DisposableEffect(Unit) {
-                                val claim = BotStage.enter()
-                                onDispose { BotStage.exit(claim) }
-                            }
-                            CompanionBot(
-                                size = 96.dp,
-                                state = BotState.Thinking,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-                            StyledText(
-                                text = stringResource(R.string.online_searching),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.padding(bottom = 20.dp)
-                            )
-                            LoadingGrid()
-                        }
+                    feed is CatalogFeed.Offline -> item(key = "offline") {
+                        OnlineFeedOffline(onRetry = model::retry)
                     }
-                } else if (!state.value.loading && state.value.books.isEmpty()) {
-                    item(key = "empty") {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 56.dp)
-                        ) {
-                            DisposableEffect(Unit) {
-                                val claim = BotStage.enter()
-                                onDispose { BotStage.exit(claim) }
-                            }
-                            CompanionBot(
-                                size = 96.dp,
-                                state = BotState.Confused,
-                                modifier = Modifier.padding(bottom = 12.dp)
-                            )
-                            StyledText(
-                                text = stringResource(R.string.online_no_results),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(bottom = 4.dp)
-                            )
-                            StyledText(
-                                text = stringResource(R.string.online_no_results_desc),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
+                    feed is CatalogFeed.Loading && books.isEmpty() -> item(key = "skeleton") {
+                        OnlineFeedLoading()
                     }
-                } else {
+                    feed is CatalogFeed.Ready && books.isEmpty() -> item(key = "empty") {
+                        OnlineFeedEmpty(onRetry = model::retry)
+                    }
+                    else -> {
                     if (state.value.recommended.isNotEmpty()) {
                         item(key = "recommended-header") {
                             SectionHeader(
@@ -358,6 +284,7 @@ fun OnlineScreenContent(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -421,28 +348,6 @@ private fun SectionHeader(text: String) {
 }
 
 /** Pulse placeholder shown while the first catalog page loads. */
-@Composable
-private fun LoadingGrid() {
-    Column(
-        modifier = Modifier.padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        repeat(2) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                repeat(GRID_COLUMNS) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(0.68f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                    )
-                }
-            }
-        }
-    }
-}
-
 /**
  * One remote cover. Catalog sites guard their art behind hotlink protection:
  * a request that does not carry a browser agent and the site's own Referer is

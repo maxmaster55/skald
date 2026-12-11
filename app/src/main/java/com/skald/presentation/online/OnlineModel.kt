@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -42,15 +43,8 @@ data class OnlineState(
     val pinned: Set<String> = emptySet(),
     val query: String = "",
     val books: List<OnlineBookUi> = emptyList(),
-    val loading: Boolean = false,
-    /** The last fetch failed; distinct from a successful fetch that found nothing. */
-    val error: Boolean = false,
-    /**
-     * The failed attempt was a sweep across several pinned catalogs. The
-     * failure card reads differently then — "retry the search" instead of
-     * "switch source" — because the advice that unblocks the user differs.
-     */
-    val errorFromPinnedSearch: Boolean = false,
+    /** Where the catalog fetch is; see [CatalogFeedMachine]. */
+    val feed: CatalogFeed = CatalogFeed.Loading,
     /** remoteId+source of the book currently downloading, if any. */
     val downloadingKey: String? = null,
     val downloadProgress: Float = 0f,
@@ -128,8 +122,19 @@ class OnlineModel @Inject constructor(
     private val settingsManager: com.skald.data.settings.SettingsManager,
     private val importer: com.skald.data.download.OnlineBookImporter,
     private val downloader: com.skald.data.download.ChapterDownloader,
-    private val database: com.skald.data.local.room.BookDatabase
+    private val database: com.skald.data.local.room.BookDatabase,
+    networkMonitor: com.skald.data.network.NetworkMonitor
 ) : ViewModel() {
+
+    /** Latest connectivity, so a failed fetch can say "offline" instead of blaming the catalog. */
+    private val network = networkMonitor.status.stateIn(
+        viewModelScope,
+        kotlinx.coroutines.flow.SharingStarted.Eagerly,
+        com.skald.domain.network.NetworkStatus.Online
+    )
+
+    private fun OnlineState.on(event: CatalogFeedEvent): OnlineState =
+        copy(feed = CatalogFeedMachine.reduce(feed, event).state)
 
     private val chapterDao get() = database.onlineChapterDao
 
@@ -464,12 +469,7 @@ class OnlineModel @Inject constructor(
         }
         catalogJob = viewModelScope.launch {
             _state.update {
-                it.copy(
-                    loading = true,
-                    books = emptyList(),
-                    error = false,
-                    errorFromPinnedSearch = false
-                )
+                it.copy(books = emptyList()).on(CatalogFeedEvent.Started)
             }
             delay(SEARCH_DEBOUNCE_MS)
             fetchSearch(query)
@@ -571,7 +571,7 @@ class OnlineModel @Inject constructor(
     private suspend fun fetchPopular() {
         val source = _state.value.source
         if (source.isEmpty()) return
-        _state.update { it.copy(loading = true, error = false, errorFromPinnedSearch = false) }
+        _state.update { it.on(CatalogFeedEvent.Started) }
         applyResults(scopeKey = listOf(source).scopeKey(), query = "", result = repository.popular(source).first())
     }
 
@@ -603,7 +603,7 @@ class OnlineModel @Inject constructor(
     private suspend fun fetchTopic(topic: String) {
         val source = _state.value.source
         if (source.isEmpty()) return
-        _state.update { it.copy(loading = true, error = false, errorFromPinnedSearch = false) }
+        _state.update { it.on(CatalogFeedEvent.Started) }
         applyResults(
             scopeKey = listOf(source).scopeKey(),
             query = "",
@@ -655,22 +655,19 @@ class OnlineModel @Inject constructor(
             if (expected != scopeKey || current.query.trim() != query) return@update current
             result.fold(
                 onSuccess = { books ->
-                    current.copy(
-                        books = books.map(::OnlineBookUi),
-                        loading = false,
-                        error = false,
-                        errorFromPinnedSearch = false
-                    )
+                    current.copy(books = books.map(::OnlineBookUi)).on(CatalogFeedEvent.Answered)
                 },
-                onFailure = {
+                onFailure = { error ->
                     // A dead pinned sweep and a dead single catalog want
                     // different advice; searches are the only fetches that
                     // can ever span more than one catalog.
-                    current.copy(
-                        books = emptyList(),
-                        loading = false,
-                        error = true,
-                        errorFromPinnedSearch = query.isNotEmpty() && current.searchScope().size > 1
+                    val pinned = query.isNotEmpty() && current.searchScope().size > 1
+                    current.copy(books = emptyList()).on(
+                        CatalogFeedEvent.FetchFailed(
+                            detail = error.toString(),
+                            scope = if (pinned) CatalogScope.Pinned else CatalogScope.Single,
+                            network = network.value
+                        )
                     )
                 }
             )

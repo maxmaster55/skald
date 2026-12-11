@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.FocusRequester
 import com.skald.core.BottomSheet
 import com.skald.core.Dialog
 import com.skald.presentation.browse.BrowseEvent
+import com.skald.presentation.core.LoadPhase
 import com.skald.presentation.browse.model.BrowseLayout
 import com.skald.presentation.browse.model.SelectableFile
 import com.skald.presentation.browse.model.SelectableNullableBook
@@ -40,9 +41,7 @@ fun BrowseContent(
     hasSelectedItems: Boolean,
     selectedItemsCount: Int,
     isRefreshing: Boolean,
-    isLoading: Boolean,
-    dialogHidden: Boolean,
-    filesEmpty: Boolean,
+    phase: LoadPhase,
     showSearch: Boolean,
     searchQuery: String,
     focusRequester: FocusRequester,
@@ -60,7 +59,8 @@ fun BrowseContent(
     selectAddDialog: (BrowseEvent.OnSelectAddDialog) -> Unit,
     updatePinnedPaths: (BrowseEvent.OnUpdatePinnedPaths) -> Unit,
     navigateToLibrary: (BrowseEvent.OnNavigateToLibrary) -> Unit,
-    navigateToBrowseSettings: (BrowseEvent.OnNavigateToBrowseSettings) -> Unit
+    navigateToBrowseSettings: (BrowseEvent.OnNavigateToBrowseSettings) -> Unit,
+    refreshList: (BrowseEvent.OnRefreshList) -> Unit
 ) {
     BrowseDialog(
         dialog = dialog,
@@ -91,7 +91,6 @@ fun BrowseContent(
         hasSelectedItems = hasSelectedItems,
         selectedItemsCount = selectedItemsCount,
         isRefreshing = isRefreshing,
-        dialogHidden = dialogHidden,
         showSearch = showSearch,
         searchQuery = searchQuery,
         focusRequester = focusRequester,
@@ -101,12 +100,12 @@ fun BrowseContent(
         requestFocus = requestFocus,
         clearSelectedFiles = clearSelectedFiles,
         selectFiles = selectFiles,
-        isLoading = isLoading,
-        filesEmpty = filesEmpty,
+        phase = phase,
         showFilterBottomSheet = showFilterBottomSheet,
         showAddDialog = showAddDialog,
         updatePinnedPaths = updatePinnedPaths,
-        navigateToBrowseSettings = navigateToBrowseSettings
+        navigateToBrowseSettings = navigateToBrowseSettings,
+        refreshList = refreshList
     )
 
     BrowseBackHandler(

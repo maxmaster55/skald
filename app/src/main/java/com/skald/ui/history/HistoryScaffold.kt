@@ -6,6 +6,7 @@
 
 package com.skald.ui.history
 
+import com.skald.presentation.core.LoadPhase
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -33,7 +34,7 @@ fun HistoryScaffold(
     listState: LazyListState,
     canScrollBackward: Boolean,
     showSearch: Boolean,
-    isLoading: Boolean,
+    phase: LoadPhase,
     isRefreshing: Boolean,
     historyIsEmpty: Boolean,
     focusRequester: FocusRequester,
@@ -45,7 +46,9 @@ fun HistoryScaffold(
     showDeleteWholeHistoryDialog: (HistoryEvent.OnShowDeleteWholeHistoryDialog) -> Unit,
     search: (HistoryEvent.OnSearch) -> Unit,
     navigateToBookInfo: (HistoryEvent.OnNavigateToBookInfo) -> Unit,
-    navigateToReader: (HistoryEvent.OnNavigateToReader) -> Unit
+    navigateToReader: (HistoryEvent.OnNavigateToReader) -> Unit,
+    refreshList: (HistoryEvent.OnRefreshList) -> Unit,
+    navigateToLibrary: (HistoryEvent.OnNavigateToLibrary) -> Unit
 ) {
     Scaffold(
         Modifier
@@ -56,7 +59,7 @@ fun HistoryScaffold(
             HistoryTopBar(
                 canScrollBackward = canScrollBackward,
                 showSearch = showSearch,
-                isLoading = isLoading,
+                isLoading = phase is LoadPhase.Loading,
                 isRefreshing = isRefreshing,
                 historyIsNotEmpty = !historyIsEmpty,
                 focusRequester = focusRequester,
@@ -77,21 +80,25 @@ fun HistoryScaffold(
                 .fillMaxSize()
                 .padding(top = paddingValues.calculateTopPadding())
         ) {
-            HistoryLayout(
-                listState = listState,
-                history = history,
-                isLoading = isLoading,
-                isRefreshing = isRefreshing,
-                deleteHistoryEntry = deleteHistoryEntry,
-                navigateToBookInfo = navigateToBookInfo,
-                navigateToReader = navigateToReader
-            )
-
-            HistoryEmptyPlaceholder(
-                isLoading = isLoading,
-                isRefreshing = isRefreshing,
-                isHistoryEmpty = historyIsEmpty
-            )
+            when (phase) {
+                LoadPhase.Loading -> HistoryLoading()
+                is LoadPhase.Failed -> HistoryError(
+                    detail = phase.detail,
+                    onRetry = { refreshList(HistoryEvent.OnRefreshList(loading = true, hideSearch = false)) }
+                )
+                LoadPhase.Ready -> if (historyIsEmpty) {
+                    HistoryEmpty(onBrowse = { navigateToLibrary(HistoryEvent.OnNavigateToLibrary) })
+                } else {
+                    HistoryLayout(
+                        listState = listState,
+                        history = history,
+                        isRefreshing = isRefreshing,
+                        deleteHistoryEntry = deleteHistoryEntry,
+                        navigateToBookInfo = navigateToBookInfo,
+                        navigateToReader = navigateToReader
+                    )
+                }
+            }
 
             BotRefreshIndicator(
                 isRefreshing = isRefreshing,

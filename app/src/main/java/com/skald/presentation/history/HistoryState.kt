@@ -6,6 +6,7 @@
 
 package com.skald.presentation.history
 
+import com.skald.presentation.core.LoadPhase
 import androidx.compose.runtime.Immutable
 import com.skald.core.Dialog
 import com.skald.presentation.history.model.GroupedHistory
@@ -15,7 +16,8 @@ data class HistoryState(
     val history: List<GroupedHistory> = emptyList(),
 
     val isRefreshing: Boolean = false,
-    val isLoading: Boolean = true,
+    /** Where the history load is; see [com.skald.presentation.core.LoadMachine]. */
+    val phase: LoadPhase = LoadPhase.Loading,
 
     val showSearch: Boolean = false,
     val searchQuery: String = "",
